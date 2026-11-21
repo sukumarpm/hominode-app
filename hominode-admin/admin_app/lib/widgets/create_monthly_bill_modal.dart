@@ -24,6 +24,7 @@ import 'package:intl/intl.dart';
 
 import '../models/monthly_bill_config.dart';
 import '../services/admin_tenant_context.dart';
+import '../services/flat_service.dart';
 
 // ============================================================================
 // CREATE MONTHLY BILL MODAL
@@ -45,7 +46,7 @@ class CreateMonthlyBillModal extends StatefulWidget {
     BuildContext context, {
     required void Function(MonthlyBillConfig config) onGenerate,
   }) async {
-    FocusManager.instance.primaryFocus?.unfocus();
+    FocusScope.of(context).unfocus();
     await showGeneralDialog<void>(
       context: context,
       barrierDismissible: true,
@@ -68,7 +69,9 @@ class CreateMonthlyBillModal extends StatefulWidget {
       },
     );
     // Also release keyboard focus if the dialog was dismissed via its barrier.
-    FocusManager.instance.primaryFocus?.unfocus();
+    if (context.mounted) {
+      FocusScope.of(context).unfocus();
+    }
   }
 
   @override
@@ -120,6 +123,7 @@ class _CreateMonthlyBillModalState extends State<CreateMonthlyBillModal> {
 
   @override
   void dispose() {
+    FocusManager.instance.primaryFocus?.unfocus();
     _flatChanges.dispose();
     _unitSearchController.dispose();
     _maintenanceController.dispose();
@@ -130,6 +134,14 @@ class _CreateMonthlyBillModalState extends State<CreateMonthlyBillModal> {
     _securityController.dispose();
     _otherController.dispose();
     super.dispose();
+  }
+
+  String _humanUnitLabel(Map<String, dynamic> flatData) {
+    for (final key in ['flatLabel', 'unitLabel', 'unitNumber', 'flatNumber']) {
+      final value = flatData[key];
+      if (value is String && value.trim().isNotEmpty) return value.trim();
+    }
+    return 'Unit label unavailable';
   }
 
   // Generate month/year options dynamically
@@ -193,13 +205,15 @@ class _CreateMonthlyBillModalState extends State<CreateMonthlyBillModal> {
         _loadingBuildings = false;
         _buildings = [];
       });
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Failed to load buildings: $e'),
-          backgroundColor: const Color(0xFFEF4444),
-        ),
-      );
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Failed to load buildings: $e'),
+            backgroundColor: const Color(0xFFEF4444),
+          ),
+        );
+      });
     }
   }
 
@@ -227,27 +241,65 @@ class _CreateMonthlyBillModalState extends State<CreateMonthlyBillModal> {
           .get()
           .timeout(const Duration(seconds: 20));
 
+      final usersSnapshot = await _firestore
+          .collection('users')
+          .where('communityId', isEqualTo: communityId)
+          .where('role', isEqualTo: 'resident')
+          .get()
+          .timeout(const Duration(seconds: 20));
+
+      final residentsByFlat = <String, List<Map<String, dynamic>>>{};
+      for (final userDoc in usersSnapshot.docs) {
+        final user = Map<String, dynamic>.from(userDoc.data());
+        if (user['role']?.toString() != 'resident') continue;
+        if (user['communityId']?.toString() != communityId) continue;
+        if (user['isActive'] != true) continue;
+        if (user['approvalStatus']?.toString() != 'approved') continue;
+        final status = user['status'];
+        if (status != null && status.toString() != 'active') continue;
+
+        final flatId = user['flatId']?.toString();
+        final buildingIdForUser = user['buildingId']?.toString();
+        if (flatId == null ||
+            flatId.isEmpty ||
+            buildingIdForUser != buildingId) {
+          continue;
+        }
+        user['uid'] = user['uid']?.toString().trim().isNotEmpty == true
+            ? user['uid'].toString().trim()
+            : userDoc.id;
+        residentsByFlat.putIfAbsent(flatId, () => []).add(user);
+      }
+
       final flats = <Map<String, dynamic>>[];
 
       for (final flatDoc in flatsSnapshot.docs) {
         final flatData = flatDoc.data();
         final flatId = flatDoc.id;
+        final occupants = residentsByFlat[flatId] ?? const [];
+        final canonicalOccupantId = FlatModel.resolveResidentUserId(flatData);
+        final canonicalResidents = canonicalOccupantId == null
+            ? const <Map<String, dynamic>>[]
+            : occupants.where((resident) {
+                final residentId = resident['uid']?.toString();
+                return residentId == canonicalOccupantId &&
+                    resident['flatId']?.toString() == flatId &&
+                    resident['buildingId']?.toString() == buildingId;
+              }).toList();
 
-        final usersSnapshot = await _firestore
-            .collection('users')
-            .where('communityId', isEqualTo: communityId)
-            .where('flatId', isEqualTo: flatId)
-            .where('role', isEqualTo: 'resident')
-            .get()
-            .timeout(const Duration(seconds: 20));
-
-        final residents = usersSnapshot.docs.map((doc) => doc.data()).toList();
+        final residents = canonicalResidents;
         final residentNames = residents
             .map((user) => (user['name'] ?? user['fullName'] ?? '').toString())
             .where((name) => name.trim().isNotEmpty)
             .toList();
         final residentPhones = residents
-            .expand((user) => [user['phone'], user['phoneNumber'], user['mobileNumber']])
+            .expand(
+              (user) => [
+                user['phone'],
+                user['phoneNumber'],
+                user['mobileNumber'],
+              ],
+            )
             .whereType<String>()
             .where((phone) => phone.trim().isNotEmpty)
             .toList();
@@ -255,15 +307,15 @@ class _CreateMonthlyBillModalState extends State<CreateMonthlyBillModal> {
         flats.add({
           'id': flatId,
           'floor': flatData['floor'] ?? 0,
-          'flatNumber':
-              flatData['flatLabel'] ??
-              flatData['unitNumber'] ??
-              flatData['flatNumber'] ??
-              flatId,
+          'flatNumber': _humanUnitLabel(flatData),
           'status': flatData['status'] ?? 'vacant',
           'residentPhones': residentPhones,
           'residentNames': residentNames,
-          'residentCount': residentNames.length,
+          'residentCount': residents.length,
+          'eligible':
+              flatData['status']?.toString().toLowerCase() == 'occupied' &&
+              canonicalOccupantId != null &&
+              residents.isNotEmpty,
         });
       }
 
@@ -722,20 +774,23 @@ class _CreateMonthlyBillModalState extends State<CreateMonthlyBillModal> {
   }
 
   List<Map<String, dynamic>> get _filteredFlats => _flats.where((flat) {
-    if (flat['status'].toString().toLowerCase() != 'occupied' ||
-        (flat['residentCount'] as int) == 0) return false;
+    if (flat['eligible'] != true) return false;
     if (_unitSearch.isEmpty) return true;
-    final values = [flat['flatNumber'],
+    final values = [
+      flat['flatNumber'],
       ...(flat['residentNames'] as List<dynamic>),
-      ...(flat['residentPhones'] as List<dynamic>)];
-    return values.any((value) => value.toString().toLowerCase().contains(_unitSearch));
+      ...(flat['residentPhones'] as List<dynamic>),
+    ];
+    return values.any(
+      (value) => value.toString().toLowerCase().contains(_unitSearch),
+    );
   }).toList();
 
   String _unitLabel(String flatId) {
     for (final flat in _flats) {
       if (flat['id'] == flatId) return flat['flatNumber'].toString();
     }
-    return 'Unit unavailable';
+    return 'Unit label unavailable';
   }
 
   void _showUnitPicker() {
@@ -750,307 +805,347 @@ class _CreateMonthlyBillModalState extends State<CreateMonthlyBillModal> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(20.r)),
       ),
       builder: (context) {
-        return ValueListenableBuilder<int>(
-          valueListenable: _flatChanges,
-          builder: (context, value, child) {
-            return SafeArea(
-              child: Container(
-                constraints: BoxConstraints(
-                  maxHeight: MediaQuery.of(context).size.height * 0.7,
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    SizedBox(height: 16.h),
-                    Container(
-                      width: 40.w,
-                      height: 4.h,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFE5E7EB),
-                        borderRadius: BorderRadius.circular(2.r),
-                      ),
-                    ),
-                    SizedBox(height: 16.h),
-                    Text(
-                      'Select Unit(s)',
-                      style: TextStyle(
-                        fontSize: 18.sp,
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xFF111111),
-                      ),
-                    ),
-                    SizedBox(height: 8.h),
-                    Text(
-                      'Select flats to generate bills for',
-                      style: TextStyle(
-                        fontSize: 13.sp,
-                        color: Colors.grey[600],
-                      ),
-                    ),
-                    SizedBox(height: 16.h),
-                    Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 18.w),
-                      child: TextField(
-                        controller: _unitSearchController,
-                        decoration: const InputDecoration(
-                          prefixIcon: Icon(Icons.search),
-                          hintText: 'Search unit, resident name or phone',
-                          border: OutlineInputBorder(),
+        return GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onTap: () => FocusScope.of(context).unfocus(),
+          child: ValueListenableBuilder<int>(
+            valueListenable: _flatChanges,
+            builder: (context, value, child) {
+              return SafeArea(
+                child: Container(
+                  constraints: BoxConstraints(
+                    maxHeight: MediaQuery.of(context).size.height * 0.7,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SizedBox(height: 16.h),
+                      Container(
+                        width: 40.w,
+                        height: 4.h,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFE5E7EB),
+                          borderRadius: BorderRadius.circular(2.r),
                         ),
-                        onChanged: (query) {
-                          _unitSearch = query.trim().toLowerCase();
-                          _flatChanges.value++;
-                        },
                       ),
-                    ),
-                    SizedBox(height: 12.h),
-                    if (_loadingFlats)
-                      Padding(
-                        padding: EdgeInsets.all(32.w),
-                        child: CircularProgressIndicator(),
-                      )
-                    else if (_flatsError != null)
-                      Padding(
-                        padding: EdgeInsets.all(24.w),
-                        child: Column(
-                          children: [
-                            Text(
-                              _flatsError!,
-                              style: const TextStyle(color: Colors.red),
-                            ),
-                            TextButton(
-                              onPressed: () =>
-                                  _loadFlatsForBuilding(_selectedBuildingId!),
-                              child: const Text('Retry'),
-                            ),
-                          ],
+                      SizedBox(height: 16.h),
+                      Text(
+                        'Select Unit(s)',
+                        style: TextStyle(
+                          fontSize: 18.sp,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF111111),
                         ),
-                      )
-                    else if (_flats.isEmpty)
+                      ),
+                      SizedBox(height: 8.h),
+                      Text(
+                        'Select flats to generate bills for',
+                        style: TextStyle(
+                          fontSize: 13.sp,
+                          color: Colors.grey[600],
+                        ),
+                      ),
+                      SizedBox(height: 16.h),
                       Padding(
-                        padding: EdgeInsets.all(32.w),
-                        child: Text(
-                          'No flats found for this building',
-                          style: TextStyle(
-                            fontSize: 15.sp,
-                            color: Colors.grey[600],
+                        padding: EdgeInsets.symmetric(horizontal: 18.w),
+                        child: TextField(
+                          controller: _unitSearchController,
+                          decoration: const InputDecoration(
+                            prefixIcon: Icon(Icons.search),
+                            hintText: 'Search unit, resident name or phone',
+                            border: OutlineInputBorder(),
                           ),
-                        ),
-                      )
-                    else
-                      Flexible(
-                        child: _filteredFlats.isEmpty
-                            ? const Center(child: Text('No eligible occupied units match your search.'))
-                            : ListView.builder(
-                          shrinkWrap: true,
-                          itemCount: _filteredFlats.length,
-                          itemBuilder: (context, index) {
-                            final flat = _filteredFlats[index];
-                            final flatId = flat['id'] as String;
-                            final status = flat['status'] as String;
-                            final residentNames =
-                                flat['residentNames'] as List<dynamic>;
-                            final residentCount = flat['residentCount'] as int;
-                            final isSelected = _selectedFlatIds.contains(
-                              flatId,
-                            );
-                            final hasResidents = status.toLowerCase() == 'occupied' && residentCount > 0;
-
-                            return InkWell(
-                              onTap: hasResidents ? () {
-                                setState(() {
-                                  if (isSelected) {
-                                    _selectedFlatIds.remove(flatId);
-                                  } else {
-                                    _selectedFlatIds.add(flatId);
-                                  }
-                                });
-                                _flatChanges.value++;
-                              } : null,
-                              child: Container(
-                                padding: EdgeInsets.symmetric(
-                                  horizontal: 24.w,
-                                  vertical: 14.h,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: isSelected
-                                      ? const Color(0xFFEFF6FF)
-                                      : Colors.white,
-                                  border: Border(
-                                    bottom: BorderSide(
-                                      color: const Color(0xFFF3F4F6),
-                                      width: 1,
-                                    ),
-                                  ),
-                                ),
-                                child: Row(
-                                  children: [
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Row(
-                                            children: [
-                                              Text(
-                                                flat['flatNumber'].toString(),
-                                                style: TextStyle(
-                                                  fontSize: 16.sp,
-                                                  fontWeight: isSelected
-                                                      ? FontWeight.w600
-                                                      : FontWeight.w500,
-                                                  color: isSelected
-                                                      ? const Color(0xFF0E4778)
-                                                      : const Color(0xFF111111),
-                                                ),
-                                              ),
-                                              SizedBox(width: 8.w),
-                                              Container(
-                                                padding: EdgeInsets.symmetric(
-                                                  horizontal: 8.w,
-                                                  vertical: 3.h,
-                                                ),
-                                                decoration: BoxDecoration(
-                                                  color: hasResidents
-                                                      ? const Color(0xFFDCFCE7)
-                                                      : const Color(0xFFF3F4F6),
-                                                  borderRadius:
-                                                      BorderRadius.circular(
-                                                        10.r,
-                                                      ),
-                                                ),
-                                                child: Text(
-                                                  hasResidents
-                                                      ? 'Occupied'
-                                                      : 'Vacant',
-                                                  style: TextStyle(
-                                                    fontSize: 11.sp,
-                                                    fontWeight: FontWeight.w600,
-                                                    color: hasResidents
-                                                        ? const Color(
-                                                            0xFF16A34A,
-                                                          )
-                                                        : const Color(
-                                                            0xFF6B7280,
-                                                          ),
-                                                  ),
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                          if (hasResidents) ...[
-                                            SizedBox(height: 6.h),
-                                            Row(
-                                              children: [
-                                                Icon(
-                                                  Icons.people_outline,
-                                                  size: 14.w,
-                                                  color: Colors.grey[600],
-                                                ),
-                                                SizedBox(width: 4.w),
-                                                Expanded(
-                                                  child: Text(
-                                                    residentCount == 1
-                                                        ? residentNames[0]
-                                                        : '${residentNames[0]} +${residentCount - 1} member${residentCount > 2 ? 's' : ''}',
-                                                    style: TextStyle(
-                                                      fontSize: 13.sp,
-                                                      color: Colors.grey[600],
-                                                    ),
-                                                    maxLines: 1,
-                                                    overflow:
-                                                        TextOverflow.ellipsis,
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                            if (residentCount > 1) ...[
-                                              SizedBox(height: 4.h),
-                                              Padding(
-                                                padding: EdgeInsets.only(
-                                                  left: 18.w,
-                                                ),
-                                                child: Text(
-                                                  residentNames.join(', '),
-                                                  style: TextStyle(
-                                                    fontSize: 12.sp,
-                                                    color: Colors.grey[500],
-                                                  ),
-                                                  maxLines: 2,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                ),
-                                              ),
-                                            ],
-                                          ],
-                                        ],
-                                      ),
-                                    ),
-                                    SizedBox(width: 12.w),
-                                    if (isSelected)
-                                      Icon(
-                                        Icons.check_circle,
-                                        color: Color(0xFF0E4778),
-                                        size: 24.w,
-                                      )
-                                    else
-                                      Container(
-                                        width: 24.w,
-                                        height: 24.h,
-                                        decoration: BoxDecoration(
-                                          shape: BoxShape.circle,
-                                          border: Border.all(
-                                            color: const Color(0xFFD1D5DB),
-                                            width: 2,
-                                          ),
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                            );
+                          onChanged: (query) {
+                            _unitSearch = query.trim().toLowerCase();
+                            _flatChanges.value++;
                           },
                         ),
                       ),
-                    Container(
-                      padding: EdgeInsets.all(16.w),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        border: Border(
-                          top: BorderSide(
-                            color: const Color(0xFFE5E7EB),
-                            width: 1,
+                      SizedBox(height: 12.h),
+                      if (_loadingFlats)
+                        Padding(
+                          padding: EdgeInsets.all(32.w),
+                          child: CircularProgressIndicator(),
+                        )
+                      else if (_flatsError != null)
+                        Padding(
+                          padding: EdgeInsets.all(24.w),
+                          child: Column(
+                            children: [
+                              Text(
+                                _flatsError!,
+                                style: const TextStyle(color: Colors.red),
+                              ),
+                              TextButton(
+                                onPressed: () =>
+                                    _loadFlatsForBuilding(_selectedBuildingId!),
+                                child: const Text('Retry'),
+                              ),
+                            ],
                           ),
-                        ),
-                      ),
-                      child: SizedBox(
-                        width: double.infinity,
-                        height: 48.h,
-                        child: ElevatedButton(
-                          onPressed: () => Navigator.of(context).pop(),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF0E4778),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12.r),
-                            ),
-                          ),
+                        )
+                      else if (_flats.isEmpty)
+                        Padding(
+                          padding: EdgeInsets.all(32.w),
                           child: Text(
-                            _selectedFlatIds.isEmpty
-                                ? 'Cancel'
-                                : 'Done (${_selectedFlatIds.length} selected)',
+                            'No flats found for this building',
                             style: TextStyle(
-                              fontSize: 16.sp,
-                              fontWeight: FontWeight.w600,
+                              fontSize: 15.sp,
+                              color: Colors.grey[600],
+                            ),
+                          ),
+                        )
+                      else
+                        Flexible(
+                          child: _filteredFlats.isEmpty
+                              ? const Center(
+                                  child: Text(
+                                    'No eligible occupied units match your search.',
+                                  ),
+                                )
+                              : ListView.builder(
+                                  shrinkWrap: true,
+                                  itemCount: _filteredFlats.length,
+                                  itemBuilder: (context, index) {
+                                    final flat = _filteredFlats[index];
+                                    final flatId = flat['id'] as String;
+                                    final status = flat['status'] as String;
+                                    final residentNames =
+                                        flat['residentNames'] as List<dynamic>;
+                                    final residentCount =
+                                        flat['residentCount'] as int;
+                                    final isSelected = _selectedFlatIds
+                                        .contains(flatId);
+                                    final hasResidents =
+                                        flat['eligible'] == true &&
+                                        status.toLowerCase() == 'occupied' &&
+                                        residentCount > 0;
+
+                                    return InkWell(
+                                      onTap: hasResidents
+                                          ? () {
+                                              setState(() {
+                                                if (isSelected) {
+                                                  _selectedFlatIds.remove(
+                                                    flatId,
+                                                  );
+                                                } else {
+                                                  _selectedFlatIds.add(flatId);
+                                                }
+                                              });
+                                              _flatChanges.value++;
+                                            }
+                                          : null,
+                                      child: Container(
+                                        padding: EdgeInsets.symmetric(
+                                          horizontal: 24.w,
+                                          vertical: 14.h,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: isSelected
+                                              ? const Color(0xFFEFF6FF)
+                                              : Colors.white,
+                                          border: Border(
+                                            bottom: BorderSide(
+                                              color: const Color(0xFFF3F4F6),
+                                              width: 1,
+                                            ),
+                                          ),
+                                        ),
+                                        child: Row(
+                                          children: [
+                                            Expanded(
+                                              child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  Row(
+                                                    children: [
+                                                      Text(
+                                                        flat['flatNumber']
+                                                            .toString(),
+                                                        style: TextStyle(
+                                                          fontSize: 16.sp,
+                                                          fontWeight: isSelected
+                                                              ? FontWeight.w600
+                                                              : FontWeight.w500,
+                                                          color: isSelected
+                                                              ? const Color(
+                                                                  0xFF0E4778,
+                                                                )
+                                                              : const Color(
+                                                                  0xFF111111,
+                                                                ),
+                                                        ),
+                                                      ),
+                                                      SizedBox(width: 8.w),
+                                                      Container(
+                                                        padding:
+                                                            EdgeInsets.symmetric(
+                                                              horizontal: 8.w,
+                                                              vertical: 3.h,
+                                                            ),
+                                                        decoration: BoxDecoration(
+                                                          color: hasResidents
+                                                              ? const Color(
+                                                                  0xFFDCFCE7,
+                                                                )
+                                                              : const Color(
+                                                                  0xFFF3F4F6,
+                                                                ),
+                                                          borderRadius:
+                                                              BorderRadius.circular(
+                                                                10.r,
+                                                              ),
+                                                        ),
+                                                        child: Text(
+                                                          hasResidents
+                                                              ? 'Occupied'
+                                                              : 'Vacant',
+                                                          style: TextStyle(
+                                                            fontSize: 11.sp,
+                                                            fontWeight:
+                                                                FontWeight.w600,
+                                                            color: hasResidents
+                                                                ? const Color(
+                                                                    0xFF16A34A,
+                                                                  )
+                                                                : const Color(
+                                                                    0xFF6B7280,
+                                                                  ),
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                  if (hasResidents) ...[
+                                                    SizedBox(height: 6.h),
+                                                    Row(
+                                                      children: [
+                                                        Icon(
+                                                          Icons.people_outline,
+                                                          size: 14.w,
+                                                          color:
+                                                              Colors.grey[600],
+                                                        ),
+                                                        SizedBox(width: 4.w),
+                                                        Expanded(
+                                                          child: Text(
+                                                            residentNames
+                                                                    .isEmpty
+                                                                ? 'Resident name unavailable'
+                                                                : residentCount ==
+                                                                      1
+                                                                ? residentNames
+                                                                      .first
+                                                                : '${residentNames.first} +${residentCount - 1} member${residentCount > 2 ? 's' : ''}',
+                                                            style: TextStyle(
+                                                              fontSize: 13.sp,
+                                                              color: Colors
+                                                                  .grey[600],
+                                                            ),
+                                                            maxLines: 1,
+                                                            overflow:
+                                                                TextOverflow
+                                                                    .ellipsis,
+                                                          ),
+                                                        ),
+                                                      ],
+                                                    ),
+                                                    if (residentCount > 1) ...[
+                                                      SizedBox(height: 4.h),
+                                                      Padding(
+                                                        padding:
+                                                            EdgeInsets.only(
+                                                              left: 18.w,
+                                                            ),
+                                                        child: Text(
+                                                          residentNames.join(
+                                                            ', ',
+                                                          ),
+                                                          style: TextStyle(
+                                                            fontSize: 12.sp,
+                                                            color: Colors
+                                                                .grey[500],
+                                                          ),
+                                                          maxLines: 2,
+                                                          overflow: TextOverflow
+                                                              .ellipsis,
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ],
+                                                ],
+                                              ),
+                                            ),
+                                            SizedBox(width: 12.w),
+                                            if (isSelected)
+                                              Icon(
+                                                Icons.check_circle,
+                                                color: Color(0xFF0E4778),
+                                                size: 24.w,
+                                              )
+                                            else
+                                              Container(
+                                                width: 24.w,
+                                                height: 24.h,
+                                                decoration: BoxDecoration(
+                                                  shape: BoxShape.circle,
+                                                  border: Border.all(
+                                                    color: const Color(
+                                                      0xFFD1D5DB,
+                                                    ),
+                                                    width: 2,
+                                                  ),
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
+                        ),
+                      Container(
+                        padding: EdgeInsets.all(16.w),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          border: Border(
+                            top: BorderSide(
+                              color: const Color(0xFFE5E7EB),
+                              width: 1,
+                            ),
+                          ),
+                        ),
+                        child: SizedBox(
+                          width: double.infinity,
+                          height: 48.h,
+                          child: ElevatedButton(
+                            onPressed: () => Navigator.of(context).pop(),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF0E4778),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12.r),
+                              ),
+                            ),
+                            child: Text(
+                              _selectedFlatIds.isEmpty
+                                  ? 'Cancel'
+                                  : 'Done (${_selectedFlatIds.length} selected)',
+                              style: TextStyle(
+                                fontSize: 16.sp,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-            );
-          },
+              );
+            },
+          ),
         );
       },
     );
@@ -1096,69 +1191,69 @@ class _CreateMonthlyBillModalState extends State<CreateMonthlyBillModal> {
       behavior: HitTestBehavior.translucent,
       onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
       child: Center(
-      child: Container(
-        constraints: BoxConstraints(
-          maxWidth: screenWidth > 720 ? 720 : screenWidth * 0.92,
-          maxHeight: screenHeight * 0.80,
-        ),
-        margin: EdgeInsets.symmetric(horizontal: 16.w, vertical: 24.h),
-        child: Material(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(18.r),
-          elevation: 8,
-          shadowColor: Colors.black.withOpacity(0.15),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _buildHeader(),
-              Flexible(
-                child: SingleChildScrollView(
-                  physics: const BouncingScrollPhysics(),
-                  padding: EdgeInsets.only(
-                    bottom: keyboardInsets.bottom > 0
-                        ? keyboardInsets.bottom + 12
-                        : 20,
-                  ),
-                  child: Padding(
-                    padding: EdgeInsets.fromLTRB(20.w, 0, 20.w, 0),
-                    child: Form(
-                      key: _formKey,
-                      onChanged: () => setState(() {}),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          SizedBox(height: 18.h),
-                          _buildMonthYearField(),
-                          SizedBox(height: 16.h),
-                          _buildChargeAmountsSection(), // NEW: All charge types
-                          SizedBox(height: 16.h),
-                          _buildDueDateField(),
-                          SizedBox(height: 16.h),
-                          _buildScopeField(),
-                          SizedBox(height: 16.h),
-                          // Conditional UI based on scope selection
-                          if (_selectedScope == 'All Residents')
-                            _buildInfoBanner()
-                          else if (_selectedScope == 'Specific Units') ...[
-                            _buildBuildingSection(),
-                            if (_selectedBuildingId != null) ...[
-                              SizedBox(height: 16.h),
-                              _buildUnitField(),
+        child: Container(
+          constraints: BoxConstraints(
+            maxWidth: screenWidth > 720 ? 720 : screenWidth * 0.92,
+            maxHeight: screenHeight * 0.80,
+          ),
+          margin: EdgeInsets.symmetric(horizontal: 16.w, vertical: 24.h),
+          child: Material(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(18.r),
+            elevation: 8,
+            shadowColor: Colors.black.withOpacity(0.15),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _buildHeader(),
+                Flexible(
+                  child: SingleChildScrollView(
+                    physics: const BouncingScrollPhysics(),
+                    padding: EdgeInsets.only(
+                      bottom: keyboardInsets.bottom > 0
+                          ? keyboardInsets.bottom + 12
+                          : 20,
+                    ),
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(20.w, 0, 20.w, 0),
+                      child: Form(
+                        key: _formKey,
+                        onChanged: () => setState(() {}),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            SizedBox(height: 18.h),
+                            _buildMonthYearField(),
+                            SizedBox(height: 16.h),
+                            _buildChargeAmountsSection(), // NEW: All charge types
+                            SizedBox(height: 16.h),
+                            _buildDueDateField(),
+                            SizedBox(height: 16.h),
+                            _buildScopeField(),
+                            SizedBox(height: 16.h),
+                            // Conditional UI based on scope selection
+                            if (_selectedScope == 'All Residents')
+                              _buildInfoBanner()
+                            else if (_selectedScope == 'Specific Units') ...[
+                              _buildBuildingSection(),
+                              if (_selectedBuildingId != null) ...[
+                                SizedBox(height: 16.h),
+                                _buildUnitField(),
+                              ],
                             ],
+                            SizedBox(height: 20.h),
+                            _buildGenerateButton(),
                           ],
-                          SizedBox(height: 20.h),
-                          _buildGenerateButton(),
-                        ],
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
-      ),
       ),
     );
   }

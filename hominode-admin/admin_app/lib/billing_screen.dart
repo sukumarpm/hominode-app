@@ -531,6 +531,7 @@ class _BillingScreenState extends State<BillingScreen> {
   @override
   void dispose() {
     _searchDebounce?.cancel();
+    FocusManager.instance.primaryFocus?.unfocus();
     _billingSearchController.dispose();
     _paymentReferenceController.dispose();
     super.dispose();
@@ -3826,7 +3827,10 @@ class _BillingScreenState extends State<BillingScreen> {
   @override
   Widget build(BuildContext context) {
     if (AdminDesktopPresentationScope.isActive(context)) {
-      return AdminDesktopPageFrame(
+      return GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+        child: AdminDesktopPageFrame(
         title: 'Billing & Payments',
         subtitle: 'Review bills, payment history, and collection performance.',
         actions: [
@@ -3894,10 +3898,14 @@ class _BillingScreenState extends State<BillingScreen> {
             );
           },
         ),
+        ),
       );
     }
 
-    return Scaffold(
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+      child: Scaffold(
       backgroundColor: const Color(0xFFF7F7F7),
       body: StreamBuilder<List<BillModel>>(
         key: ValueKey(_billsStreamRevision),
@@ -3980,6 +3988,7 @@ class _BillingScreenState extends State<BillingScreen> {
       ),
       bottomNavigationBar: const StandardBottomNav(
         selectedIndex: 3, // Billing tab
+      ),
       ),
     );
   }
