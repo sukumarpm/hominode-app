@@ -32,6 +32,9 @@ async function requireAuthorizedAdmin(db, transaction, uid, communityId) {
   if (!community.exists || community.data().isActive !== true) fail('The community is inactive or unavailable.');
 }
 function requireUnpaidBill(bill) {
+  // V2 liabilities must be settled through the V2 ledger, never the V1
+  // proof/manual path (which does not create allocation ledger events).
+  if (bill?.schemaVersion === 2) fail('Use V2 payment verification for this bill.');
   if (!bill || !['pending', 'overdue'].includes(bill.status) || bill.paymentId != null || bill.paidAt != null ||
       (bill.paidAmount != null && bill.paidAmount !== 0)) fail('This bill is not unsettled.');
   if (typeof bill.amount !== 'number' || !Number.isFinite(bill.amount) || bill.amount <= 0) fail('The bill amount is invalid.');

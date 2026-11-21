@@ -370,9 +370,44 @@ function assertProjectionMatches(bill, billId, history, nowMs) {
 
 async function existingV2Liability(db, transaction, doc, scope, history, nowMs) {
   const bill = doc.data();
-  // Current V2 payment settlement supports recurring bills only. Legacy ad-hoc
-  // records are deliberately outside this planner; unknown V2 kinds fail closed.
-  if (bill.billingKind === 'ad_hoc') return null;
+  if (bill.billingKind === 'ad_hoc') {
+    if (bill.schemaVersion !== 2 || bill.currency !== 'INR' ||
+        bill.communityId !== scope.communityId || bill.residentId !== scope.residentId ||
+        !['flatId', 'buildingId', 'currentRevisionId'].every(key => validId(bill[key])) ||
+        typeof bill.billingPeriod !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(bill.billingPeriod) ||
+        typeof bill.additionalRequestHash !== 'string' || !/^[0-9a-f]{64}$/.test(bill.additionalRequestHash) ||
+        typeof bill.additionalBillReason !== 'string' || !bill.additionalBillReason.trim() ||
+        !doc.id.startsWith('additional_') || !/^[0-9a-f]{64}$/.test(doc.id.slice('additional_'.length)) ||
+        bill.currentRevisionId !== 'revision_1' || bill.revisionNo !== 1 ||
+        !Number.isSafeInteger(bill.amountMinor) || bill.amountMinor <= 0 ||
+        ![bill.paidAmountMinor, bill.creditAppliedMinor, bill.outstandingAmountMinor].every(Number.isSafeInteger) ||
+        typeof bill.dueDateKey !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(bill.dueDateKey) ||
+        typeof bill.timeZone !== 'string' || !bill.timeZone ||
+        !(bill.createdAt instanceof Timestamp) || !(bill.dueDate instanceof Timestamp) ||
+        (bill.userId != null && bill.userId !== scope.residentId)) {
+      throw new RegistrationError('failed-precondition', 'A resident V2 Additional Bill requires reconciliation.');
+    }
+    const revision = (await transaction.get(db.collection(`bills/${doc.id}/revisions`).doc('revision_1'))).data();
+    if (!revision || revision.schemaVersion !== 2 || revision.billId !== doc.id ||
+        revision.revisionId !== 'revision_1' || revision.billingKind !== 'ad_hoc' ||
+        !['communityId', 'residentId', 'flatId', 'buildingId', 'billingPeriod',
+          'amountMinor', 'currency', 'additionalRequestHash', 'additionalBillReason',
+          'dueDateKey', 'timeZone', 'revisionNo'].every(key => revision[key] === bill[key]) ||
+        !(revision.dueDate instanceof Timestamp) || !revision.dueDate.isEqual(bill.dueDate)) {
+      throw new RegistrationError('failed-precondition', 'A resident V2 Additional Bill revision requires reconciliation.');
+    }
+    try {
+      const currentLines = validateChargeLines(bill.chargeLines), revisionLines = validateChargeLines(revision.chargeLines);
+      if (currentLines.amountMinor !== bill.amountMinor || revisionLines.amountMinor !== bill.amountMinor ||
+          JSON.stringify(currentLines.chargeLines) !== JSON.stringify(revisionLines.chargeLines)) {
+        throw new RegistrationError('failed-precondition', 'A resident V2 Additional Bill revision requires reconciliation.');
+      }
+    } catch (_) {
+      throw new RegistrationError('failed-precondition', 'A resident V2 Additional Bill revision requires reconciliation.');
+    }
+    const projection = assertProjectionMatches(bill, doc.id, history, nowMs);
+    return {billId: doc.id, bill, ref: doc.ref, projection, outstandingAmountMinor: projection.outstandingAmountMinor};
+  }
   if (bill.schemaVersion !== 2 || bill.billingKind !== 'recurring' || bill.currency !== 'INR' ||
       bill.communityId !== scope.communityId || bill.residentId !== scope.residentId ||
       !['billingBatchId', 'currentRevisionId', 'flatId', 'buildingId'].every(key => validId(bill[key])) ||

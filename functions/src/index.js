@@ -35,6 +35,7 @@ const {
 } = require("./billing_management");
 
 const { createMonthlyBillingBatchV2Core } = require("./billing_batch");
+const { createAdditionalBillCore } = require("./billing_additional");
 const { resolveBillingReconciliationV2Core } = require("./billing_reconciliation");
 const { runRecurringBillingV2SchedulerCore } = require("./billing_recurring_scheduler");
 const { reviseMonthlyBillingBatchV2Core } = require("./billing_revision");
@@ -805,6 +806,10 @@ exports.setCommunitySubscriptionStatus = appCheckedCallable(
 exports.createMaintenanceBills = appCheckedCallable(
   createMaintenanceBillsCore,
   "Maintenance bills could not be created.",
+);
+exports.createAdditionalBill = appCheckedCallable(
+  createAdditionalBillCore,
+  "Additional bill could not be created.",
 );
 exports.createMonthlyBillingBatchV2 = appCheckedCallable(
   createMonthlyBillingBatchV2Core,

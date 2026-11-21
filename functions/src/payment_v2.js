@@ -55,6 +55,40 @@ function projection(bill, billId, history, nowMs) {
 }
 async function liability(db, tx, doc, scope) {
   const bill = doc.data(), billId = doc.id;
+  if (bill?.schemaVersion === 2 && bill.billingKind === 'ad_hoc') {
+    // Additional Bills have their own deterministic operation identity and
+    // immutable revision, but no monthly billing batch.
+    const valid = bill.communityId === scope.communityId &&
+      bill.residentId === scope.residentId && bill.currency === 'INR' &&
+      ['flatId', 'buildingId', 'currentRevisionId'].every(key => validId(bill[key])) &&
+      typeof bill.billingPeriod === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(bill.billingPeriod) &&
+      typeof bill.additionalRequestHash === 'string' && /^[0-9a-f]{64}$/.test(bill.additionalRequestHash) &&
+      typeof bill.additionalBillReason === 'string' && !!bill.additionalBillReason.trim() &&
+      billId.startsWith('additional_') && /^[0-9a-f]{64}$/.test(billId.slice('additional_'.length)) &&
+      bill.currentRevisionId === 'revision_1' && bill.revisionNo === 1 &&
+      Number.isSafeInteger(bill.amountMinor) && bill.amountMinor > 0 &&
+      [bill.paidAmountMinor, bill.creditAppliedMinor, bill.outstandingAmountMinor].every(Number.isSafeInteger) &&
+      typeof bill.dueDateKey === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(bill.dueDateKey) &&
+      typeof bill.timeZone === 'string' && !!bill.timeZone &&
+      bill.createdAt instanceof Timestamp && bill.dueDate instanceof Timestamp &&
+      (bill.userId == null || bill.userId === scope.residentId);
+    check(valid, 'additional_bill_identity_mismatch');
+    const revision = (await tx.get(db.collection(`bills/${billId}/revisions`).doc('revision_1'))).data();
+    check(revision?.schemaVersion === 2 && revision.billId === billId &&
+      revision.revisionId === 'revision_1' && revision.billingKind === 'ad_hoc' &&
+      ['communityId', 'residentId', 'flatId', 'buildingId', 'billingPeriod',
+        'amountMinor', 'currency', 'additionalRequestHash', 'additionalBillReason',
+        'dueDateKey', 'timeZone', 'revisionNo'].every(key => revision[key] === bill[key]) &&
+      revision.dueDate instanceof Timestamp && revision.dueDate.isEqual(bill.dueDate),
+      'additional_bill_revision_mismatch');
+    try {
+      const a = validateChargeLines(bill.chargeLines);
+      const b = validateChargeLines(revision.chargeLines);
+      check(a.amountMinor === bill.amountMinor && b.amountMinor === bill.amountMinor &&
+        JSON.stringify(a.chargeLines) === JSON.stringify(b.chargeLines), 'additional_bill_revision_mismatch');
+    } catch (_) { fail('additional_bill_revision_mismatch'); }
+    return {bill, billId, ref: doc.ref};
+  }
   check(bill?.schemaVersion === 2 && bill.currency === 'INR' && bill.billingKind === 'recurring' &&
     bill.communityId === scope.communityId && bill.residentId === scope.residentId &&
     ['billingBatchId', 'currentRevisionId', 'flatId', 'buildingId'].every(key => validId(bill[key])) &&
@@ -533,4 +567,5 @@ async function recordOfflinePaymentV2Core({db, auth, data, now = Date.now}) {
       sourceState: 'received', method: request.paymentMethod}, entries, history, recordRef, uid, nowMs});
   });
 }
-module.exports = {preparePaymentProofV2Core, reportDirectUpiPaymentV2Core, verifyPaymentProofV2Core, verifyReportedDirectUpiV2Core, rejectPaymentProofV2Core, recordOfflinePaymentV2Core, MAX_ALLOCATIONS};
+// Internal reuse by Additional Bill issuance; never registered as callables.
+module.exports = {historyFor, liability, verifyProjection, preparePaymentProofV2Core, reportDirectUpiPaymentV2Core, verifyPaymentProofV2Core, verifyReportedDirectUpiV2Core, rejectPaymentProofV2Core, recordOfflinePaymentV2Core, MAX_ALLOCATIONS};
