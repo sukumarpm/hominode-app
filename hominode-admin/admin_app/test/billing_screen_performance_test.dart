@@ -1,6 +1,9 @@
 import 'dart:io';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:admin_app/billing_screen.dart';
+import 'package:admin_app/services/billing_service.dart';
 
 void main() {
   test('mobile billing cards are built lazily without build-time logging', () {
@@ -37,4 +40,61 @@ void main() {
       expect(source, contains('FocusScope.of(context).unfocus();'));
     },
   );
+
+  test('search matches the Additional Bill reason', () {
+    final bill = BillModel.fromMap('bill-1', {
+      'schemaVersion': 2,
+      'billingKind': 'ad_hoc',
+      'additionalBillReason': '  Lift repair  ',
+      'residentName': 'Resident',
+      'flatLabel': 'A-101',
+      'status': 'pending',
+    });
+
+    expect(billMatchesBillingSearch(bill, 'lift repair'), isTrue);
+    expect(billMatchesBillingSearch(bill, 'generator'), isFalse);
+  });
+
+  testWidgets('Additional Bill badge displays its reason', (tester) async {
+    final bill = BillModel.fromMap('bill-1', {
+      'schemaVersion': 2,
+      'billingKind': 'ad_hoc',
+      'additionalBillReason': '  Lift repair  ',
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: BillKindBadge(bill: bill)),
+      ),
+    );
+
+    expect(find.text('Additional Bill'), findsOneWidget);
+    expect(find.text('Lift repair'), findsOneWidget);
+  });
+
+  test('billing screen exposes Monthly and Additional Bill actions', () {
+    final source = File('lib/billing_screen.dart').readAsStringSync();
+    expect(source, contains("label: 'Create Monthly Bill'"));
+    expect(source, contains("label: 'Create Additional Bill'"));
+    expect(source, contains('CreateMonthlyBillModal.show('));
+    expect(source, contains('CreateAdditionalBillModal.show('));
+  });
+
+  test('Additional Bill success closes dialog and confirms creation', () {
+    final source = File(
+      'lib/widgets/create_additional_bill_modal.dart',
+    ).readAsStringSync();
+    expect(source, contains('Navigator.of(context).pop()'));
+  });
+
+  test('monthly bill modal integration remains unchanged', () {
+    final source = File('lib/billing_screen.dart').readAsStringSync();
+    expect(source, contains('CreateMonthlyBillModal.show('));
+    expect(source, contains('generateMonthlyBills('));
+  });
+
+  test('billing card accessibility separates bill type and status', () {
+    final source = File('lib/billing_screen.dart').readAsStringSync();
+    expect(source, contains("\${bill.billingKindLabel} Bill, "));
+  });
 }

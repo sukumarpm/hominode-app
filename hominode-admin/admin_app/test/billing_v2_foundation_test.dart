@@ -1,7 +1,31 @@
 import 'dart:io';
 
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:admin_app/services/billing_service.dart';
+
+Map<String, dynamic> validAdditionalBillRequest({
+  String communityId = 'community-1',
+  String flatId = 'flat-1',
+  String idempotencyKey = 'additional_test_123',
+}) {
+  return {
+    'communityId': communityId,
+    'flatId': flatId,
+    'billingPeriod': '2030-01',
+    'dueDate': '2030-01-25',
+    'reason': 'Lift repair',
+    'idempotencyKey': idempotencyKey,
+    'chargeLines': [
+      {
+        'lineId': 'lift-repair',
+        'code': 'custom',
+        'label': '  Lift   repair  ',
+        'amountMinor': 250000,
+      },
+    ],
+  };
+}
 
 void main() {
   group('Admin Billing V2 offline payment result validation', () {
@@ -27,7 +51,11 @@ void main() {
     });
 
     test('rejects responses without an explicit success envelope', () {
-      for (final response in [null, 'success', {...valid, 'success': false}]) {
+      for (final response in [
+        null,
+        'success',
+        {...valid, 'success': false},
+      ]) {
         expect(
           () => validateOfflinePaymentResultV2(
             response,
@@ -151,6 +179,79 @@ void main() {
   });
 
   group('BillModel V2 foundation', () {
+    test('classifies Monthly, Additional, Legacy, and Unknown bill kinds', () {
+      final recurring = BillModel.fromMap('recurring', {
+        'schemaVersion': 2,
+        'billingKind': 'recurring',
+        'billingPeriod': '2030-01',
+        'dueDateKey': '2030-01-25',
+        'amount': 2500,
+        'amountMinor': 250000,
+      });
+      final additional = BillModel.fromMap('additional', {
+        'schemaVersion': 2,
+        'billingKind': 'ad_hoc',
+        'billingPeriod': '2030-01',
+        'dueDateKey': '2030-01-20',
+        'additionalBillReason': '  Lift repair  ',
+        'amount': 1500,
+        'amountMinor': 150000,
+      });
+      final legacyAdditional = BillModel.fromMap('legacy-additional', {
+        'billingKind': 'ad_hoc',
+        'additionalBillReason': 'Generator charge',
+        'amount': 900,
+      });
+      final legacy = BillModel.fromMap('legacy', {
+        'status': 'paid',
+        'amount': 1000,
+      });
+      final unknown = BillModel.fromMap('unknown', {
+        'schemaVersion': 2,
+        'billingKind': 'unexpected_kind',
+        'amount': 777,
+        'amountMinor': 77700,
+      });
+      final inconsistent = BillModel.fromMap('inconsistent', {
+        'schemaVersion': 2,
+        'amount': 444,
+        'amountMinor': 44400,
+      });
+
+      expect(recurring.billingKind, 'recurring');
+      expect(recurring.billingKindLabel, 'Monthly');
+      expect(recurring.isAdditionalBill, isFalse);
+      expect(recurring.billingPeriod, '2030-01');
+      expect(recurring.dueDateKey, '2030-01-25');
+      expect(recurring.amount, 2500);
+      expect(recurring.amountMinor, 250000);
+
+      expect(additional.billingKind, 'ad_hoc');
+      expect(additional.billingKindLabel, 'Additional');
+      expect(additional.isAdditionalBill, isTrue);
+      expect(additional.normalizedAdditionalBillReason, 'Lift repair');
+      expect(additional.amount, 1500);
+      expect(additional.amountMinor, 150000);
+
+      expect(legacyAdditional.isV2, isFalse);
+      expect(legacyAdditional.billingKindLabel, 'Legacy');
+      expect(legacyAdditional.normalizedAdditionalBillReason, '');
+      expect(legacyAdditional.amount, 900);
+      expect(legacy.isV2, isFalse);
+      expect(legacy.billingKind, isNull);
+      expect(legacy.billingKindLabel, 'Legacy');
+      expect(legacy.amount, 1000);
+
+      expect(unknown.isV2, isTrue);
+      expect(unknown.billingKindLabel, 'Unknown');
+      expect(unknown.amount, 777);
+      expect(unknown.amountMinor, 77700);
+      expect(inconsistent.isV2, isTrue);
+      expect(inconsistent.billingKindLabel, 'Unknown');
+      expect(inconsistent.amount, 444);
+      expect(inconsistent.amountMinor, 44400);
+    });
+
     test('detects only exact schemaVersion 2 and retains V1 behavior', () {
       final v2 = BillModel.fromMap('v2', {
         'schemaVersion': 2,
@@ -279,6 +380,253 @@ void main() {
       expect(v1.paymentId, 'payment-1');
       expect(v1.settledBy, 'admin-1');
     });
+  });
+
+  group('Additional Bill callable V2', () {
+    test('accepts a valid request and validates created response', () async {
+      String? calledName;
+      Map<String, dynamic>? calledPayload;
+      final request = validAdditionalBillRequest();
+      final service = BillingService(
+        additionalBillAdminId: () => 'admin-1',
+        additionalBillCommunityId: () => 'community-1',
+        additionalBillCallable: (name, payload) async {
+          calledName = name;
+          calledPayload = Map<String, dynamic>.from(payload);
+          calledPayload!['chargeLines'] = (payload['chargeLines'] as List)
+              .map((line) => Map<String, dynamic>.from(line as Map))
+              .toList();
+          return {
+            'success': true,
+            'created': true,
+            'existing': false,
+            'billId': 'additional_${'a' * 64}',
+          };
+        },
+      );
+
+      final result = await service.createAdditionalBillV2(request);
+
+      expect(calledName, 'createAdditionalBill');
+      expect(calledPayload!['communityId'], 'community-1');
+      expect(calledPayload!['flatId'], 'flat-1');
+      expect(calledPayload!['billingPeriod'], '2030-01');
+      expect(calledPayload!['dueDate'], '2030-01-25');
+      expect(calledPayload!['reason'], 'Lift repair');
+      expect(calledPayload!['idempotencyKey'], 'additional_test_123');
+      expect(
+        (calledPayload!['chargeLines'] as List).single['label'],
+        'Lift repair',
+      );
+      expect(request['reason'], 'Lift repair');
+      expect(request['chargeLines'].single['label'], '  Lift   repair  ');
+      expect(result.created, isTrue);
+      expect(result.existing, isFalse);
+      expect(result.billId, 'additional_${'a' * 64}');
+    });
+
+    test('rejects invalid requests before invoking the callable', () async {
+      for (final request in [
+        {...validAdditionalBillRequest(), 'extra': true},
+        validAdditionalBillRequest(communityId: ''),
+        validAdditionalBillRequest(flatId: ''),
+        {...validAdditionalBillRequest(), 'billingPeriod': '2030-13'},
+        {...validAdditionalBillRequest(), 'dueDate': '2030-02-30'},
+        {...validAdditionalBillRequest(), 'reason': ''},
+        {...validAdditionalBillRequest(), 'idempotencyKey': 'short'},
+        {
+          ...validAdditionalBillRequest(),
+          'chargeLines': [
+            {
+              'lineId': 'line-1',
+              'code': 'custom',
+              'label': 'Lift repair',
+              'amountMinor': 1.5,
+            },
+          ],
+        },
+        {
+          ...validAdditionalBillRequest(),
+          'chargeLines': [
+            {
+              'lineId': 'line-1',
+              'code': 'custom',
+              'label': 'Lift repair',
+              'amountMinor': 10000000001,
+            },
+          ],
+        },
+      ]) {
+        var invoked = false;
+        final service = BillingService(
+          additionalBillAdminId: () => 'admin-1',
+          additionalBillCommunityId: () => 'community-1',
+          additionalBillCallable: (_, __) async {
+            invoked = true;
+            return const {};
+          },
+        );
+        await expectLater(
+          service.createAdditionalBillV2(request),
+          throwsFormatException,
+        );
+        expect(invoked, isFalse);
+      }
+    });
+
+    test('rejects malformed callable responses', () async {
+      for (final response in [
+        null,
+        {'success': true, 'created': true, 'existing': false},
+        {
+          'success': true,
+          'created': true,
+          'existing': true,
+          'billId': 'additional_${'a' * 64}',
+        },
+        {
+          'success': true,
+          'created': false,
+          'existing': true,
+          'billId': 'not-an-additional-bill-id',
+        },
+      ]) {
+        final service = BillingService(
+          additionalBillAdminId: () => 'admin-1',
+          additionalBillCommunityId: () => 'community-1',
+          additionalBillCallable: (_, __) async => response,
+        );
+        await expectLater(
+          service.createAdditionalBillV2(validAdditionalBillRequest()),
+          throwsFormatException,
+        );
+      }
+    });
+
+    test('idempotent replay reports existing without a fresh key', () async {
+      final request = validAdditionalBillRequest();
+      final firstPayload = validateAdditionalBillRequestV2(request);
+      final secondPayload = validateAdditionalBillRequestV2(request);
+      expect(secondPayload, firstPayload);
+
+      final service = BillingService(
+        additionalBillAdminId: () => 'admin-1',
+        additionalBillCommunityId: () => 'community-1',
+        additionalBillCallable: (_, payload) async {
+          expect(payload, firstPayload);
+          return {
+            'success': true,
+            'created': false,
+            'existing': true,
+            'billId': 'additional_${'b' * 64}',
+          };
+        },
+      );
+
+      final result = await service.createAdditionalBillV2(request);
+      expect(result.created, isFalse);
+      expect(result.existing, isTrue);
+    });
+
+    test(
+      'ambiguous failure can be retried with the exact key and payload',
+      () async {
+        final request = validAdditionalBillRequest();
+        final payloads = <Map<String, dynamic>>[];
+        var attempts = 0;
+        final service = BillingService(
+          additionalBillAdminId: () => 'admin-1',
+          additionalBillCommunityId: () => 'community-1',
+          additionalBillCallable: (_, payload) async {
+            attempts++;
+            payloads.add(Map<String, dynamic>.from(payload));
+            if (attempts == 1) {
+              throw FirebaseFunctionsException(
+                code: 'unavailable',
+                message: 'Ambiguous connection failure',
+              );
+            }
+            return {
+              'success': true,
+              'created': false,
+              'existing': true,
+              'billId': 'additional_${'c' * 64}',
+            };
+          },
+        );
+
+        await expectLater(
+          service.createAdditionalBillV2(request),
+          throwsA(isA<FirebaseFunctionsException>()),
+        );
+        final replay = await service.createAdditionalBillV2(request);
+        expect(replay.existing, isTrue);
+        expect(payloads, hasLength(2));
+        expect(payloads.last, payloads.first);
+        expect(
+          payloads.last['idempotencyKey'],
+          payloads.first['idempotencyKey'],
+        );
+      },
+    );
+
+    test(
+      'changed payload with the same key remains a backend conflict',
+      () async {
+        final key = 'additional_test_123';
+        final original = validAdditionalBillRequest(idempotencyKey: key);
+        final changed = validAdditionalBillRequest(idempotencyKey: key);
+        (changed['chargeLines'] as List).single['amountMinor'] = 300000;
+
+        final service = BillingService(
+          additionalBillAdminId: () => 'admin-1',
+          additionalBillCommunityId: () => 'community-1',
+          additionalBillCallable: (_, payload) async {
+            if (payload['idempotencyKey'] == key &&
+                payload['chargeLines'].single['amountMinor'] == 300000) {
+              throw FirebaseFunctionsException(
+                code: 'already-exists',
+                message:
+                    'This additional bill request identifier was already used for different details.',
+              );
+            }
+            return {
+              'success': true,
+              'created': true,
+              'existing': false,
+              'billId': 'additional_${'d' * 64}',
+            };
+          },
+        );
+
+        await service.createAdditionalBillV2(original);
+        await expectLater(
+          service.createAdditionalBillV2(changed),
+          throwsA(isA<FirebaseFunctionsException>()),
+        );
+      },
+    );
+
+    test(
+      'rejects community mismatch without replacing backend authorization',
+      () async {
+        var invoked = false;
+        final service = BillingService(
+          additionalBillAdminId: () => 'admin-1',
+          additionalBillCommunityId: () => 'community-2',
+          additionalBillCallable: (_, __) async {
+            invoked = true;
+            return const {};
+          },
+        );
+
+        await expectLater(
+          service.createAdditionalBillV2(validAdditionalBillRequest()),
+          throwsStateError,
+        );
+        expect(invoked, isFalse);
+      },
+    );
   });
 
   group('BillingService V2 callable/source contracts', () {

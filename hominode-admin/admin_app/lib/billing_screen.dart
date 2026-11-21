@@ -23,6 +23,7 @@ import 'services/admin_tenant_context.dart';
 import 'services/billing_service.dart';
 import 'services/invoice_generator_service.dart';
 import 'widgets/create_monthly_bill_modal.dart';
+import 'widgets/create_additional_bill_modal.dart';
 import 'widgets/create_billing_schedule_v2_dialog.dart';
 import 'widgets/standard_bottom_nav.dart';
 import 'widgets/standard_header.dart';
@@ -38,6 +39,78 @@ bool isAdminBillingCurrentBill(BillModel bill) {
   }
   // Keep malformed V2 records visible so admins see an unavailable state.
   return !isAdminBillingHistoryBill(bill);
+}
+
+bool billMatchesBillingSearch(BillModel bill, String rawQuery) {
+  final query = rawQuery.trim().toLowerCase();
+  if (query.isEmpty) return true;
+
+  final searchableText = [
+    bill.residentName,
+    bill.flatLabel,
+    bill.id,
+    bill.month,
+    bill.year,
+    bill.billingPeriod ?? '',
+    bill.billingKind ?? '',
+    bill.billingKindLabel,
+    bill.normalizedAdditionalBillReason,
+    bill.status,
+  ].join(' ').toLowerCase();
+
+  return searchableText.contains(query);
+}
+
+class BillKindBadge extends StatelessWidget {
+  const BillKindBadge({super.key, required this.bill});
+
+  final BillModel bill;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+          decoration: BoxDecoration(
+            color: bill.isAdditionalBill
+                ? const Color(0xFFFFF7ED)
+                : const Color(0xFFEFF6FF),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: bill.isAdditionalBill
+                  ? const Color(0xFFFDBA74)
+                  : const Color(0xFFBFDBFE),
+            ),
+          ),
+          child: Text(
+            '${bill.billingKindLabel} Bill',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: bill.isAdditionalBill
+                  ? const Color(0xFFC2410C)
+                  : const Color(0xFF0E4778),
+            ),
+          ),
+        ),
+        if (bill.normalizedAdditionalBillReason.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Text(
+            bill.normalizedAdditionalBillReason,
+            style: const TextStyle(
+              fontSize: 12,
+              color: Color(0xFF6B7280),
+            ),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
+      ],
+    );
+  }
 }
 
 const _maxSafeMinorAmount = 9007199254740991;
@@ -825,20 +898,8 @@ class _BillingScreenState extends State<BillingScreen> {
       }
 
       // Free text
-      if (query.isNotEmpty) {
-        final searchableText = [
-          bill.residentName,
-          bill.flatLabel,
-          bill.id,
-          bill.month,
-          bill.year,
-          bill.billingPeriod ?? '',
-          bill.status,
-        ].join(' ').toLowerCase();
-
-        if (!searchableText.contains(query)) {
-          return false;
-        }
+      if (!billMatchesBillingSearch(bill, query)) {
+        return false;
       }
 
       // Status
@@ -2169,6 +2230,45 @@ class _BillingScreenState extends State<BillingScreen> {
             );
           }
         }
+      },
+    );
+  }
+
+  Future<void> _onCreateAdditionalBill() async {
+    final adminId = _adminId.trim();
+    if (adminId.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Sign in as an administrator to create an Additional Bill.',
+          ),
+        ),
+      );
+      return;
+    }
+    String communityId;
+    try {
+      communityId = AdminTenantContext.instance.requireCommunityId();
+    } catch (_) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Select an authorized community first.')),
+      );
+      return;
+    }
+    await CreateAdditionalBillModal.show(
+      context,
+      adminUid: adminId,
+      communityId: communityId,
+      gateway: _billingService,
+      onCreated: () {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Additional Bill created successfully.'),
+            backgroundColor: Color(0xFF10B981),
+            duration: Duration(seconds: 3),
+          ),
+        );
       },
     );
   }
@@ -3845,9 +3945,14 @@ class _BillingScreenState extends State<BillingScreen> {
             onPressed: _onCreateRecurringScheduleV2,
           ),
           AdminDesktopPrimaryAction(
-            label: 'Add Bill',
-            icon: Icons.post_add_outlined,
+            label: 'Create Monthly Bill',
+            icon: Icons.calendar_month_outlined,
             onPressed: _onAddBill,
+          ),
+          AdminDesktopPrimaryAction(
+            label: 'Create Additional Bill',
+            icon: Icons.post_add_outlined,
+            onPressed: _onCreateAdditionalBill,
           ),
         ],
         child: StreamBuilder<List<BillModel>>(
@@ -4154,38 +4259,63 @@ class _BillingScreenState extends State<BillingScreen> {
                     ),
                   ),
                 ),
-                Semantics(
-                  label: 'Create new bill',
-                  button: true,
-                  child: InkWell(
-                    onTap: _onAddBill,
-                    borderRadius: BorderRadius.circular(18.r),
-                    child: Container(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: 14.w,
-                        vertical: 8.h,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF0E4778),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Semantics(
+                      label: 'Create Monthly Bill',
+                      button: true,
+                      child: InkWell(
+                        onTap: _onAddBill,
                         borderRadius: BorderRadius.circular(18.r),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.add, color: Colors.white, size: 16.w),
-                          SizedBox(width: 4.w),
-                          Text(
-                            'Create Bill',
+                        child: Container(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 10.w,
+                            vertical: 8.h,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF0E4778),
+                            borderRadius: BorderRadius.circular(18.r),
+                          ),
+                          child: Text(
+                            'Monthly',
                             style: TextStyle(
                               color: Colors.white,
-                              fontSize: 14.sp,
+                              fontSize: 13.sp,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
-                        ],
+                        ),
                       ),
                     ),
-                  ),
+                    SizedBox(width: 6.w),
+                    Semantics(
+                      label: 'Create Additional Bill',
+                      button: true,
+                      child: InkWell(
+                        onTap: _onCreateAdditionalBill,
+                        borderRadius: BorderRadius.circular(18.r),
+                        child: Container(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 10.w,
+                            vertical: 8.h,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFEA580C),
+                            borderRadius: BorderRadius.circular(18.r),
+                          ),
+                          child: Text(
+                            'Additional',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 13.sp,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -4553,6 +4683,8 @@ class _BillingScreenState extends State<BillingScreen> {
     return Semantics(
       label:
           'Bill card for ${bill.residentName}, unit ${bill.flatLabel}, '
+          '${bill.billingKindLabel} Bill, '
+          '${bill.normalizedAdditionalBillReason.isEmpty ? '' : ', reason ${bill.normalizedAdditionalBillReason}'}, '
           'status $statusText, $semanticAmount',
       child: Container(
         decoration: BoxDecoration(
@@ -4619,6 +4751,8 @@ class _BillingScreenState extends State<BillingScreen> {
                   ),
                 ],
               ),
+              SizedBox(height: 10.h),
+              BillKindBadge(bill: bill),
               SizedBox(height: 14.h),
               // Amount & Due Date
               if (bill.isV2)

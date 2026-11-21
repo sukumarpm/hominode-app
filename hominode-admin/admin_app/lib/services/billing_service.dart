@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -14,6 +15,55 @@ typedef BillingScheduleCallableInvokerV2 =
     Future<Object?> Function(String name, Map<String, dynamic> payload);
 typedef PaymentProofCallableInvokerV2 =
     Future<Object?> Function(String name, Map<String, dynamic> payload);
+typedef AdditionalBillCallableInvokerV2 =
+    Future<Object?> Function(String name, Map<String, dynamic> payload);
+
+class AdditionalBillCreatedV2 {
+  final bool created;
+  final bool existing;
+  final String billId;
+
+  const AdditionalBillCreatedV2({
+    required this.created,
+    required this.existing,
+    required this.billId,
+  });
+}
+
+class AdditionalBillBuildingTargetV2 {
+  final String id;
+  final String label;
+
+  const AdditionalBillBuildingTargetV2({required this.id, required this.label});
+}
+
+class AdditionalBillUnitTargetV2 {
+  final String id;
+  final String label;
+  final String buildingId;
+  final String residentName;
+
+  const AdditionalBillUnitTargetV2({
+    required this.id,
+    required this.label,
+    required this.buildingId,
+    required this.residentName,
+  });
+}
+
+abstract interface class AdditionalBillV2Gateway {
+  Future<List<AdditionalBillBuildingTargetV2>> loadAdditionalBillBuildings(
+    String communityId,
+  );
+
+  Future<List<AdditionalBillUnitTargetV2>> loadAdditionalBillUnits(
+    String communityId,
+  );
+
+  Future<AdditionalBillCreatedV2> createAdditionalBillV2(
+    Map<String, dynamic> request,
+  );
+}
 
 String formatPaymentMethod(Object? value) {
   final method = value is String ? value.trim().toLowerCase() : '';
@@ -140,7 +190,213 @@ String? formatSettlementAttribution(Object? paymentMethod) {
   };
 }
 
-class BillingService implements BillingScheduleV2Gateway {
+String createAdditionalBillIdempotencyKeyV2({Random? random}) {
+  final source = random ?? Random.secure();
+  final bytes = List<int>.generate(24, (_) => source.nextInt(256));
+  final token = bytes
+      .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
+      .join();
+  return 'additional_$token';
+}
+
+int? parseAdditionalBillRupeesToMinorUnits(String input) {
+  final match = RegExp(r'^(\d+)(?:\.(\d{1,2}))?$').firstMatch(input.trim());
+  if (match == null) return null;
+  final rupees = int.tryParse(match.group(1)!);
+  if (rupees == null || rupees > 100000000) return null;
+  final paise = int.tryParse((match.group(2) ?? '').padRight(2, '0')) ?? 0;
+  final amount = rupees * 100 + paise;
+  return amount > 0 && amount <= 10000000000 ? amount : null;
+}
+
+Map<String, dynamic> validateAdditionalBillRequestV2(Object? raw) {
+  if (raw is! Map) {
+    throw const FormatException('Invalid additional bill request.');
+  }
+  final request = Map<String, dynamic>.from(raw);
+  const allowed = {
+    'communityId',
+    'flatId',
+    'billingPeriod',
+    'dueDate',
+    'chargeLines',
+    'reason',
+    'idempotencyKey',
+  };
+  if (request.keys.any((key) => !allowed.contains(key))) {
+    throw const FormatException('Invalid additional bill request fields.');
+  }
+
+  bool validId(Object? value) =>
+      value is String &&
+      value.isNotEmpty &&
+      value == value.trim() &&
+      utf8.encode(value).length <= 128 &&
+      !value.contains('/') &&
+      value != '.' &&
+      value != '..' &&
+      !RegExp(r'^__.*__$').hasMatch(value);
+
+  final communityId = request['communityId'];
+  final flatId = request['flatId'];
+  final idempotencyKey = request['idempotencyKey'];
+  if (!validId(communityId) ||
+      !validId(flatId) ||
+      idempotencyKey is! String ||
+      !RegExp(r'^[A-Za-z0-9_-]{8,128}$').hasMatch(idempotencyKey)) {
+    throw const FormatException(
+      'Additional bill community, unit, or request identifier is invalid.',
+    );
+  }
+
+  final billingPeriod = request['billingPeriod'];
+  if (billingPeriod is! String ||
+      !RegExp(r'^(20\d{2}|2100)-(0[1-9]|1[0-2])$').hasMatch(billingPeriod)) {
+    throw const FormatException('Select a valid billing month.');
+  }
+
+  final dueDate = request['dueDate'];
+  if (dueDate is! String) {
+    throw const FormatException('Enter a valid due date.');
+  }
+  final dateMatch = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(dueDate);
+  if (dateMatch == null) {
+    throw const FormatException('Enter a valid due date.');
+  }
+  final dueYear = int.parse(dateMatch.group(1)!);
+  final dueMonth = int.parse(dateMatch.group(2)!);
+  final dueDay = int.parse(dateMatch.group(3)!);
+  final parsedDueDate = DateTime.utc(dueYear, dueMonth, dueDay);
+  if (parsedDueDate.year != dueYear ||
+      parsedDueDate.month != dueMonth ||
+      parsedDueDate.day != dueDay) {
+    throw const FormatException('Enter a valid due date.');
+  }
+
+  final reason = request['reason'];
+  if (reason is! String ||
+      reason.trim().isEmpty ||
+      reason.trim().length > 500) {
+    throw const FormatException(
+      'An additional bill reason (1-500 characters) is required.',
+    );
+  }
+
+  final rawLines = request['chargeLines'];
+  if (rawLines is! List || rawLines.isEmpty || rawLines.length > 20) {
+    throw const FormatException('Provide 1 to 20 charge lines.');
+  }
+  const standardLabels = {
+    'maintenance': 'Maintenance',
+    'water': 'Water',
+    'parking': 'Parking',
+    'service': 'Service',
+    'electricity': 'Electricity',
+    'security': 'Security',
+    'other': 'Other',
+  };
+  final lineIds = <String>{};
+  final labels = <String>{};
+  final canonicalLines = <Map<String, dynamic>>[];
+  var totalMinor = 0;
+
+  for (final rawLine in rawLines) {
+    if (rawLine is! Map) {
+      throw const FormatException('A charge line is invalid.');
+    }
+    final line = Map<String, dynamic>.from(rawLine);
+    if (line.keys.any(
+      (key) => !const {'lineId', 'code', 'label', 'amountMinor'}.contains(key),
+    )) {
+      throw const FormatException('A charge line is invalid.');
+    }
+
+    final lineId = line['lineId'];
+    if (!validId(lineId) || !lineIds.add(lineId as String)) {
+      throw const FormatException('Each charge needs a unique stable lineId.');
+    }
+
+    final code = line['code'];
+    final rawLabel = line['label'];
+    String? canonicalLabel;
+    if (code is String && code != 'custom') {
+      canonicalLabel = standardLabels[code];
+      if (canonicalLabel == null ||
+          (rawLabel != null &&
+              (rawLabel is! String ||
+                  rawLabel.trim().toLowerCase() !=
+                      canonicalLabel.toLowerCase()))) {
+        throw const FormatException(
+          'Standard charge labels must match their code.',
+        );
+      }
+    } else if (code == 'custom') {
+      if (rawLabel is! String) {
+        throw const FormatException(
+          'Custom charge labels must contain 1 to 80 characters.',
+        );
+      }
+      canonicalLabel = rawLabel.replaceAll(RegExp(r'\s+'), ' ').trim();
+      if (canonicalLabel.isEmpty ||
+          canonicalLabel.length > 80 ||
+          standardLabels.values.any(
+            (label) => label.toLowerCase() == canonicalLabel!.toLowerCase(),
+          )) {
+        throw const FormatException(
+          'Custom charge labels must contain 1 to 80 characters.',
+        );
+      }
+    } else {
+      throw const FormatException('Invalid charge code.');
+    }
+
+    final comparison = canonicalLabel.toLowerCase();
+    if (!labels.add(comparison)) {
+      throw const FormatException('Duplicate charge labels are not allowed.');
+    }
+
+    final amountMinor = line['amountMinor'];
+    if (amountMinor is! int ||
+        amountMinor < 0 ||
+        amountMinor > 9007199254740991) {
+      throw const FormatException(
+        'Charge amounts must be nonnegative safe integers in paise.',
+      );
+    }
+    totalMinor += amountMinor;
+    if (totalMinor > 9007199254740991) {
+      throw const FormatException('The total charge amount is too large.');
+    }
+    canonicalLines.add({
+      'lineId': lineId,
+      'code': code,
+      'label': canonicalLabel,
+      'amountMinor': amountMinor,
+    });
+  }
+
+  canonicalLines.sort(
+    (a, b) => (a['lineId'] as String).compareTo(b['lineId'] as String),
+  );
+  if (totalMinor <= 0 || totalMinor > 10000000000) {
+    throw const FormatException(
+      'Additional bill amount must be greater than zero and within the allowed range.',
+    );
+  }
+
+  return {
+    'communityId': communityId as String,
+    'flatId': flatId as String,
+    'billingPeriod': billingPeriod,
+    'dueDate': dueDate,
+    'chargeLines': canonicalLines,
+    'reason': reason.trim(),
+    'idempotencyKey': idempotencyKey,
+  };
+}
+
+class BillingService
+    implements BillingScheduleV2Gateway, AdditionalBillV2Gateway {
   BillingService({
     FirebaseFirestore? firestore,
     FirebaseFunctions? functions,
@@ -149,13 +405,19 @@ class BillingService implements BillingScheduleV2Gateway {
     String? Function()? scheduleAdminId,
     String Function()? scheduleCommunityId,
     PaymentProofCallableInvokerV2? paymentProofCallable,
+    AdditionalBillCallableInvokerV2? additionalBillCallable,
+    String? Function()? additionalBillAdminId,
+    String Function()? additionalBillCommunityId,
   }) : _firestoreOverride = firestore,
        _functionsOverride = functions,
        _adminServiceOverride = adminService,
        _scheduleCallable = scheduleCallable,
        _scheduleAdminId = scheduleAdminId,
        _scheduleCommunityId = scheduleCommunityId,
-       _paymentProofCallable = paymentProofCallable;
+       _paymentProofCallable = paymentProofCallable,
+       _additionalBillCallable = additionalBillCallable,
+       _additionalBillAdminId = additionalBillAdminId,
+       _additionalBillCommunityId = additionalBillCommunityId;
 
   final FirebaseFirestore? _firestoreOverride;
   late final FirebaseFirestore _firestore =
@@ -174,6 +436,9 @@ class BillingService implements BillingScheduleV2Gateway {
   final String? Function()? _scheduleAdminId;
   final String Function()? _scheduleCommunityId;
   final PaymentProofCallableInvokerV2? _paymentProofCallable;
+  final AdditionalBillCallableInvokerV2? _additionalBillCallable;
+  final String? Function()? _additionalBillAdminId;
+  final String Function()? _additionalBillCommunityId;
 
   @override
   Future<List<BillingScheduleTargetV2>> loadBillingScheduleBuildings(
@@ -292,6 +557,198 @@ class BillingService implements BillingScheduleV2Gateway {
       revisionId: revisionId,
       revisionNo: revisionNo as int,
       alreadyCompleted: alreadyCompleted,
+    );
+  }
+
+  @override
+  Future<List<AdditionalBillBuildingTargetV2>> loadAdditionalBillBuildings(
+    String communityId,
+  ) async {
+    final normalizedCommunity = communityId.trim();
+    if (normalizedCommunity.isEmpty ||
+        normalizedCommunity != _adminService.requireCurrentCommunityId()) {
+      throw StateError('Select an authorized community.');
+    }
+    final snapshot = await _firestore
+        .collection('buildings')
+        .where('communityId', isEqualTo: normalizedCommunity)
+        .get();
+    final buildings =
+        snapshot.docs.map((doc) {
+          final data = doc.data();
+          final label = data['buildingName'] ?? data['name'] ?? doc.id;
+          return AdditionalBillBuildingTargetV2(
+            id: doc.id,
+            label: label is String && label.trim().isNotEmpty
+                ? label.trim()
+                : doc.id,
+          );
+        }).toList()..sort(
+          (a, b) => a.label.toLowerCase().compareTo(b.label.toLowerCase()),
+        );
+    return buildings;
+  }
+
+  @override
+  Future<List<AdditionalBillUnitTargetV2>> loadAdditionalBillUnits(
+    String communityId,
+  ) async {
+    final normalizedCommunity = communityId.trim();
+    if (normalizedCommunity.isEmpty ||
+        normalizedCommunity != _adminService.requireCurrentCommunityId()) {
+      throw StateError('Select an authorized community.');
+    }
+
+    final flatSnapshot = await _firestore
+        .collection('flats')
+        .where('communityId', isEqualTo: normalizedCommunity)
+        .get();
+    final usersSnapshot = await _firestore
+        .collection('users')
+        .where('communityId', isEqualTo: normalizedCommunity)
+        .where('role', isEqualTo: 'resident')
+        .get();
+
+    final residentsByFlat = <String, Map<String, dynamic>>{};
+    for (final doc in usersSnapshot.docs) {
+      final resident = Map<String, dynamic>.from(doc.data());
+      if (resident['isActive'] != true ||
+          resident['approvalStatus'] != 'approved') {
+        continue;
+      }
+      final status = resident['status'];
+      if (status != null && status != 'active') continue;
+      final flatId = resident['flatId'];
+      if (flatId is String && flatId.isNotEmpty) {
+        residentsByFlat.putIfAbsent(
+          flatId,
+          () => {
+            ...resident,
+            'uid':
+                resident['uid'] is String &&
+                    (resident['uid'] as String).trim().isNotEmpty
+                ? (resident['uid'] as String).trim()
+                : doc.id,
+          },
+        );
+      }
+    }
+
+    String? canonicalResidentId(Map<String, dynamic> flat) {
+      String? clean(Object? value) =>
+          value is String && value.trim().isNotEmpty ? value.trim() : null;
+      final residentUserId = clean(flat['residentUserId']);
+      final residentUid = clean(flat['residentUid']);
+      final residentIds = flat['residentIds'];
+      if (residentUserId != null) return residentUserId;
+      if (residentUid != null) return residentUid;
+      if (residentIds is List) {
+        final ids = residentIds
+            .whereType<String>()
+            .map((id) => id.trim())
+            .where((id) => id.isNotEmpty)
+            .toSet()
+            .toList();
+        if (ids.length == 1) return ids.single;
+      }
+      return null;
+    }
+
+    final units = <AdditionalBillUnitTargetV2>[];
+    for (final doc in flatSnapshot.docs) {
+      final flat = doc.data();
+      if (flat['communityId'] != normalizedCommunity ||
+          flat['status']?.toString().toLowerCase() != 'occupied') {
+        continue;
+      }
+      final buildingId = flat['buildingId'];
+      if (buildingId is! String || buildingId.isEmpty) continue;
+      final residentId = canonicalResidentId(flat);
+      final resident = residentId == null ? null : residentsByFlat[doc.id];
+      if (residentId == null ||
+          resident == null ||
+          resident['uid'] != residentId ||
+          resident['flatId'] != doc.id ||
+          resident['buildingId'] != buildingId) {
+        continue;
+      }
+      final labelRaw =
+          flat['flatLabel'] ??
+          flat['unitLabel'] ??
+          flat['unitNumber'] ??
+          flat['flatNumber'] ??
+          doc.id;
+      final nameRaw = resident['name'] ?? resident['fullName'];
+      units.add(
+        AdditionalBillUnitTargetV2(
+          id: doc.id,
+          label: labelRaw is String && labelRaw.trim().isNotEmpty
+              ? labelRaw.trim()
+              : doc.id,
+          buildingId: buildingId,
+          residentName: nameRaw is String && nameRaw.trim().isNotEmpty
+              ? nameRaw.trim()
+              : 'Resident name unavailable',
+        ),
+      );
+    }
+    units.sort(
+      (a, b) => a.label.toLowerCase().compareTo(b.label.toLowerCase()),
+    );
+    return units;
+  }
+
+  @override
+  Future<AdditionalBillCreatedV2> createAdditionalBillV2(
+    Map<String, dynamic> request,
+  ) async {
+    final adminId =
+        _additionalBillAdminId?.call() ??
+        _scheduleAdminId?.call() ??
+        _adminService.getCurrentAdminId();
+    if (adminId == null || adminId.trim().isEmpty) {
+      throw StateError('An authenticated administrator is required.');
+    }
+
+    final communityId =
+        _additionalBillCommunityId?.call() ??
+        _scheduleCommunityId?.call() ??
+        _adminService.requireCurrentCommunityId();
+    final payload = validateAdditionalBillRequestV2(request);
+    if (payload['communityId'] != communityId) {
+      throw StateError(
+        'Additional bill community does not match the selected community.',
+      );
+    }
+
+    final responseData = _additionalBillCallable != null
+        ? await _additionalBillCallable('createAdditionalBill', payload)
+        : (await _functions.httpsCallable('createAdditionalBill').call(payload))
+              .data;
+    if (responseData is! Map) {
+      throw const FormatException(
+        'Additional bill response could not be validated.',
+      );
+    }
+    final result = Map<String, dynamic>.from(responseData);
+    final created = result['created'];
+    final existing = result['existing'];
+    final billId = result['billId'];
+    if (result['success'] != true ||
+        created is! bool ||
+        existing is! bool ||
+        created == existing ||
+        billId is! String ||
+        !RegExp(r'^additional_[0-9a-f]{64}$').hasMatch(billId)) {
+      throw const FormatException(
+        'Additional bill response could not be validated.',
+      );
+    }
+
+    return AdditionalBillCreatedV2(
+      created: created,
+      existing: existing,
+      billId: billId,
     );
   }
 
@@ -499,11 +956,17 @@ class BillingService implements BillingScheduleV2Gateway {
     };
     final response = _paymentProofCallable != null
         ? await _paymentProofCallable('verifyReportedDirectUpiV2', payload)
-        : (await _functions.httpsCallable('verifyReportedDirectUpiV2').call(payload)).data;
-    if (response is! Map || response['success'] != true ||
+        : (await _functions
+                  .httpsCallable('verifyReportedDirectUpiV2')
+                  .call(payload))
+              .data;
+    if (response is! Map ||
+        response['success'] != true ||
         response['transactionId'] is! String ||
         !_isValidFirestoreDocumentId(response['transactionId'] as String)) {
-      throw const FormatException('Bank-credit settlement could not be confirmed.');
+      throw const FormatException(
+        'Bank-credit settlement could not be confirmed.',
+      );
     }
     return response['transactionId'] as String;
   }
@@ -1012,6 +1475,9 @@ class BillModel {
   final int? outstandingAmountMinor;
   final String? currentRevisionId;
   final String? billingPeriod;
+  final String? billingKind;
+  final String? additionalBillReason;
+  final String? dueDateKey;
   final List<BillChargeLine> chargeLines;
 
   BillModel({
@@ -1049,11 +1515,29 @@ class BillModel {
     this.outstandingAmountMinor,
     this.currentRevisionId,
     this.billingPeriod,
+    this.billingKind,
+    this.additionalBillReason,
+    this.dueDateKey,
     this.chargeLines = const [],
   });
 
   String get normalizedPaymentMethod => formatPaymentMethod(paymentMethod);
   bool get isV2 => schemaVersion == 2;
+  bool get isAdditionalBill => isV2 && billingKind == 'ad_hoc';
+  String get billingKindLabel {
+    if (!isV2) return 'Legacy';
+    switch (billingKind) {
+      case 'recurring':
+        return 'Monthly';
+      case 'ad_hoc':
+        return 'Additional';
+      default:
+        return 'Unknown';
+    }
+  }
+
+  String get normalizedAdditionalBillReason =>
+      isAdditionalBill ? (additionalBillReason?.trim() ?? '') : '';
 
   bool get hasValidInrV2Financials =>
       isV2 &&
@@ -1102,7 +1586,9 @@ class BillModel {
       adminPhone: data['adminPhone'],
       communityId: data['communityId'] ?? '',
       organization: data['organization'],
-      invoiceNumber: data['invoiceNumber'] is String ? data['invoiceNumber'] as String : null,
+      invoiceNumber: data['invoiceNumber'] is String
+          ? data['invoiceNumber'] as String
+          : null,
       flatId: data['flatId'] ?? '',
       flatLabel: data['flatLabel'] ?? '',
       residentId: data['residentId'] ?? '',
@@ -1151,6 +1637,15 @@ class BillModel {
       billingPeriod: data['billingPeriod'] is String
           ? data['billingPeriod'] as String
           : null,
+      billingKind: data['billingKind'] is String
+          ? data['billingKind'] as String
+          : null,
+      additionalBillReason: data['additionalBillReason'] is String
+          ? data['additionalBillReason'] as String
+          : null,
+      dueDateKey: data['dueDateKey'] is String
+          ? data['dueDateKey'] as String
+          : null,
       chargeLines: _parseChargeLines(data['chargeLines']),
     );
   }
@@ -1191,6 +1686,9 @@ class BillModel {
         'outstandingAmountMinor': outstandingAmountMinor,
         'currentRevisionId': currentRevisionId,
         'billingPeriod': billingPeriod,
+        'billingKind': billingKind,
+        'additionalBillReason': additionalBillReason,
+        'dueDateKey': dueDateKey,
         'chargeLines': chargeLines.map((line) => line.toMap()).toList(),
       },
     };
