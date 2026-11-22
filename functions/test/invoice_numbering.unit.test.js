@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {invoiceNumber, invoiceCounterId, reserveInvoiceNumber} =
+const {validateCommunityInvoiceCode, invoiceNumber, invoiceCounterId, reserveInvoiceNumber} =
   require('../src/invoice_numbering');
 
 test('formats unique immutable-looking scoped display numbers', () => {
@@ -13,6 +13,7 @@ test('formats unique immutable-looking scoped display numbers', () => {
 });
 test('rejects guessed/invalid scope and unsafe sequences', () => {
   for (const code of ['', 'gw', 'G', 'GW SPACE', '../GW']) {
+    assert.throws(() => validateCommunityInvoiceCode(code));
     assert.throws(() => invoiceNumber({communityCode: code, year: 2026, sequence: 1}));
   }
   for (const n of [0, -1, 1.3, 1000000, Number.MAX_SAFE_INTEGER]) {

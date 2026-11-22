@@ -332,6 +332,59 @@ test("idempotency requires matching values and creator", () => {
   assert.equal(isIdempotentCommunity({ name: "Green Valley", slug: "green-valley", timeZone: "Asia/Manila", isActive: true, createdBy: "admin-2" }, input, "admin-1"), false);
 });
 
+test("new community can register a valid invoice code atomically", async () => {
+  const admin = { uid: "actor-1", role: "superAdmin", isActive: true, authorizedCommunityIds: [] };
+  const db = fakeDb(admin);
+  const data = {
+    communityId: "GV-0701",
+    name: "Green Valley",
+    slug: "green-valley",
+    timeZone: "Asia/Manila",
+    communityCode: "GV",
+  };
+  const first = await createCommunityCore({db, auth, data});
+  const retry = await createCommunityCore({db, auth, data});
+  assert.equal(first.idempotent, false);
+  assert.equal(retry.idempotent, true);
+  assert.equal(db.values.get("communities/GV-0701").communityCode, "GV");
+  assert.equal(db.values.get("communityInvoiceCodes/GV").communityId, "GV-0701");
+});
+
+test("create rejects duplicate invoice codes and existing-community code onboarding by create", async () => {
+  const admin = { uid: "actor-1", role: "superAdmin", isActive: true, authorizedCommunityIds: [] };
+  const db = fakeDb(admin);
+  db.values.set("communityInvoiceCodes/GV", {communityId: "OTHER", communityCode: "GV", schemaVersion: 1});
+  await assert.rejects(createCommunityCore({
+    db,
+    auth,
+    data: {
+      communityId: "GV-0701", name: "Green Valley", slug: "green-valley",
+      timeZone: "Asia/Manila", communityCode: "GV",
+    },
+  }), {code: "already-exists"});
+
+  db.values.delete("communityInvoiceCodes/GV");
+  db.values.set("communities/LEGACY", {
+    name: "Legacy", slug: "legacy", websitePath: "legacy",
+    timeZone: "Asia/Manila", isActive: true, createdBy: "actor-1",
+  });
+  await assert.rejects(createCommunityCore({
+    db,
+    auth,
+    data: {
+      communityId: "LEGACY", name: "Legacy", slug: "legacy",
+      timeZone: "Asia/Manila", communityCode: "LEG",
+    },
+  }), {code: "failed-precondition"});
+});
+
+test("invalid community invoice codes fail closed", () => {
+  assert.throws(() => validateCommunityInput({
+    communityId: "GV-0701", name: "Green Valley", slug: "green-valley",
+    timeZone: "Asia/Manila", communityCode: "gv",
+  }), {code: "invalid-argument"});
+});
+
 test("ordinary admin cannot create a community", async () => {
   const db = fakeDb({ uid: "actor-1", role: "admin", isActive: true, authorizedCommunityIds: ["EXISTING"] });
   await assert.rejects(

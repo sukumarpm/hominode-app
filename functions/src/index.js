@@ -57,6 +57,9 @@ const {
   updateCommunityCore,
   setCommunityActiveCore,
 } = require("./tenant_management");
+const {
+  registerCommunityInvoiceCodeCore,
+} = require("./community_invoice_code");
 
 const {
   verifyPaymentProofCore,
@@ -972,6 +975,11 @@ exports.updateCommunity = appCheckedCallable(
 exports.setCommunityActive = appCheckedCallable(
   setCommunityActiveCore,
   "Community status could not be updated."
+);
+
+exports.registerCommunityInvoiceCode = appCheckedCallable(
+  registerCommunityInvoiceCodeCore,
+  "Community invoice code could not be registered."
 );
 
 exports.searchCommunityLocations = onCall(

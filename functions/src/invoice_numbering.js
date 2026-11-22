@@ -6,10 +6,15 @@ const {createHash} = require('node:crypto');
 // provider. A dedicated immutable community code must be assigned centrally.
 // Calling code stores the resulting number on the bill at issuance and must
 // never regenerate it when opening a PDF or recording a payment.
-function invoiceNumber({communityCode, year, sequence}) {
+function validateCommunityInvoiceCode(communityCode) {
   if (typeof communityCode !== 'string' || !/^[A-Z][A-Z0-9-]{1,19}$/.test(communityCode)) {
     throw new Error('Invalid registered community invoice code.');
   }
+  return communityCode;
+}
+
+function invoiceNumber({communityCode, year, sequence}) {
+  validateCommunityInvoiceCode(communityCode);
   if (!Number.isSafeInteger(year) || year < 2000 || year > 2100) {
     throw new Error('Invalid invoice year.');
   }
@@ -53,4 +58,9 @@ async function reserveInvoiceNumber({db, transaction, communityId, communityCode
     counterData: {communityId, communityCode, year, lastSequence: sequence}};
 }
 
-module.exports = {invoiceNumber, invoiceCounterId, reserveInvoiceNumber};
+module.exports = {
+  validateCommunityInvoiceCode,
+  invoiceNumber,
+  invoiceCounterId,
+  reserveInvoiceNumber,
+};

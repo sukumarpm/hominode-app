@@ -81,6 +81,22 @@ test("update without timezone preserves existing stored timezone", async () => {
   assert.equal(db.values.get("communities/GV").timeZone, "Asia/Manila");
 });
 
+test("communityCode cannot be supplied through tenant metadata updates", async () => {
+  const db = fakeDb(superSeed);
+  await assert.rejects(updateCommunityCore({
+    db,
+    auth,
+    data: {
+      communityId: "GV",
+      name: "Green Valley",
+      slug: "green-valley",
+      websitePath: "green-valley",
+      communityCode: "GV",
+    },
+  }), {code: "invalid-argument"});
+  assert.equal(Object.hasOwn(db.values.get("communities/GV"), "communityCode"), false);
+});
+
 test("ordinary admin cannot mutate tenant registry", async () => {
   const db = fakeDb({ ...superSeed, "admins/super-1": { uid: "super-1", role: "admin", isActive: true } });
   await assert.rejects(setCommunityActiveCore({ db, auth, data: { communityId: "GV", isActive: false } }), { code: "permission-denied" });

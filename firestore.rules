@@ -520,6 +520,12 @@ function securityCanAccessCommunity(communityId) {
       allow create, update, delete: if false;
     }
 
+    // Invoice-code registration is Admin-SDK/server-only. Clients cannot
+    // forge a communityCode or replace a community's registry mapping.
+    match /communityInvoiceCodes/{communityCode} {
+      allow read, write: if false;
+    }
+
     // Community payment destinations are private community data. The Admin
     // SDK callable is the only write path; clients may fetch one authorized
     // community's config by document ID.
