@@ -7,6 +7,7 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../services/resident_direct_upi_service.dart';
+import '../utils/bill_reference.dart';
 
 typedef PrepareDirectUpiPayment =
     Future<DirectUpiPaymentPreparation> Function(
@@ -378,7 +379,7 @@ class _DirectUpiPaymentCardState extends State<DirectUpiPaymentCard> {
             const Text('Transaction note / memo'),
             SelectableText(
               preparation.paymentUri.queryParameters['tn'] ??
-                  'Hominode bill ${preparation.billId}',
+                  'Hominode bill ${billDisplayReference(preparation.billId)}',
             ),
             const SizedBox(height: 8),
             const Text(

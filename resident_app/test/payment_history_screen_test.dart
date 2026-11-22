@@ -60,6 +60,40 @@ void main() {
     expect(newer, lessThan(older));
   });
 
+  testWidgets('shows short references for Monthly and Additional bills', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      withEnglishLocalization(
+        (context) => localizedMaterialApp(
+          context,
+          home: PaymentHistoryScreen(
+            paidBills: [
+              {
+                'id': 'monthly_v2_${'a' * 64}',
+                'month': 'August',
+                'year': '2026',
+                'amount': 1200,
+                'status': 'paid',
+              },
+              {
+                'id': 'additional_${'b' * 64}',
+                'month': 'September',
+                'year': '2026',
+                'amount': 800,
+                'status': 'paid',
+              },
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('B-3S76BQD6Q1G8G'), findsOneWidget);
+    expect(find.text('B-3VQ2DNBCV49FD'), findsOneWidget);
+  });
+
   test('normalizes payment methods consistently for history and receipts', () {
     expect(normalizePaymentMethod('cash'), 'Cash');
     expect(normalizePaymentMethod('upi'), 'UPI');

@@ -3,6 +3,7 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
 import 'src/services/bill_firestore_service.dart';
+import 'src/utils/bill_reference.dart';
 import 'src/utils/payment_method.dart';
 import 'src/widgets/resident_visitor_page_background.dart';
 
@@ -117,7 +118,10 @@ class _PaymentHistoryCard extends StatelessWidget {
               value: _localizedPaymentMethod(paymentMethod),
             ),
             if (billId != null)
-              _DetailRow(label: 'bill_reference'.tr(), value: billId),
+              _DetailRow(
+                label: 'bill_reference'.tr(),
+                value: billDisplayReference(billId),
+              ),
             _DetailRow(
               label: 'status'.tr(),
               value: status == null

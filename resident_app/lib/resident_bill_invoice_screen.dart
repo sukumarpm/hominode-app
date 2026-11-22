@@ -7,6 +7,7 @@ import 'package:printing/printing.dart';
 
 import 'receipt_screen.dart' show saveAndOpenPdf;
 import 'src/services/resident_billing_statement_service.dart';
+import 'src/utils/bill_reference.dart';
 
 /// A read-only bill preview backed by the resident's authorized statement.
 /// It is labelled an invoice only if issuance stored a real invoice number.
@@ -64,7 +65,9 @@ class _ResidentBillInvoiceScreenState extends State<ResidentBillInvoiceScreen> {
           pw.Text('Resident ID: ${widget.residentId}'),
           pw.Text('Bill period: ${bill.billingPeriod}'),
           pw.Text('Due date: ${bill.dueDateKey}'),
-          pw.Text('Reference: ${bill.invoiceNumber ?? bill.billId}'),
+          pw.Text(
+            'Reference: ${bill.invoiceNumber ?? billDisplayReference(bill.billId)}',
+          ),
           pw.SizedBox(height: 22),
           pw.Table(
             border: pw.TableBorder.all(color: PdfColors.grey300),
@@ -100,7 +103,8 @@ class _ResidentBillInvoiceScreenState extends State<ResidentBillInvoiceScreen> {
   }
 
   String get _filename {
-    final ref = widget.bill.invoiceNumber ?? widget.bill.billId;
+    final ref =
+        widget.bill.invoiceNumber ?? billDisplayReference(widget.bill.billId);
     final safe = ref.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
     return 'bill_$safe.pdf';
   }
