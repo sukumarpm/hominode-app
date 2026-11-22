@@ -16,6 +16,21 @@ import 'package:permission_handler/permission_handler.dart';
 import '../src/utils/bill_reference.dart';
 import 'billing_service.dart';
 
+String invoicePreviewLabel(BillModel bill) {
+  final officialNumber = bill.invoiceNumber?.trim();
+  return officialNumber == null || officialNumber.isEmpty
+      ? 'Bill Reference'
+      : 'Invoice Number';
+}
+
+String invoicePreviewReference(BillModel bill) {
+  final officialNumber = bill.invoiceNumber?.trim();
+  if (officialNumber != null && officialNumber.isNotEmpty) {
+    return bill.invoiceNumber!;
+  }
+  return billDisplayReference(bill.id);
+}
+
 class InvoiceGeneratorService {
   // Never fabricate society registration, address, tax, or contact details.
   // The actual issuer's verified details will be wired through community data.
@@ -117,18 +132,18 @@ class InvoiceGeneratorService {
 
   /// Firestore IDs are not official invoice numbers.
   pw.Widget _buildInvoiceTitle(BillModel bill) {
-    final number = bill.invoiceNumber?.trim();
-    final hasNumber = number != null && number.isNotEmpty;
+    final number = invoicePreviewReference(bill);
+    final hasNumber = bill.invoiceNumber?.trim().isNotEmpty == true;
     return pw.Row(
       crossAxisAlignment: pw.CrossAxisAlignment.start,
       children: [
         pw.Expanded(child: pw.Column(
           crossAxisAlignment: pw.CrossAxisAlignment.start,
           children: [
-            pw.Text(hasNumber ? 'Invoice Number' : 'Invoice Number (legacy bill)',
+            pw.Text(invoicePreviewLabel(bill),
               style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: PdfColors.grey700)),
             pw.SizedBox(height: 4),
-            pw.Text(number ?? 'Not assigned',
+            pw.Text(number,
               style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold)),
           ],
         )),
@@ -136,11 +151,12 @@ class InvoiceGeneratorService {
         pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.end, children: [
           pw.Text(hasNumber ? 'Invoice Date' : 'Bill Date',
             style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold, color: PdfColors.grey700)),
-          pw.SizedBox(height: 4),
+            pw.SizedBox(height: 4),
           pw.Text(bill.createdAt == null ? 'Not available'
               : DateFormat('dd MMM yyyy').format(bill.createdAt!),
             style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold)),
-        ]),
+          ],
+        ),
       ],
     );
   }
@@ -352,8 +368,8 @@ class InvoiceGeneratorService {
         pw.Divider(color: PdfColors.grey300),
         pw.SizedBox(height: 12),
         if (bill.invoiceNumber?.trim().isNotEmpty != true) ...[
-          pw.Text('Internal bill reference:', style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),
-          pw.Text(billDisplayReference(bill.id), style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),
+          pw.Text('Bill Reference:', style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),
+          pw.Text(invoicePreviewReference(bill), style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),
           pw.SizedBox(height: 8),
         ],
         pw.Text(
@@ -383,7 +399,6 @@ class InvoiceGeneratorService {
       ],
     );
   }
-
 
   /// Helper: Build table cell
   pw.Widget _buildTableCell(
