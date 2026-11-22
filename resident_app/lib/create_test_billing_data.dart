@@ -75,78 +75,16 @@ class _CreateTestBillingDataState extends State<CreateTestBillingData> {
         _addLog('   Flat Number: A-101\n');
       }
 
-      // Step 3: Create pending bill
-      _addLog('📝 Creating pending bill...');
-      final pendingBillRef = await _firestore.collection('bills').add({
-        'flatId': _flatId,
-        'amount': 5000,
-        'status': 'pending',
-        'month': 'February 2024',
-        'dueDate': Timestamp.fromDate(DateTime(2024, 2, 28)),
-        'maintenanceCharge': 3000,
-        'waterCharge': 500,
-        'parkingCharge': 1000,
-        'serviceCharge': 500,
-        'createdAt': FieldValue.serverTimestamp(),
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
-      _addLog('✅ Pending bill created: ${pendingBillRef.id}');
-      _addLog('   Amount: ₹5000');
-      _addLog('   Status: pending');
-      _addLog('   Month: February 2024\n');
-
-      // Step 4: Create paid bill (for history)
-      _addLog('📝 Creating paid bill...');
-      final paidBillRef = await _firestore.collection('bills').add({
-        'flatId': _flatId,
-        'amount': 4800,
-        'status': 'paid',
-        'month': 'January 2024',
-        'dueDate': Timestamp.fromDate(DateTime(2024, 1, 31)),
-        'paidAt': Timestamp.fromDate(DateTime(2024, 1, 25, 10, 30)),
-        'paymentMethod': 'UPI',
-        'transactionId': 'TXN${DateTime.now().millisecondsSinceEpoch}',
-        'maintenanceCharge': 3000,
-        'waterCharge': 500,
-        'parkingCharge': 800,
-        'serviceCharge': 500,
-        'createdAt': FieldValue.serverTimestamp(),
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
-      _addLog('✅ Paid bill created: ${paidBillRef.id}');
-      _addLog('   Amount: ₹4800');
-      _addLog('   Status: paid');
-      _addLog('   Month: January 2024\n');
-
-      // Step 5: Create another paid bill
-      _addLog('📝 Creating another paid bill...');
-      final paidBillRef2 = await _firestore.collection('bills').add({
-        'flatId': _flatId,
-        'amount': 4500,
-        'status': 'paid',
-        'month': 'December 2023',
-        'dueDate': Timestamp.fromDate(DateTime(2023, 12, 31)),
-        'paidAt': Timestamp.fromDate(DateTime(2023, 12, 28, 14, 15)),
-        'paymentMethod': 'Card',
-        'transactionId': 'TXN${DateTime.now().millisecondsSinceEpoch - 1000}',
-        'maintenanceCharge': 3000,
-        'waterCharge': 500,
-        'parkingCharge': 500,
-        'serviceCharge': 500,
-        'createdAt': FieldValue.serverTimestamp(),
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
-      _addLog('✅ Paid bill created: ${paidBillRef2.id}');
-      _addLog('   Amount: ₹4500');
-      _addLog('   Status: paid');
-      _addLog('   Month: December 2023\n');
+      // Bill seeding is intentionally disabled: all new bills must be issued
+      // through trusted backend callables so invoiceNumber is assigned.
+      _addLog('ℹ️ Bill creation skipped: use a backend bill callable.\n');
 
       _addLog('=== TEST DATA CREATED SUCCESSFULLY ===');
       _addLog('\n📊 Summary:');
       _addLog('   Flat ID: $_flatId');
-      _addLog('   Pending Bills: 1');
-      _addLog('   Paid Bills: 2');
-      _addLog('\n✅ Go back to Maintenance & Billing screen to see the data!');
+      _addLog('   Pending Bills: 0 (backend issuance required)');
+      _addLog('   Paid Bills: 0 (backend issuance required)');
+      _addLog('\n✅ Test identity setup completed!');
 
       // Show success dialog
       if (mounted) {

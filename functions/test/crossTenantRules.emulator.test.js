@@ -323,6 +323,42 @@ test("verified tenant cannot create visitor documents directly", { skip: !enable
   }));
 });
 
+test("client bill creation is denied while backend-issued bills remain readable", { skip: !enabled }, async () => {
+  await assertFails(dbFor("admin-a").collection("bills").doc("direct-admin-created").set({
+    communityId: "community-a",
+    buildingId: "building-a",
+    flatId: "flat-a",
+    residentId: "resident-a",
+    billingKind: "ad_hoc",
+    amount: 100,
+    status: "pending",
+    dueDate: new Date(),
+  }));
+
+  await assertFails(dbFor("resident-a").collection("bills").doc("direct-resident-created").set({
+    communityId: "community-a",
+    buildingId: "building-a",
+    flatId: "flat-a",
+    residentId: "resident-a",
+    billingKind: "ad_hoc",
+    amount: 100,
+    status: "pending",
+  }));
+
+  await assertSucceeds(dbFor("admin-a").collection("bills").doc("bill-a").get());
+  await assertSucceeds(dbFor("resident-a").collection("bills").doc("bill-a").get());
+  await assertFails(dbFor("resident-a").collection("bills").doc("bill-a").update({
+    invoiceNumber: "HN-HOM-2030-000001",
+  }));
+
+  await assertSucceeds(dbFor("resident-a").collection("paymentProofsV2").doc("proof-a").get());
+  await assertFails(dbFor("resident-a").collection("paymentProofsV2").doc("proof-forged").set({
+    communityId: "community-a",
+    residentId: "resident-a",
+    billId: "bill-a",
+  }));
+});
+
 test("resident payments and amenity bookings are read-only for V1", { skip: !enabled }, async () => {
   const resident = dbFor("resident-a");
   await assertSucceeds(resident.collection("bills").doc("bill-a").get());

@@ -954,25 +954,11 @@ function securityCanAccessCommunity(communityId) {
           && adminCanAccessCommunity(resource.data.communityId)
         );
 
-      // Creation remains the existing Admin workflow. It can only issue an
-      // unpaid bill; verification/settlement and financial history are trusted.
-      allow create: if
-        adminCanAccessCommunity(request.resource.data.communityId)
-        && request.resource.data.keys().hasOnly([
-          'adminId', 'communityId', 'adminName', 'adminEmail', 'adminPhone',
-          'organization', 'flatId', 'flatLabel', 'buildingId', 'residentId',
-          'residentName', 'amount', 'chargeBreakdown', 'month', 'year', 'type',
-          'status', 'dueDate', 'paidAt', 'createdAt', 'updatedAt', 'billingKind'
-        ])
-        && request.resource.data.billingKind == 'ad_hoc'
-        && !billId.matches('recurring_.*')
-        && request.resource.data.adminId == request.auth.uid
-        && request.resource.data.status == 'pending'
-        && request.resource.data.get('paidAt', null) == null
-        && request.resource.data.amount is number && request.resource.data.amount > 0
-        && contentReferencesMatch(request.resource.data, request.resource.data.communityId)
-        && get(/databases/$(database)/documents/users/$(request.resource.data.residentId)).data.communityId == request.resource.data.communityId
-        && get(/databases/$(database)/documents/users/$(request.resource.data.residentId)).data.flatId == request.resource.data.flatId;
+      // Bill creation is exclusively server-owned. Admin SDK callables can
+      // atomically assign the immutable official invoice number. Clients must
+      // not create or replace bill documents, including ad-hoc compatibility
+      // paths.
+      allow create: if false;
 
       // No client correction/deletion mechanism exists. Keep financial records
       // intact, including bills with pending/rejected evidence linked to them.
