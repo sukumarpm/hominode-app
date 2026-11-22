@@ -1,4 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/widgets.dart' show Navigator, NavigatorState, Size;
+import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:resident_app/payment_history_screen.dart';
 import 'package:resident_app/receipt_screen.dart';
@@ -132,5 +134,50 @@ void main() {
 
     expect(find.text('Payment reference'), findsNothing);
     expect(find.text('Not recorded'), findsNWidgets(2));
+  });
+
+  testWidgets('View Receipt opens the receipt and Back returns to history', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      withEnglishLocalization(
+        (context) => ScreenUtilInit(
+          designSize: const Size(375, 812),
+          builder: (_, _) => localizedMaterialApp(
+            context,
+            home: PaymentHistoryScreen(
+              paidBills: [
+                {
+                  'id': 'recurring_P015_202611_${'x' * 64}',
+                  'month': 'June',
+                  'year': '2026',
+                  'amount': 1200,
+                  'status': 'paid',
+                  'paymentReference': 'CASH-001',
+                },
+                {
+                  'id': 'bill-pending',
+                  'month': 'May',
+                  'year': '2026',
+                  'amount': 900,
+                  'status': 'pending',
+                },
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('View Receipt'), findsOneWidget);
+    await tester.tap(find.text('View Receipt'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ReceiptScreen), findsOneWidget);
+    expect(find.text('CASH-001'), findsOneWidget);
+
+    await tester.state<NavigatorState>(find.byType(Navigator)).maybePop();
+    await tester.pumpAndSettle();
+    expect(find.byType(PaymentHistoryScreen), findsOneWidget);
   });
 }

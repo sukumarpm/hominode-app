@@ -13,6 +13,7 @@ import 'package:share_plus/share_plus.dart';
 
 import 'src/services/bill_firestore_service.dart';
 import 'src/services/resident_billing_v2_receipt_service.dart';
+import 'src/utils/bill_reference.dart';
 import 'src/utils/payment_method.dart';
 import 'src/widgets/resident_visitor_page_background.dart';
 
@@ -38,6 +39,7 @@ class Receipt {
   final int excessCreditMinor;
   final int reversedAllocationMinor;
   final int revisionCreditIssuedMinor;
+  final List<String> billIds;
 
   Receipt({
     required this.transactionId,
@@ -60,7 +62,18 @@ class Receipt {
     this.excessCreditMinor = 0,
     this.reversedAllocationMinor = 0,
     this.revisionCreditIssuedMinor = 0,
+    this.billIds = const [],
   });
+
+  /// Presentation-only; canonical [billIds] are never altered.
+  List<String> get billReferences => billIds
+      .where((id) => id.trim().isNotEmpty)
+      .toSet()
+      .map(billDisplayReference)
+      .toList(growable: false);
+
+  String get billReferenceLabel =>
+      billReferences.length > 1 ? 'Bill References' : 'Bill Reference';
 
   String get displayReference => isBillingV2
       ? (paymentReference?.trim().isNotEmpty == true
@@ -140,6 +153,9 @@ class Receipt {
       totalAmount: (bill['amount'] as num?)?.toDouble() ?? 0,
       billPeriod: bill['month'] as String? ?? 'N/A',
       billItems: billItems,
+      billIds: (bill['id'] as String?)?.trim().isNotEmpty == true
+          ? [(bill['id'] as String).trim()]
+          : const [],
     );
   }
 }
@@ -242,6 +258,9 @@ class _ResidentBillingV2ReceiptScreenState
     excessCreditMinor: value.excessCreditMinor,
     reversedAllocationMinor: value.reversedAllocationMinor,
     revisionCreditIssuedMinor: value.revisionCreditIssuedMinor,
+    billIds: value.allocations
+        .map((item) => item.billId)
+        .toList(growable: false),
   );
 
   @override
@@ -521,6 +540,13 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
                 ? (receipt.receiptNumber ?? 'Verified receipt')
                 : receipt.transactionId,
           ),
+          if (receipt.billReferences.isNotEmpty) ...[
+            SizedBox(height: 12.h),
+            _buildDetailRow(
+              receipt.billReferenceLabel,
+              receipt.billReferences.join(', '),
+            ),
+          ],
           SizedBox(height: 12.h),
           _buildDetailRow('Date & Time', _formatDateTime(receipt.dateTime)),
           if (!receipt.isBillingV2) ...[
@@ -954,7 +980,9 @@ Future<Uint8List> generatePdf(
   pw.MemoryImage? hominodeIcon;
 
   try {
-    final iconData = await rootBundle.load('lib/assets/branding/resident_transparent.png');
+    final iconData = await rootBundle.load(
+      'lib/assets/branding/resident_transparent.png',
+    );
 
     hominodeIcon = pw.MemoryImage(
       iconData.buffer.asUint8List(
@@ -1044,6 +1072,11 @@ Future<Uint8List> generatePdf(
                   ? (receipt.receiptNumber ?? 'Verified receipt')
                   : receipt.transactionId,
             ),
+            if (receipt.billReferences.isNotEmpty)
+              _buildPdfDetailRow(
+                receipt.billReferenceLabel,
+                receipt.billReferences.join(', '),
+              ),
             _buildPdfDetailRow(
               'Date & Time',
               '${receipt.dateTime.day}/${receipt.dateTime.month}/${receipt.dateTime.year} ${receipt.dateTime.hour}:${receipt.dateTime.minute.toString().padLeft(2, '0')}',
@@ -1271,9 +1304,19 @@ Future<void> saveAndOpenPdf(Uint8List pdfBytes, String filename) async {
   final file = File('${directory.path}/$filename');
   await file.writeAsBytes(pdfBytes);
 
-  // Open PDF using printing package
+  if (Platform.isAndroid) {
+    // Saves to the public Downloads folder without launching the print UI.
+    await _fileChannel.invokeMethod<String>('savePdfToDownloads', {
+      'filename': filename,
+      'bytes': pdfBytes,
+    });
+    return;
+  }
+
   await Printing.layoutPdf(onLayout: (format) async => pdfBytes);
 }
+
+const MethodChannel _fileChannel = MethodChannel('hominode/files');
 
 // Share PDF
 Future<void> sharePdf(Uint8List pdfBytes, String filename) async {

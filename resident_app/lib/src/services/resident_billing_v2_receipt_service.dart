@@ -304,12 +304,13 @@ class ResidentBillingV2Receipt {
 
 class ResidentBillingV2ReceiptAllocation {
   const ResidentBillingV2ReceiptAllocation({
+    required this.billId,
     required this.amountMinor,
     required this.allocatedAt,
   });
 
-  // Bill IDs are intentionally parsed for schema validation, not exposed in
-  // the receipt UI; they are internal financial identifiers.
+  // Canonical ID; receipts only display it through billDisplayReference().
+  final String billId;
   final int amountMinor;
   final int allocatedAt;
 
@@ -323,6 +324,7 @@ class ResidentBillingV2ReceiptAllocation {
     final billId = ResidentBillingV2ReceiptService._string(data['billId']);
     if (billId.contains('/')) throw _InvalidResponse();
     return ResidentBillingV2ReceiptAllocation(
+      billId: billId,
       amountMinor: ResidentBillingV2ReceiptService._integer(
         data['amountMinor'],
         positive: true,

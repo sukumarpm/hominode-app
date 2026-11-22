@@ -8,6 +8,8 @@ import 'package:resident_app/src/services/resident_billing_v2_receipt_service.da
 
 import 'localization_test_app.dart';
 
+const _longBillId = 'recurring_P015_202611_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx';
+
 Map<String, dynamic> _receiptResponse() => {
   'success': true,
   'schemaVersion': 1,
@@ -32,11 +34,7 @@ Map<String, dynamic> _receiptResponse() => {
     'verifiedBy': 'Community Admin',
   },
   'allocations': [
-    {
-      'billId': 'internal-bill-1',
-      'amountMinor': 1000,
-      'allocatedAt': 1785542400000,
-    },
+    {'billId': _longBillId, 'amountMinor': 1000, 'allocatedAt': 1785542400000},
   ],
   'allocatedAmountMinor': 1000,
   'excessCreditMinor': 250,
@@ -81,6 +79,41 @@ void main() {
     expect(find.text('Share'), findsOneWidget);
   });
 
+  testWidgets('legacy receipt shows short Bill Reference only with a bill id', (
+    tester,
+  ) async {
+    final longId = 'recurring_P015_202611_${'x' * 64}';
+    Future<void> pump(Receipt receipt) async {
+      await tester.pumpWidget(
+        withEnglishLocalization(
+          (context) => ScreenUtilInit(
+            designSize: const Size(375, 812),
+            builder: (_, _) => localizedMaterialApp(
+              context,
+              home: ReceiptScreen(receipt: receipt),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await pump(
+      Receipt.fromBill({
+        'id': longId,
+        'transactionId': 'TXN-1',
+        'month': 'Nov',
+      }),
+    );
+    expect(find.text('TXN-1'), findsOneWidget);
+    expect(find.text('Bill Reference'), findsOneWidget);
+    expect(find.text(longId), findsNothing);
+    expect(find.textContaining('B-'), findsOneWidget);
+
+    await pump(Receipt.sample());
+    expect(find.text('Bill Reference'), findsNothing);
+  });
+
   testWidgets(
     'loads verified receipt and shows received money, allocations and excess separately',
     (tester) async {
@@ -112,6 +145,8 @@ void main() {
 
       expect(find.text('UPI-REFERENCE-7'), findsOneWidget);
       expect(find.text('Green Wave Residences'), findsWidgets);
+      expect(find.text('Bill Reference'), findsOneWidget);
+      expect(find.textContaining('B-'), findsOneWidget);
       expect(find.text('Bill allocation 1'), findsOneWidget);
       expect(find.text('₹10.00'), findsOneWidget);
       expect(find.text('Excess credit created'), findsOneWidget);
@@ -122,7 +157,7 @@ void main() {
         find.textContaining('Later bill revision adjustments'),
         findsOneWidget,
       );
-      expect(find.text('internal-bill-1'), findsNothing);
+      expect(find.text(_longBillId), findsNothing);
     },
   );
 
