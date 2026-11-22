@@ -22,6 +22,7 @@ import 'desktop/admin_desktop_page_frame.dart';
 import 'services/admin_tenant_context.dart';
 import 'services/billing_service.dart';
 import 'services/invoice_generator_service.dart';
+import 'src/utils/bill_reference.dart';
 import 'widgets/create_monthly_bill_modal.dart';
 import 'widgets/create_additional_bill_modal.dart';
 import 'widgets/create_billing_schedule_v2_dialog.dart';
@@ -2642,7 +2643,7 @@ class _BillingScreenState extends State<BillingScreen> {
               amountMinor > _maxSafeMinorAmount) {
             return null;
           }
-          return '$billId: ${formatInrMinorUnits(amountMinor)}';
+          return '${billDisplayReference(billId)}: ${formatInrMinorUnits(amountMinor)}';
         })
         .whereType<String>()
         .toList();

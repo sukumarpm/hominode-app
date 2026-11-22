@@ -13,6 +13,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:intl/intl.dart';
 import 'package:permission_handler/permission_handler.dart';
+import '../src/utils/bill_reference.dart';
 import 'billing_service.dart';
 
 class InvoiceGeneratorService {
@@ -352,7 +353,7 @@ class InvoiceGeneratorService {
         pw.SizedBox(height: 12),
         if (bill.invoiceNumber?.trim().isNotEmpty != true) ...[
           pw.Text('Internal bill reference:', style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),
-          pw.Text(_wrapReference(bill.id), style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),
+          pw.Text(billDisplayReference(bill.id), style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),
           pw.SizedBox(height: 8),
         ],
         pw.Text(
@@ -383,14 +384,6 @@ class InvoiceGeneratorService {
     );
   }
 
-  // Add explicit line breaks for long opaque IDs so they stay inside the page.
-  String _wrapReference(String value) {
-    final parts = <String>[];
-    for (var i = 0; i < value.length; i += 40) {
-      parts.add(value.substring(i, i + 40 < value.length ? i + 40 : value.length));
-    }
-    return parts.join('\n');
-  }
 
   /// Helper: Build table cell
   pw.Widget _buildTableCell(

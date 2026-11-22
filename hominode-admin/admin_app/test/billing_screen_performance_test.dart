@@ -93,6 +93,16 @@ void main() {
     expect(source, contains('generateMonthlyBills('));
   });
 
+  test('billing result display is presentation-only', () {
+    final billingSource = File('lib/billing_screen.dart').readAsStringSync();
+    expect(billingSource, contains(r'${billDisplayReference(billId)}:'));
+    expect(
+      billingSource,
+      contains('paymentReference: attempt.paymentReference'),
+    );
+    expect(billingSource, contains('bill.id'));
+  });
+
   test('billing card accessibility separates bill type and status', () {
     final source = File('lib/billing_screen.dart').readAsStringSync();
     expect(source, contains("\${bill.billingKindLabel} Bill, "));
