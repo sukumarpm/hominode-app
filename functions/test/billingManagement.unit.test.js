@@ -8,7 +8,8 @@ function fixture() {
   const db = sosStore();
   const set = (path, value) => db.values.set(path, value);
   set('admins/a', {uid: 'a', role: 'admin', isActive: true, authorizedCommunityIds: ['C']});
-  set('communities/C', {isActive: true, name: 'Community'});
+  set('communities/C', {isActive: true, name: 'Community', communityCode: 'HOM'});
+  set('communityInvoiceCodes/HOM', {schemaVersion: 1, communityId: 'C', communityCode: 'HOM'});
   set('buildings/b', {communityId: 'C'});
   for (const n of [1, 2]) {
     set(`flats/f${n}`, {communityId: 'C', buildingId: 'b', status: 'occupied', residentUserId: `r${n}`});
@@ -50,6 +51,30 @@ for (const [label, path, patch] of [
   const f = fixture(); f.patch(path, patch); const result = await f.run(); assert.equal(result.created, 1);
   assert.equal(f.db.values.has(`bills/${recurringBillId('C', 'f1', 'maintenance', '2030-01')}`), false);
 });
+test('legacy recurring numbering is sequential, retry-stable and fail closed', async () => {
+  const f = fixture();
+  const first = await f.run();
+  assert.equal(first.created, 2);
+  const bill1 = f.db.values.get(`bills/${recurringBillId('C', 'f1', 'maintenance', '2030-01')}`);
+  const bill2 = f.db.values.get(`bills/${recurringBillId('C', 'f2', 'maintenance', '2030-01')}`);
+  assert.equal(bill1.invoiceNumber, 'HN-HOM-2030-000001');
+  assert.equal(bill2.invoiceNumber, 'HN-HOM-2030-000002');
+
+  const retry = await f.run();
+  assert.equal(retry.created, 0);
+  assert.equal(retry.existing, 2);
+
+  const missing = fixture();
+  missing.patch('communities/C', {communityCode: null});
+  await assert.rejects(missing.run(), {code: 'failed-precondition'});
+  assert.equal([...missing.db.values.keys()].filter(path => /^bills\//.test(path)).length, 0);
+
+  const inconsistent = fixture();
+  inconsistent.patch('communityInvoiceCodes/HOM', {communityId: 'OTHER'});
+  await assert.rejects(inconsistent.run(), {code: 'failed-precondition'});
+  assert.equal([...inconsistent.db.values.keys()].filter(path => /^bills\//.test(path)).length, 0);
+});
+
 test('multiple resident records for a unit bill only the canonical current occupant', async () => {
   const f = fixture(); f.set('users/duplicate', {...f.db.values.get('users/r1'), uid: 'duplicate'});
   assert.equal((await f.run()).created, 2);

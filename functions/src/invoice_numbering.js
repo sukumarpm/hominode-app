@@ -58,9 +58,28 @@ async function reserveInvoiceNumber({db, transaction, communityId, communityCode
     counterData: {communityId, communityCode, year, lastSequence: sequence}};
 }
 
+async function reserveRegisteredInvoiceNumber({db, transaction, communityId, community, year}) {
+  let communityCode;
+  try {
+    communityCode = validateCommunityInvoiceCode(community?.communityCode);
+  } catch (_) {
+    throw new Error('Community invoice code is missing or invalid.');
+  }
+  const registryRef = db.collection('communityInvoiceCodes').doc(communityCode);
+  const registry = await transaction.get(registryRef);
+  if (!registry.exists ||
+      registry.data()?.schemaVersion !== 1 ||
+      registry.data()?.communityId !== communityId ||
+      registry.data()?.communityCode !== communityCode) {
+    throw new Error('Community invoice-code registry is inconsistent.');
+  }
+  return reserveInvoiceNumber({db, transaction, communityId, communityCode, year});
+}
+
 module.exports = {
   validateCommunityInvoiceCode,
   invoiceNumber,
   invoiceCounterId,
   reserveInvoiceNumber,
+  reserveRegisteredInvoiceNumber,
 };

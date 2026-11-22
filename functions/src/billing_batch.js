@@ -3,6 +3,7 @@ const {FieldValue, Timestamp} = require('firebase-admin/firestore');
 const {RegistrationError} = require('./register_resident');
 const {requireOperationalAdmin, resolveFlatOccupant} = require('./resident_identity');
 const ledger = require('./billing_v2_ledger');
+const {reserveRegisteredInvoiceNumber} = require('./invoice_numbering');
 
 const STANDARD_LABELS = Object.freeze({
   maintenance: 'Maintenance', water: 'Water', parking: 'Parking', service: 'Service',
@@ -511,7 +512,7 @@ async function applyCreditAtIssuance({db, transaction, scope, generatedBill, gen
   const applicationEvents = plan.applications.map(application => ledger.buildCreditEntry({...scope,
     eventType: 'applied', sourceType: 'credit_application', sourceId, billId: application.billId,
     amountMinor: application.amountMinor, createdAt: nowMs}));
-  if (applicationEvents.length + plan.applications.length + 6 > MAX_CREDIT_APPLICATION_WRITES) {
+  if (applicationEvents.length + plan.applications.length + 7 > MAX_CREDIT_APPLICATION_WRITES) {
     throw new RegistrationError('failed-precondition', 'Credit application exceeds the atomic issuance write limit.');
   }
   for (const event of applicationEvents) {
@@ -635,15 +636,28 @@ async function generateTarget(db, auth, input, batchId, flatId, requireAuthority
     const generatedBill = {...terms, ...identity, billingBatchId: batchId, billingKind: 'recurring',
       createdAt: Timestamp.fromMillis(issuanceNowMs), dueDate: batch.dueDate, dueDateKey: batch.dueDateKey,
       timeZone: batch.timeZone};
+    let invoiceReservation;
+    try {
+      invoiceReservation = await reserveRegisteredInvoiceNumber({
+        db, transaction, communityId: input.communityId,
+        community: actor.community,
+        year: Number(input.billingPeriod.slice(0, 4)),
+      });
+    } catch (error) {
+      throw new RegistrationError('failed-precondition',
+        error?.message || 'Official invoice number could not be reserved.');
+    }
     const creditPlan = await applyCreditAtIssuance({db, transaction,
       scope: {communityId: input.communityId, residentId, currency: 'INR'}, generatedBill,
       generatedBillRef: billRef, nowMs: issuanceNowMs});
     const issuedTerms = {...terms, ...creditPlan.projection};
+    transaction.set(invoiceReservation.counterRef, invoiceReservation.counterData);
     transaction.create(assignmentRef, {schemaVersion: 2, communityId: input.communityId, flatId,
       billingPeriod: input.billingPeriod, billingBatchId: batchId, billId,
       createdBy: actor.uid, updatedBy: actor.uid,
       createdAt: FieldValue.serverTimestamp()});
     transaction.create(billRef, {...issuedTerms, ...identity, billingBatchId: batchId, billingKind: 'recurring',
+      invoiceNumber: invoiceReservation.number,
       adminId: batch.createdBy, month: MONTHS[Number(input.billingPeriod.slice(5)) - 1], year: input.billingPeriod.slice(0, 4),
       type: 'combined', status: creditPlan.projection.status, currentRevisionId: REVISION_ID, revisionNo: 1,
       createdBy: actor.uid, updatedBy: actor.uid,
@@ -651,6 +665,7 @@ async function generateTarget(db, auth, input, batchId, flatId, requireAuthority
       createdAt: generatedBill.createdAt, updatedAt: FieldValue.serverTimestamp()});
     transaction.create(db.collection(`bills/${billId}/revisions`).doc(REVISION_ID), {
       ...issuedTerms, ...identity, billId, revisionId: REVISION_ID, revisionNo: 1,
+      invoiceNumber: invoiceReservation.number,
       createdBy: actor.uid, updatedBy: actor.uid, createdAt: generatedBill.createdAt,
     });
     return finish('completed');

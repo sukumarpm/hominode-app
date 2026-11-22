@@ -5,6 +5,7 @@ const { sosStore } = require('./helpers/sos_store');
 const { createMonthlyBillingBatchV2Core: generate, monthlyBillIdV2,
   validateChargeLines, validateDueDateV2 } = require('../src/billing_batch');
 const ledger = require('../src/billing_v2_ledger');
+const {invoiceCounterId} = require('../src/invoice_numbering');
 const { resolveBillingReconciliationV2Core: resolveReconciliation, resolutionId } = require('../src/billing_reconciliation');
 const { recurringBillId, createMaintenanceBillsCore } = require('../src/billing_management');
 const { operationalBillingSystemAuthority, SYSTEM_BILLING_ACTOR_ID } = require('../src/resident_identity');
@@ -23,7 +24,8 @@ function fixture(count = 2) {
   const set = (path, value) => db.values.set(path, value);
   const patch = (path, value) => set(path, { ...db.values.get(path), ...value });
   set('admins/a', { uid: 'a', role: 'admin', isActive: true, authorizedCommunityIds: ['C'] });
-  set('communities/C', { isActive: true, timeZone: 'Asia/Manila' });
+  set('communities/C', { isActive: true, timeZone: 'Asia/Manila', communityCode: 'HOM' });
+  set('communityInvoiceCodes/HOM', { schemaVersion: 1, communityId: 'C', communityCode: 'HOM' });
   set('buildings/b', { communityId: 'C' });
   function addUnit(n) {
     set(`flats/f${n}`, { communityId: 'C', buildingId: 'b', status: 'occupied', residentUserId: `r${n}`, flatLabel: `Unit ${n}` });
@@ -207,6 +209,32 @@ test('generated bill and immutable revisions contain coherent independent terms 
   assert.equal(f.docs('billingBatches').length, 1); assert.equal(f.docs('bills').length, 2);
   assert.notEqual(f.bill(1).chargeLines, f.bill(2).chargeLines); assert.notEqual(f.bill(1).chargeLines, batch.chargeLines);
   assert.deepEqual(batchRevision.lineApplicability.map(item => item.lineId).sort(), ['lift', 'maintenance-base', 'parking']);
+});
+
+test('Monthly V2 numbering is sequential, retry-stable and missing-code fail closed', async () => {
+  const f = fixture(2);
+  const first = await f.run();
+  assert.equal(first.created, 2);
+  const bill1 = f.bill(1);
+  const bill2 = f.bill(2);
+  assert.equal(bill1.invoiceNumber, 'HN-HOM-2030-000001');
+  assert.equal(bill2.invoiceNumber, 'HN-HOM-2030-000002');
+
+  const retry = await f.run();
+  assert.equal(retry.created, 0);
+  assert.equal(retry.alreadyCompleted, 2);
+  assert.deepEqual(f.bill(1).invoiceNumber, bill1.invoiceNumber);
+  assert.equal(f.db.values.get(`invoiceCounters/${invoiceCounterId('C', 2030)}`).lastSequence, 2);
+
+  const missing = fixture(1);
+  missing.patch('communities/C', {communityCode: null});
+  await assert.rejects(missing.run(), {code: 'failed-precondition'});
+  assert.equal(missing.docs('bills').length, 0);
+
+  const inconsistent = fixture(1);
+  inconsistent.patch('communityInvoiceCodes/HOM', {communityId: 'OTHER'});
+  await assert.rejects(inconsistent.run(), {code: 'failed-precondition'});
+  assert.equal(inconsistent.docs('bills').length, 0);
 });
 
 test('bill issuance preserves zero-credit behavior when the resident account has no credit', async () => {

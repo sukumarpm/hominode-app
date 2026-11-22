@@ -11,6 +11,9 @@ const {
     requireOperationalAdmin,
     resolveFlatOccupant,
 } = require("./resident_identity");
+const {
+    reserveRegisteredInvoiceNumber,
+} = require("./invoice_numbering");
 
 const BILL_SCOPES = new Set([
     "community",
@@ -322,7 +325,11 @@ async function createMaintenanceBillsCore({db, auth, data}) {
         const outcome = await db.runTransaction(async transaction => {
             const actor = await requireOperationalAdmin(db, auth, input.communityId, transaction);
             const existing = await transaction.get(billRef);
-            if (existing.exists) return {kind: sameTerms(existing.data(), input) ? 'existing' : 'conflict'};
+            if (existing.exists) return {
+                kind: sameTerms(existing.data(), input) ? 'existing' : 'conflict',
+                invoiceNumber: typeof existing.data().invoiceNumber === 'string' && existing.data().invoiceNumber.trim()
+                    ? existing.data().invoiceNumber.trim() : null,
+            };
             const flatSnapshot = await transaction.get(db.collection('flats').doc(target.id));
             const flat = flatSnapshot.data();
             if (!flatSnapshot.exists || flat.communityId !== input.communityId || flat.status !== 'occupied' ||
@@ -343,8 +350,24 @@ async function createMaintenanceBillsCore({db, auth, data}) {
             if (legacy.length) return {kind: 'legacy', billIds: legacy.map(doc => doc.id)};
             const admin = (await transaction.get(db.collection('admins').doc(actor.uid))).data();
             const residentName = clean(resident.name) || clean(resident.fullName) || residentId;
+            let invoiceReservation;
+            try {
+                invoiceReservation = await reserveRegisteredInvoiceNumber({
+                    db,
+                    transaction,
+                    communityId: input.communityId,
+                    community: actor.community,
+                    year: Number(input.year),
+                });
+            } catch (error) {
+                throw new RegistrationError(
+                    'failed-precondition',
+                    error?.message || 'Official invoice number could not be reserved.',
+                );
+            }
             transaction.create(billRef, {
                 billingKind: 'recurring', billingPeriod: input.billingPeriod, chargeType: input.chargeType,
+                invoiceNumber: invoiceReservation.number,
                 adminId: actor.uid, communityId: input.communityId,
                 adminName: clean(admin.name), adminEmail: clean(admin.email), adminPhone: clean(admin.phone) || clean(admin.phoneNumber),
                 organization: clean(admin.organization) || clean(actor.community.name),
@@ -355,7 +378,11 @@ async function createMaintenanceBillsCore({db, auth, data}) {
                 dueDate: Timestamp.fromDate(input.dueDate), paidAt: null,
                 createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),
             });
-            return {kind: 'created', bill: {billId: id, residentId, amount: input.amount, month: input.month, year: input.year}};
+            transaction.set(invoiceReservation.counterRef, invoiceReservation.counterData);
+            return {kind: 'created', bill: {
+                billId: id, residentId, amount: input.amount, month: input.month,
+                year: input.year, invoiceNumber: invoiceReservation.number,
+            }};
         });
         if (outcome.kind === 'created') { result.created++; result.createdBills.push(outcome.bill); }
         else if (outcome.kind === 'existing') result.existing++;

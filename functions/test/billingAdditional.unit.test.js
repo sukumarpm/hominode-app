@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {sosStore} = require('./helpers/sos_store');
 const {createAdditionalBillCore, additionalBillId} = require('../src/billing_additional');
+const {invoiceCounterId} = require('../src/invoice_numbering');
 const auth = {uid: 'a', token: {phone_number: '+639171234567', firebase: {sign_in_provider: 'phone'}}};
 const line = (lineId, code, amountMinor, label) => ({lineId, code, amountMinor,
   ...(label == null ? {} : {label})});
@@ -13,7 +14,8 @@ function fixture() {
   const set = (path, value) => db.values.set(path, value);
   const patch = (path, value) => set(path, {...db.values.get(path), ...value});
   set('admins/a', {uid: 'a', role: 'admin', isActive: true, authorizedCommunityIds: ['C']});
-  set('communities/C', {isActive: true, name: 'Community', timeZone: 'Asia/Manila'});
+  set('communities/C', {isActive: true, name: 'Community', timeZone: 'Asia/Manila', communityCode: 'HOM'});
+  set('communityInvoiceCodes/HOM', {schemaVersion: 1, communityId: 'C', communityCode: 'HOM'});
   set('buildings/b', {communityId: 'C'});
   set('flats/f1', {communityId: 'C', buildingId: 'b', status: 'occupied',
     residentUserId: 'r1', flatLabel: 'A-101'});
@@ -42,6 +44,49 @@ test('same submission retries and concurrent calls create only one additional bi
   assert.equal(results.filter(result => result.existing).length, 2);
   assert.equal(bills(f.db).length, 1);
   assert.equal(results[0].billId, additionalBillId('C', request.idempotencyKey));
+});
+
+test('Additional Bill numbering is sequential, retry-stable and rollback-safe', async () => {
+  const f = fixture();
+  const first = await f.run();
+  const second = await f.run({idempotencyKey: 'bill-operation-0002'});
+  assert.equal(first.invoiceNumber, 'HN-HOM-2030-000001');
+  assert.equal(second.invoiceNumber, 'HN-HOM-2030-000002');
+  assert.equal(f.db.values.get(`bills/${first.billId}`).invoiceNumber, first.invoiceNumber);
+  assert.equal(f.db.values.get(`bills/${first.billId}/revisions/revision_1`).invoiceNumber, first.invoiceNumber);
+
+  const retry = await f.run();
+  assert.equal(retry.existing, true);
+  assert.equal(retry.invoiceNumber, first.invoiceNumber);
+  assert.equal(f.db.values.get(`invoiceCounters/${invoiceCounterId('C', 2030)}`).lastSequence, 2);
+
+  const missing = fixture();
+  missing.patch('communities/C', {communityCode: null});
+  await assert.rejects(missing.run(), {code: 'failed-precondition'});
+  assert.equal(bills(missing.db).length, 0);
+
+  const inconsistent = fixture();
+  inconsistent.patch('communityInvoiceCodes/HOM', {communityId: 'OTHER'});
+  await assert.rejects(inconsistent.run(), {code: 'failed-precondition'});
+  assert.equal(bills(inconsistent.db).length, 0);
+});
+
+test('historical Additional Bill without invoiceNumber remains accessible', async () => {
+  const f = fixture();
+  const first = await f.run();
+  const billPath = `bills/${first.billId}`;
+  const bill = {...f.db.values.get(billPath)};
+  delete bill.invoiceNumber;
+  f.db.values.set(billPath, bill);
+  const revisionPath = `${billPath}/revisions/revision_1`;
+  const revision = {...f.db.values.get(revisionPath)};
+  delete revision.invoiceNumber;
+  f.db.values.set(revisionPath, revision);
+
+  const retry = await f.run();
+  assert.equal(retry.existing, true);
+  assert.equal(retry.invoiceNumber, undefined);
+  assert.equal(f.db.values.get(billPath).invoiceNumber, undefined);
 });
 
 test('a new intentional operation can issue another charge for the same month/category', async () => {

@@ -6,6 +6,7 @@ const {RegistrationError} = require('./register_resident');
 const {requireOperationalAdmin, resolveFlatOccupant} = require('./resident_identity');
 const {validateChargeLines} = require('./billing_batch');
 const ledger = require('./billing_v2_ledger');
+const {reserveRegisteredInvoiceNumber} = require('./invoice_numbering');
 // Internal validators shared with V2 payment settlement; not Firebase callables.
 const {historyFor, liability, verifyProjection} = require('./payment_v2');
 
@@ -84,7 +85,9 @@ async function createAdditionalBillCore({db, auth, data, now = Date.now}) {
         throw new RegistrationError('already-exists',
           'This additional bill request identifier was already used for different details.');
       }
-      return {success: true, created: false, existing: true, billId};
+      return {success: true, created: false, existing: true, billId,
+        ...(typeof existing.data().invoiceNumber === 'string' && existing.data().invoiceNumber.trim()
+          ? {invoiceNumber: existing.data().invoiceNumber.trim()} : {})};
     }
 
     const flatSnapshot = await tx.get(db.collection('flats').doc(input.flatId));
@@ -163,7 +166,7 @@ async function createAdditionalBillCore({db, auth, data, now = Date.now}) {
     const newCreditEvents = plan.applications.map(item => ledger.buildCreditEntry({...scope,
       eventType: 'applied', sourceType: 'credit_application', sourceId,
       billId: item.billId, amountMinor: item.amountMinor, createdAt: nowMs}));
-    if (newCreditEvents.length + plan.applications.length + 6 > MAX_CREDIT_WRITES) {
+    if (newCreditEvents.length + plan.applications.length + 7 > MAX_CREDIT_WRITES) {
       throw new RegistrationError('failed-precondition', 'Credit application exceeds atomic write limits.');
     }
     for (const event of newCreditEvents) {
@@ -206,6 +209,17 @@ async function createAdditionalBillCore({db, auth, data, now = Date.now}) {
     const revisionId = 'revision_1';
     const issuedAt = Timestamp.fromMillis(nowMs);
     const due = Timestamp.fromDate(input.parsed);
+    let invoiceReservation;
+    try {
+      invoiceReservation = await reserveRegisteredInvoiceNumber({
+        db, transaction: tx, communityId: input.communityId,
+        community: actor.community,
+        year: Number(input.billingPeriod.slice(0, 4)),
+      });
+    } catch (error) {
+      throw new RegistrationError('failed-precondition',
+        error?.message || 'Official invoice number could not be reserved.');
+    }
     const shared = {
       schemaVersion: 2, currency: 'INR', billingKind: 'ad_hoc',
       billingPeriod: input.billingPeriod, amountMinor: input.amountMinor,
@@ -216,6 +230,7 @@ async function createAdditionalBillCore({db, auth, data, now = Date.now}) {
     };
     const billData = {
       ...shared, ...newBillProjection,
+      invoiceNumber: invoiceReservation.number,
       billingKind: 'ad_hoc', billingPeriod: input.billingPeriod,
       additionalRequestHash: requestHash, additionalBillReason: input.reason,
       adminId: actor.uid, communityId: input.communityId,
@@ -246,15 +261,17 @@ async function createAdditionalBillCore({db, auth, data, now = Date.now}) {
     } else {
       tx.create(accountRef, ledger.buildResidentFinancialAccount({...scope, createdAt: nowMs}));
     }
+    tx.set(invoiceReservation.counterRef, invoiceReservation.counterData);
     tx.create(billRef, billData);
     tx.create(db.collection(`bills/${billId}/revisions`).doc(revisionId), {
-      ...shared, billId, revisionId,
+      ...shared, billId, revisionId, invoiceNumber: invoiceReservation.number,
       additionalRequestHash: requestHash, additionalBillReason: input.reason,
       communityId: input.communityId, flatId: input.flatId,
       buildingId: flat.buildingId, residentId,
       dueDate: due, createdAt: issuedAt,
     });
-    return {success: true, created: true, existing: false, billId};
+    return {success: true, created: true, existing: false, billId,
+      invoiceNumber: invoiceReservation.number};
   });
 }
 

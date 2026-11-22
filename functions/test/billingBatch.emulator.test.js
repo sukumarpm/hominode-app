@@ -6,7 +6,9 @@ const {createMonthlyBillingBatchV2Core: generate, monthlyBillIdV2} = require('..
 const {recordOfflinePaymentV2Core} = require('../src/payment_v2');
 const {getResidentBillingV2StatementCore} = require('../src/billing_v2_resident_statement');
 const ledger = require('../src/billing_v2_ledger');
+const {invoiceCounterId} = require('../src/invoice_numbering');
 const {createMaintenanceBillsCore, recurringBillId} = require('../src/billing_management');
+const {createAdditionalBillCore, additionalBillId} = require('../src/billing_additional');
 
 const enabled = !!process.env.FIRESTORE_EMULATOR_HOST;
 const projectId = 'demo-hominode-billing-v2';
@@ -109,6 +111,10 @@ run('concurrent recurring issues for one resident consume each credit unit at mo
   assert(feb.outstandingAmountMinor >= 0 && mar.outstandingAmountMinor >= 0);
   assert.equal(reconciled.summary.creditAppliedByBill[billId('f1', '2030-02')] || 0, feb.creditAppliedMinor);
   assert.equal(reconciled.summary.creditAppliedByBill[billId('f1', '2030-03')] || 0, mar.creditAppliedMinor);
+  assert.equal(new Set([feb.invoiceNumber, mar.invoiceNumber]).size, 2);
+  assert.deepEqual([feb.invoiceNumber, mar.invoiceNumber].sort(),
+    ['HN-HOM-2030-000001', 'HN-HOM-2030-000002']);
+  assert.equal((await db.doc(`invoiceCounters/${invoiceCounterId('C', 2030)}`).get()).data().lastSequence, 2);
 });
 
 run('concurrent Admin settlement and recurring issuance reconcile excess allocation and credit', async () => {
@@ -152,6 +158,134 @@ run('duplicate issuance retry creates no duplicate credit application event', as
   await assertAccountAndStatementReconcile('r1', ['2030-02'], () => Date.parse('2030-02-15T00:00:00Z'));
 });
 
+run('Monthly V2 invoice numbering is retry-stable and rollback-safe', async () => {
+  const first = await issue();
+  assert.equal(first.created, 2);
+  const bill1 = (await db.doc(billRef(1).path).get()).data();
+  const bill2 = (await db.doc(billRef(2).path).get()).data();
+  assert.equal(bill1.invoiceNumber, 'HN-HOM-2030-000001');
+  assert.equal(bill2.invoiceNumber, 'HN-HOM-2030-000002');
+
+  const retry = await issue();
+  assert.equal(retry.created, 0);
+  assert.equal(retry.alreadyCompleted, 2);
+  assert.equal((await db.doc(billRef(1).path).get()).data().invoiceNumber, bill1.invoiceNumber);
+  assert.equal((await db.doc(`invoiceCounters/${invoiceCounterId('C', 2030)}`).get()).data().lastSequence, 2);
+
+  await db.doc('communities/C').update({communityCode: null});
+  await assert.rejects(
+    issue({idempotencyKey: 'missing-code-period', billingPeriod: '2030-02'}),
+    {code: 'failed-precondition'},
+  );
+});
+
+run('concurrent distinct Additional Bills receive unique sequential numbers and retry exactly once', async () => {
+  const additionalRequest = (idempotencyKey, flatId = 'f1', residentId = 'r1') => ({
+    communityId: 'C',
+    flatId,
+    billingPeriod: '2030-02',
+    dueDate: '2030-03-15',
+    reason: `Concurrent additional bill ${idempotencyKey}`,
+    idempotencyKey,
+    chargeLines: [{lineId: 'maintenance-base', code: 'maintenance', amountMinor: 10000}],
+  });
+
+  const [first, second] = await Promise.all([
+    createAdditionalBillCore({
+      db, auth,
+      data: additionalRequest('additional-concurrent-1'),
+      now: () => Date.parse('2030-02-15T00:00:00Z'),
+    }),
+    createAdditionalBillCore({
+      db, auth,
+      data: additionalRequest('additional-concurrent-2'),
+      now: () => Date.parse('2030-02-15T00:00:00Z'),
+    }),
+  ]);
+
+  const results = [first, second];
+  assert.equal(results.every(result => result.created === true), true);
+  assert.notEqual(results[0].billId, results[1].billId);
+  assert.equal(results[0].billId, additionalBillId('C', 'additional-concurrent-1'));
+  assert.equal(results[1].billId, additionalBillId('C', 'additional-concurrent-2'));
+  assert.equal(new Set(results.map(result => result.invoiceNumber)).size, 2);
+  assert.deepEqual(
+    results.map(result => result.invoiceNumber).sort(),
+    ['HN-HOM-2030-000001', 'HN-HOM-2030-000002'],
+  );
+
+  for (const result of results) {
+    const bill = (await db.doc(`bills/${result.billId}`).get()).data();
+    assert.equal(bill.invoiceNumber, result.invoiceNumber);
+  }
+  const counter = (await db.doc(`invoiceCounters/${invoiceCounterId('C', 2030)}`).get()).data();
+  assert.equal(counter.lastSequence, 2);
+
+  const retry = await createAdditionalBillCore({
+    db, auth,
+    data: additionalRequest('additional-concurrent-1'),
+    now: () => Date.parse('2030-02-15T00:00:00Z'),
+  });
+  assert.equal(retry.existing, true);
+  assert.equal(retry.invoiceNumber, first.invoiceNumber);
+  assert.equal(
+    (await db.doc(`invoiceCounters/${invoiceCounterId('C', 2030)}`).get()).data().lastSequence,
+    2,
+  );
+
+  await db.doc('communities/C').update({communityCode: null});
+  await db.doc('communityInvoiceCodes/HOM').delete();
+  await assert.rejects(createAdditionalBillCore({
+    db,
+    auth,
+    data: additionalRequest('additional-missing-code'),
+    now: () => Date.parse('2030-02-15T00:00:00Z'),
+  }), {code: 'failed-precondition'});
+  assert.equal(
+    (await db.doc(`bills/${additionalBillId('C', 'additional-missing-code')}`).get()).exists,
+    false,
+  );
+  assert.equal(
+    (await db.doc(`invoiceCounters/${invoiceCounterId('C', 2030)}`).get()).data().lastSequence,
+    2,
+  );
+});
+
+run('missing code and later legitimate registration make Monthly V2 target safely retryable', async () => {
+  await db.doc('communities/C').update({communityCode: null});
+  await db.doc('communityInvoiceCodes/HOM').delete();
+
+  await assert.rejects(issue({
+    scope: 'unit',
+    buildingId: 'b',
+    flatId: 'f1',
+    idempotencyKey: 'missing-code-recovery',
+    billingPeriod: '2030-04',
+  }), {code: 'failed-precondition'});
+  assert.equal((await db.doc(`bills/${billId('f1', '2030-04')}`).get()).exists, false);
+  assert.equal((await db.doc(`invoiceCounters/${invoiceCounterId('C', 2030)}`).get()).exists, false);
+
+  await db.doc('communities/C').update({communityCode: 'HOM'});
+  await db.doc('communityInvoiceCodes/HOM').set({
+    schemaVersion: 1,
+    communityId: 'C',
+    communityCode: 'HOM',
+  });
+
+  const retry = await issue({
+    scope: 'unit',
+    buildingId: 'b',
+    flatId: 'f1',
+    idempotencyKey: 'missing-code-recovery',
+    billingPeriod: '2030-04',
+  });
+  assert.equal(retry.created, 1);
+  assert.equal(retry.failed, 0);
+  assert.equal(retry.resumeRequired, false);
+  const bill = (await db.doc(`bills/${billId('f1', '2030-04')}`).get()).data();
+  assert.equal(bill.invoiceNumber, 'HN-HOM-2030-000001');
+});
+
 run('failed issuance rolls back staged credit event, account update and bill before retry', async () => {
   await seedResidentCredit('r1', 400, 'failed-issue-credit');
   const original = db.runTransaction.bind(db); let fired = false;
@@ -173,6 +307,7 @@ run('failed issuance rolls back staged credit event, account update and bill bef
   assert.equal((await db.doc(`bills/${billId('f1', '2030-02')}`).get()).exists, false);
   assert.equal((await db.doc(`billingAssignments/${billId('f1', '2030-02')}`).get()).exists, false);
   assert.equal((await db.collection(`bills/${billId('f1', '2030-02')}/revisions`).get()).size, 0);
+  assert.equal((await db.doc(`invoiceCounters/${invoiceCounterId('C', 2030)}`).get()).exists, false);
   let entries = (await db.collection('residentCreditEntries').where('residentId', '==', 'r1').get()).docs.map(doc => doc.data());
   assert.equal(entries.filter(entry => entry.eventType === 'applied').length, 0);
   const scope = {communityId: 'C', residentId: 'r1', currency: 'INR'};
@@ -180,6 +315,7 @@ run('failed issuance rolls back staged credit event, account update and bill bef
   assert.equal(unchangedAccount.availableCreditMinor, 400); assert.equal(unchangedAccount.version, 1);
   const retry = await completeResidentPeriod('2030-02', 'failed-credit-issue', 500, '2030-03-15', Date.parse('2030-02-15T00:00:00Z'));
   assert.equal(retry.failed, 0); assert.equal(retry.created, 1);
+  assert.equal((await db.doc(`invoiceCounters/${invoiceCounterId('C', 2030)}`).get()).data().lastSequence, 1);
   entries = (await db.collection('residentCreditEntries').where('residentId', '==', 'r1').get()).docs.map(doc => doc.data());
   assert.equal(entries.filter(entry => entry.eventType === 'applied').length, 1);
   await assertAccountAndStatementReconcile('r1', ['2030-02'], () => Date.parse('2030-02-15T00:00:00Z'));
@@ -223,7 +359,8 @@ test.beforeEach(async () => {
   assert.equal(response.ok, true);
   await Promise.all([
     db.doc('admins/a').set({uid: 'a', role: 'admin', isActive: true, authorizedCommunityIds: ['C']}),
-    db.doc('communities/C').set({isActive: true, timeZone: 'Asia/Manila'}),
+    db.doc('communities/C').set({isActive: true, timeZone: 'Asia/Manila', communityCode: 'HOM'}),
+    db.doc('communityInvoiceCodes/HOM').set({schemaVersion: 1, communityId: 'C', communityCode: 'HOM'}),
     db.doc('buildings/b').set({communityId: 'C'}),
   ]);
   await seedUnits(1, 2);
