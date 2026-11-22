@@ -3,6 +3,7 @@ const {RegistrationError, verifiedPhoneAuth} = require('./register_resident');
 const {validateChargeLines, monthlyBillIdV2} = require('./billing_batch');
 const {assertV2SettlementReady} = require('./billing_revision');
 const ledger = require('./billing_v2_ledger');
+const {liability} = require('./payment_v2');
 
 const PERIOD_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
 const MAX_ACCOUNT_BILLS = 200;
@@ -103,8 +104,8 @@ async function readLinkedEvents(db, collection, billIds, scope) {
   return rows;
 }
 
-async function validateBill(db, doc, scope, nowMs, history) {
-  const bill = doc.data();
+// Recurring monthly bills: unchanged, strict contract (batch, applied revision and monthly id).
+async function validateRecurringBill(db, doc, bill, scope) {
   check(bill?.schemaVersion === 2 && bill.currency === 'INR' && bill.billingKind === 'recurring' &&
     bill.communityId === scope.communityId && bill.residentId === scope.residentId &&
     (bill.userId == null || bill.userId === scope.residentId) &&
@@ -147,7 +148,28 @@ async function validateBill(db, doc, scope, nowMs, history) {
   } catch (_) {fail('invalid_bill_charge_lines');}
   check(billLines.amountMinor === bill.amountMinor && revisionLines.amountMinor === bill.amountMinor &&
     JSON.stringify(billLines.chargeLines) === JSON.stringify(revisionLines.chargeLines), 'bill_revision_mismatch');
+  return billLines;
+}
 
+// Additional (ad_hoc) bills have no billing batch and an `additional_<sha256>` id.
+// Reuse the exact contract V2 settlement enforces for them so the two can never drift.
+async function validateAdditionalBill(db, doc, scope) {
+  try {
+    await liability(db, {get: ref => ref.get()}, doc, scope);
+  } catch (error) {
+    if (error instanceof RegistrationError) {
+      fail(/revision/.test(error.message) ? 'bill_revision_mismatch' : 'invalid_bill_document');
+    }
+    throw error;
+  }
+  return validateChargeLines(doc.data().chargeLines);
+}
+
+async function validateBill(db, doc, scope, nowMs, history) {
+  const bill = doc.data();
+  const billLines = bill?.billingKind === 'ad_hoc'
+    ? await validateAdditionalBill(db, doc, scope)
+    : await validateRecurringBill(db, doc, bill, scope);
   const expected = ledger.calculateBillProjection({amountMinor: bill.amountMinor,
     paidAmountMinor: history.payments.paidByBill[doc.id] || 0,
     creditAppliedMinor: history.credits.creditAppliedByBill[doc.id] || 0,
@@ -349,7 +371,9 @@ async function getResidentBillingV2StatementCore({db, auth, data, now = Date.now
       a.bill.createdAt.toMillis() - b.bill.createdAt.toMillis() || a.billId.localeCompare(b.billId));
   const legacyBills = legacyBillSnapshot
     ? await legacyStatementBills({db, snapshot: legacyBillSnapshot, scope, billingPeriod: input.billingPeriod,
-      nowMs, timeZone: community.timeZone || 'UTC', v2Bills: validatedBills})
+      nowMs, timeZone: community.timeZone || 'UTC',
+      // Only a recurring monthly V2 bill supersedes a legacy bill for the same flat and period.
+      v2Bills: validatedBills.filter(item => item.bill.billingKind === 'recurring')})
     : [];
   check(validatedBills.length + legacyBills.length <= MAX_ACCOUNT_BILLS, 'account_bill_limit');
   const statementBills = [
