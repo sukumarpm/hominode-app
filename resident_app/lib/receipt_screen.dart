@@ -671,18 +671,23 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
               SizedBox(width: 8.w),
               Expanded(
                 flex: 2,
-                child: Text(
-                  key: const ValueKey('receipt-total-amount'),
-                  receipt.formatAmount(
-                    minorUnits: receipt.totalAmountMinor,
-                    legacyAmount: receipt.totalAmount,
-                  ),
-                  textAlign: TextAlign.end,
-                  softWrap: true,
-                  style: TextStyle(
-                    fontSize: 24.sp,
-                    fontWeight: FontWeight.w700,
-                    color: Color(0xFF0E4778),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    key: const ValueKey('receipt-total-amount'),
+                    receipt.formatAmount(
+                      minorUnits: receipt.totalAmountMinor,
+                      legacyAmount: receipt.totalAmount,
+                    ),
+                    maxLines: 1,
+                    softWrap: false,
+                    textAlign: TextAlign.end,
+                    style: TextStyle(
+                      fontSize: 24.sp,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF0E4778),
+                    ),
                   ),
                 ),
               ),
