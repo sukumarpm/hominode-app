@@ -15,6 +15,8 @@ import 'package:intl/intl.dart';
 import 'package:permission_handler/permission_handler.dart';
 import '../src/utils/bill_reference.dart';
 import 'billing_service.dart';
+import 'admin_tenant_context.dart';
+import '../widgets/billing_statement_pdf_header.dart';
 
 String invoicePreviewLabel(BillModel bill) {
   final officialNumber = bill.invoiceNumber?.trim();
@@ -54,7 +56,14 @@ class InvoiceGeneratorService {
           return pw.Column(
             crossAxisAlignment: pw.CrossAxisAlignment.start,
             children: [
-              _buildHeader(reportLogo, hasNumber: bill.invoiceNumber?.trim().isNotEmpty == true),
+              if (bill.invoiceNumber?.trim().isNotEmpty == true)
+                _buildHeader(reportLogo, hasNumber: true)
+              else
+                buildBillingStatementPdfHeader(
+                  bill: bill,
+                  tenant: AdminTenantContext.instance.activeTenant,
+                  reportLogo: reportLogo,
+                ),
               pw.SizedBox(height: 30),
               _buildInvoiceTitle(bill),
               pw.SizedBox(height: 20),
