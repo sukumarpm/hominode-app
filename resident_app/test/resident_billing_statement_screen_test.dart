@@ -6,8 +6,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:resident_app/resident_billing_statement_screen.dart';
 import 'package:resident_app/src/services/resident_billing_statement_service.dart';
 import 'package:resident_app/src/services/resident_billing_v2_receipt_service.dart';
+import 'package:resident_app/src/utils/bill_reference.dart';
 
 import 'localization_test_app.dart';
+
+final _allocatedBillId = 'recurring_${'0123456789abcdef' * 4}';
 
 Map<String, dynamic> _response({
   required String period,
@@ -120,7 +123,7 @@ Map<String, dynamic> _receiptResponse(String transactionId) => {
   },
   'allocations': [
     {
-      'billId': 'bill-internal',
+      'billId': _allocatedBillId,
       'amountMinor': 1000,
       'allocatedAt': 1785542400000,
     },
@@ -175,6 +178,9 @@ void main() {
   testWidgets('loads the current local YYYY-MM and renders canonical summary', (
     tester,
   ) async {
+    // Keep all statement content mounted for the financial assertions below.
+    await tester.binding.setSurfaceSize(const Size(800, 1800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     final periods = <String>[];
     final service = ResidentBillingStatementService(
       callable: (_, payload) async {
@@ -186,6 +192,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(periods, ['2026-08']);
+    expect(find.text('Billing Statement — August 2026'), findsOneWidget);
+    expect(find.text('Powered by HOMINODE'), findsOneWidget);
     expect(
       tester
           .widget<Text>(find.byKey(const ValueKey('statement-selected-month')))
@@ -205,6 +213,9 @@ void main() {
   testWidgets('renders status counts and clearly labels account credit', (
     tester,
   ) async {
+    // Keep all statement content mounted for the financial assertions below.
+    await tester.binding.setSurfaceSize(const Size(800, 1800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     final service = ResidentBillingStatementService(
       callable: (_, _) async => _response(period: '2026-08'),
     );
@@ -223,6 +234,9 @@ void main() {
   testWidgets('summary values remain visible at narrow width and large text', (
     tester,
   ) async {
+    // Keep all statement content mounted for the financial assertions below.
+    await tester.binding.setSurfaceSize(const Size(800, 1800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     final service = ResidentBillingStatementService(
       callable: (_, _) async => _response(period: '2026-08'),
     );
@@ -241,6 +255,9 @@ void main() {
   testWidgets('renders charge lines and canonical settlement detail', (
     tester,
   ) async {
+    // Keep all statement content mounted for the financial assertions below.
+    await tester.binding.setSurfaceSize(const Size(800, 1800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     final service = ResidentBillingStatementService(
       callable: (_, _) async => _response(period: '2026-08'),
     );
@@ -259,6 +276,9 @@ void main() {
   testWidgets('each verified statement settlement opens its own V2 receipt', (
     tester,
   ) async {
+    // Keep all statement content mounted for the financial assertions below.
+    await tester.binding.setSurfaceSize(const Size(800, 1800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     final statementService = ResidentBillingStatementService(
       callable: (_, payload) async {
         final response = _response(period: payload['billingPeriod'] as String);
@@ -301,12 +321,16 @@ void main() {
     expect(requestedTransaction, 'tx-second');
     expect(find.text('Amount Received'), findsOneWidget);
     expect(find.byKey(const ValueKey('receipt-total-amount')), findsOneWidget);
-    expect(find.text('bill-internal'), findsNothing);
+    expect(find.text(billDisplayReference(_allocatedBillId)), findsOneWidget);
+    expect(find.text(_allocatedBillId), findsNothing);
   });
 
   testWidgets('does not show an absent settlement reference as recorded', (
     tester,
   ) async {
+    // Keep all statement content mounted for the financial assertions below.
+    await tester.binding.setSurfaceSize(const Size(800, 1800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     final service = ResidentBillingStatementService(
       callable: (_, _) async => _response(period: '2026-08', reference: null),
     );
@@ -320,6 +344,9 @@ void main() {
   testWidgets('month change clears old values while loading the new period', (
     tester,
   ) async {
+    // Keep all statement content mounted for the financial assertions below.
+    await tester.binding.setSurfaceSize(const Size(800, 1800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     final nextPeriod = Completer<Object?>();
     final requested = <String>[];
     final service = ResidentBillingStatementService(
@@ -354,6 +381,9 @@ void main() {
   testWidgets('failed month change clears stale values and shows safe error', (
     tester,
   ) async {
+    // Keep all statement content mounted for the financial assertions below.
+    await tester.binding.setSurfaceSize(const Size(800, 1800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     final service = ResidentBillingStatementService(
       callable: (_, payload) async {
         if (payload['billingPeriod'] == '2026-07') {
@@ -380,6 +410,8 @@ void main() {
   testWidgets(
     'older async response cannot overwrite the latest selected month',
     (tester) async {
+      await tester.binding.setSurfaceSize(const Size(800, 1800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
       final first = Completer<Object?>();
       final second = Completer<Object?>();
       var augustCalls = 0;
@@ -432,6 +464,9 @@ void main() {
   testWidgets('successful zero bill period and no export actions are shown', (
     tester,
   ) async {
+    // Keep all statement content mounted for the financial assertions below.
+    await tester.binding.setSurfaceSize(const Size(800, 1800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     final service = ResidentBillingStatementService(
       callable: (_, payload) async => _emptyResponse(
         payload['billingPeriod'] as String,

@@ -1,5 +1,7 @@
 import 'package:cloud_functions/cloud_functions.dart';
 
+import '../utils/bill_reference.dart';
+
 typedef ResidentBillingV2ReceiptCallable =
     Future<Object?> Function(String callableName, Map<String, dynamic> payload);
 
@@ -304,13 +306,14 @@ class ResidentBillingV2Receipt {
 
 class ResidentBillingV2ReceiptAllocation {
   const ResidentBillingV2ReceiptAllocation({
-    required this.billId,
     required this.amountMinor,
     required this.allocatedAt,
+    required this.displayBillReference,
   });
 
-  // Canonical ID; receipts only display it through billDisplayReference().
-  final String billId;
+  // Present the reference derived from the validated ID without exposing the
+  // internal ID to receipt UI or exports.
+  final String displayBillReference;
   final int amountMinor;
   final int allocatedAt;
 
@@ -324,7 +327,7 @@ class ResidentBillingV2ReceiptAllocation {
     final billId = ResidentBillingV2ReceiptService._string(data['billId']);
     if (billId.contains('/')) throw _InvalidResponse();
     return ResidentBillingV2ReceiptAllocation(
-      billId: billId,
+      displayBillReference: billDisplayReference(billId),
       amountMinor: ResidentBillingV2ReceiptService._integer(
         data['amountMinor'],
         positive: true,

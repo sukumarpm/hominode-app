@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:easy_localization/easy_localization.dart';
+import 'package:provider/provider.dart';
 
 import 'receipt_screen.dart';
 import 'resident_bill_invoice_screen.dart';
@@ -8,6 +9,8 @@ import 'src/services/resident_billing_statement_service.dart';
 import 'src/services/resident_billing_v2_receipt_service.dart';
 import 'src/utils/payment_method.dart';
 import 'src/widgets/resident_visitor_page_background.dart';
+import 'src/services/tenant_resolution_service.dart';
+import 'src/widgets/billing_statement_header.dart';
 
 class ResidentBillingStatementScreen extends StatefulWidget {
   const ResidentBillingStatementScreen({
@@ -173,6 +176,14 @@ class _ResidentBillingStatementScreenState
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
       children: [
+        BillingStatementHeader(
+          communityName: statementCommunityName(
+            context.watch<TenantResolutionService?>()?.current,
+            statement.communityId,
+          ),
+          period: _monthLabel(_parsePeriod(statement.billingPeriod)),
+        ),
+        const SizedBox(height: 16),
         _summaryCard(statement.summary),
         const SizedBox(height: 12),
         if (statement.bills.isEmpty)
@@ -284,14 +295,15 @@ class _ResidentBillingStatementScreenState
                       bill: bill,
                       communityId: statement.communityId,
                       residentId: statement.residentId,
+                      tenant: context.read<TenantResolutionService?>()?.current,
                     ),
                   ),
                 );
               },
               icon: const Icon(Icons.description_outlined),
-              label: Text(bill.invoiceNumber == null
-                  ? 'View Bill PDF'
-                  : 'View Invoice'),
+              label: Text(
+                bill.invoiceNumber == null ? 'View Bill PDF' : 'View Invoice',
+              ),
             ),
           ),
           const Divider(height: 24),

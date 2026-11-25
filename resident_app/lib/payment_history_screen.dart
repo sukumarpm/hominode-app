@@ -2,7 +2,6 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
-import 'receipt_screen.dart';
 import 'src/services/bill_firestore_service.dart';
 import 'src/utils/bill_reference.dart';
 import 'src/utils/payment_method.dart';
@@ -133,22 +132,6 @@ class _PaymentHistoryCard extends StatelessWidget {
               _DetailRow(
                 label: 'payment_reference'.tr(),
                 value: paymentReference,
-              ),
-            // Billing V2 bill records carry no receipt transaction ID.
-            if (!isV2 &&
-                const {'paid', 'settled'}.contains(status?.toLowerCase()))
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: TextButton.icon(
-                  onPressed: () => Navigator.of(context).push<void>(
-                    MaterialPageRoute(
-                      builder: (_) =>
-                          ReceiptScreen(receipt: Receipt.fromBill(bill)),
-                    ),
-                  ),
-                  icon: const Icon(Icons.receipt_long_outlined),
-                  label: Text('view_receipt'.tr()),
-                ),
               ),
           ],
         ),
