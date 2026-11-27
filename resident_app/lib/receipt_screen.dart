@@ -1,7 +1,6 @@
 import 'dart:io';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -28,6 +27,7 @@ class Receipt {
   final double totalAmount;
   final String billPeriod;
   final List<BillItem> billItems;
+  final String? communityId;
   final String societyName;
   final String societyAddress;
   final String contactEmail;
@@ -51,6 +51,7 @@ class Receipt {
     required this.totalAmount,
     required this.billPeriod,
     required this.billItems,
+    this.communityId,
     this.societyName = 'Community',
     this.societyAddress = '',
     this.contactEmail = '',
@@ -129,6 +130,7 @@ class Receipt {
     });
 
     final billId = (bill['id'] as String?)?.trim();
+    final communityName = _receiptString(bill['communityName']);
     return Receipt(
       transactionId:
           (bill['paymentReference'] as String?)?.trim().isNotEmpty == true
@@ -148,6 +150,8 @@ class Receipt {
       totalAmount: (bill['amount'] as num?)?.toDouble() ?? 0,
       billPeriod: bill['month'] as String? ?? 'N/A',
       billItems: billItems,
+      communityId: _receiptString(bill['communityId']),
+      societyName: communityName.isEmpty ? 'Community' : communityName,
       billReferences: [
         if (billId != null && billId.isNotEmpty) billDisplayReference(billId),
       ],
@@ -168,11 +172,34 @@ class ReceiptAllocation {
   final int amountMinor;
 }
 
+String _receiptString(Object? value) => value is String ? value.trim() : '';
+
+String? _receiptCommunityName(Map<String, dynamic> data) {
+  for (final key in ['name', 'displayName', 'communityName']) {
+    final value = _receiptString(data[key]);
+    if (value.isNotEmpty) return value;
+  }
+  return null;
+}
+
+typedef ReceiptCommunityLoader =
+    Future<Map<String, dynamic>?> Function(String communityId);
+
+Future<Map<String, dynamic>?> _loadReceiptCommunity(String communityId) async {
+  final snapshot = await FirebaseFirestore.instance
+      .collection('communities')
+      .doc(communityId)
+      .get(const GetOptions(source: Source.server));
+  return snapshot.data();
+}
+
 // Receipt Screen Widget
 class ReceiptScreen extends StatefulWidget {
   final Receipt receipt;
 
-  const ReceiptScreen({super.key, required this.receipt});
+  const ReceiptScreen({super.key, required this.receipt, this.communityLoader});
+
+  final ReceiptCommunityLoader? communityLoader;
 
   @override
   State<ReceiptScreen> createState() => _ReceiptScreenState();
@@ -183,10 +210,12 @@ class ResidentBillingV2ReceiptScreen extends StatefulWidget {
     super.key,
     required this.transactionId,
     this.service,
+    this.communityLoader,
   });
 
   final String transactionId;
   final ResidentBillingV2ReceiptService? service;
+  final ReceiptCommunityLoader? communityLoader;
 
   @override
   State<ResidentBillingV2ReceiptScreen> createState() =>
@@ -239,6 +268,7 @@ class _ResidentBillingV2ReceiptScreenState
     totalAmount: 0,
     billPeriod: '',
     billItems: const [],
+    communityId: value.communityId,
     societyName: value.communityName?.trim().isNotEmpty == true
         ? value.communityName!.trim()
         : 'Community',
@@ -263,7 +293,10 @@ class _ResidentBillingV2ReceiptScreenState
   Widget build(BuildContext context) {
     final receipt = _receipt;
     if (receipt != null) {
-      return ReceiptScreen(receipt: _toExistingReceipt(receipt));
+      return ReceiptScreen(
+        receipt: _toExistingReceipt(receipt),
+        communityLoader: widget.communityLoader,
+      );
     }
     return Scaffold(
       appBar: AppBar(
@@ -311,7 +344,9 @@ class _ResidentBillingV2ReceiptScreenState
 
 class _ReceiptScreenState extends State<ReceiptScreen> {
   bool _isGenerating = false;
-  Uint8List? _pdfBytes;
+  Future<Uint8List>? _pdfFuture;
+  late Future<void> _communityDetailsFuture;
+  int _receiptRevision = 0;
 
   String _communityName = 'Community';
   String _communityAddress = '';
@@ -322,62 +357,71 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
   void initState() {
     super.initState();
 
+    _initializeReceipt();
+  }
+
+  @override
+  void didUpdateWidget(covariant ReceiptScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.receipt != widget.receipt ||
+        oldWidget.communityLoader != widget.communityLoader) {
+      _initializeReceipt();
+    }
+  }
+
+  void _initializeReceipt() {
+    final revision = ++_receiptRevision;
+    _pdfFuture = null;
     _communityName = widget.receipt.societyName;
     _communityAddress = widget.receipt.societyAddress;
     _communityEmail = widget.receipt.contactEmail;
     _communityPhone = widget.receipt.contactPhone;
-
-    _initializeReceipt();
+    _communityDetailsFuture = _loadCommunityDetails(revision);
+    _generatePdfInBackground();
   }
 
-  Future<void> _initializeReceipt() async {
-    await _loadCommunityDetails();
-    await _generatePdfInBackground();
-  }
-
-  String _communityString(Object? value) {
-    if (value is! String) return '';
-    return value.trim();
-  }
-
-  Future<void> _loadCommunityDetails() async {
-    if (widget.receipt.isBillingV2) return;
+  Future<void> _loadCommunityDetails(int revision) async {
+    final receipt = widget.receipt;
+    final communityId = receipt.communityId?.trim() ?? '';
+    // The verified V2 response already contains authoritative issuer details.
+    if (receipt.isBillingV2 &&
+        receipt.societyName.trim().isNotEmpty &&
+        receipt.societyName.trim() != 'Community') {
+      return;
+    }
+    // Never substitute the signed-in resident's current community.
+    if (communityId.isEmpty || communityId.contains('/')) return;
     try {
-      final user = FirebaseAuth.instance.currentUser;
-      if (user == null) return;
-
-      final profileSnapshot = await FirebaseFirestore.instance
-          .collection('users')
-          .doc(user.uid)
-          .get(const GetOptions(source: Source.server));
-
-      final communityId = _communityString(
-        profileSnapshot.data()?['communityId'],
+      final data = await (widget.communityLoader ?? _loadReceiptCommunity)(
+        communityId,
       );
-
-      if (communityId.isEmpty) return;
-
-      final communitySnapshot = await FirebaseFirestore.instance
-          .collection('communities')
-          .doc(communityId)
-          .get(const GetOptions(source: Source.server));
-
-      final data = communitySnapshot.data();
-      if (data == null || !mounted) return;
-
-      final name = _communityString(data['name']);
-
+      if (data == null || !mounted || revision != _receiptRevision) return;
       setState(() {
-        if (name.isNotEmpty) {
-          _communityName = name;
-        }
-
-        _communityAddress = _communityString(data['address']);
-        _communityEmail = _communityString(data['supportEmail']);
-        _communityPhone = _communityString(data['supportPhone']);
+        _communityName = _receiptCommunityName(data) ?? _communityName;
+        _communityAddress = _receiptString(data['address']);
+        _communityEmail = _receiptString(data['supportEmail']);
+        _communityPhone = _receiptString(data['supportPhone']);
+        _pdfFuture = null;
       });
-    } catch (error) {
+    } catch (_) {
       debugPrint('Unable to load receipt community details.');
+    }
+  }
+
+  Future<Uint8List> _receiptPdfBytes() async {
+    while (true) {
+      final revision = _receiptRevision;
+      await _communityDetailsFuture;
+      if (revision != _receiptRevision) continue;
+      final pending = _pdfFuture ??= _buildReceiptPdf();
+      try {
+        final bytes = await pending;
+        if (revision == _receiptRevision) return bytes;
+      } catch (_) {
+        // A failed generation must remain retryable.
+        if (identical(_pdfFuture, pending)) _pdfFuture = null;
+        rethrow;
+      }
     }
   }
 
@@ -393,12 +437,7 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
 
   Future<void> _generatePdfInBackground() async {
     try {
-      final bytes = await _buildReceiptPdf();
-      if (mounted) {
-        setState(() {
-          _pdfBytes = bytes;
-        });
-      }
+      await _receiptPdfBytes();
     } catch (e) {
       debugPrint('Unable to generate the receipt PDF.');
     }
@@ -898,7 +937,7 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
     setState(() => _isGenerating = true);
 
     try {
-      final bytes = _pdfBytes ?? await _buildReceiptPdf();
+      final bytes = await _receiptPdfBytes();
       final savedLocation = await saveReceiptPdf(
         bytes,
         'receipt_${_safeFilePart(widget.receipt.fileIdentifier)}.pdf',
@@ -938,7 +977,7 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
     setState(() => _isGenerating = true);
 
     try {
-      final bytes = _pdfBytes ?? await _buildReceiptPdf();
+      final bytes = await _receiptPdfBytes();
       await sharePdf(
         bytes,
         'receipt_${_safeFilePart(widget.receipt.fileIdentifier)}.pdf',
@@ -968,7 +1007,7 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
   Future<void> _handlePrint() async {
     setState(() => _isGenerating = true);
     try {
-      final bytes = _pdfBytes ?? await _buildReceiptPdf();
+      final bytes = await _receiptPdfBytes();
       await Printing.layoutPdf(onLayout: (_) async => bytes);
     } catch (_) {
       if (mounted) {

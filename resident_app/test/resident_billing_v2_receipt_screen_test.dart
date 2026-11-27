@@ -1,5 +1,8 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +11,8 @@ import 'package:resident_app/src/services/resident_billing_v2_receipt_service.da
 import 'package:resident_app/src/utils/bill_reference.dart';
 
 import 'localization_test_app.dart';
+import 'receipt_branding_test.dart' as fixture;
+import 'receipt_community_test.dart' show expectPdfIssuer;
 
 final _allocatedBillId = 'additional_${'0123456789abcdef' * 4}';
 
@@ -129,6 +134,75 @@ void main() {
       expect(find.text(_allocatedBillId), findsNothing);
     },
   );
+
+  for (final name in [null, '', '   ', 'Verified Homes']) {
+    testWidgets('V2 PDF resolves missing issuer name ($name) by receipt ID', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(375, 812);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final details = Completer<Map<String, dynamic>?>();
+      var lookups = 0;
+      Uint8List? downloaded;
+      const files = MethodChannel('hominode/files');
+      addTearDown(() {
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          files,
+          null,
+        );
+      });
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(files, (
+        call,
+      ) async {
+        downloaded = call.arguments['bytes'] as Uint8List;
+        return 'Downloads/receipt.pdf';
+      });
+      final response = _receiptResponse();
+      response['community'] = {
+        ...response['community'] as Map<String, dynamic>,
+        'name': name,
+      };
+      await tester.pumpWidget(
+        fixture.app(
+          ResidentBillingV2ReceiptScreen(
+            transactionId: 'tx-7',
+            service: ResidentBillingV2ReceiptService(
+              callable: (_, _) async => response,
+            ),
+            communityLoader: (id) {
+              expect(id, 'community-1');
+              lookups++;
+              return details.future;
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Download PDF'));
+      await tester.tap(find.text('Download PDF'));
+      await tester.pump();
+      if (name != 'Verified Homes') {
+        expect(downloaded, isNull);
+        expect(lookups, 1);
+        details.complete({
+          'name': '  ',
+          'communityName': 'Green Wave Residences',
+        });
+      } else {
+        expect(lookups, 0);
+      }
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+      });
+      await tester.pumpAndSettle();
+      expectPdfIssuer(
+        downloaded!,
+        name == 'Verified Homes' ? name! : 'Green Wave Residences',
+      );
+    });
+  }
 
   testWidgets('receipt access failure shows safe retry and can recover', (
     tester,
