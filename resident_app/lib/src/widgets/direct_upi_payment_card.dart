@@ -51,6 +51,9 @@ class DirectUpiPaymentCard extends StatefulWidget {
 
 class _DirectUpiPaymentCardState extends State<DirectUpiPaymentCard> {
   bool _isBusy = false;
+  // Keep input disabled while the iOS app picker is open, without leaving
+  // an indefinitely animated progress indicator behind the dialog.
+  bool _isChoosingIosApp = false;
   bool _hasAttemptedUpi = false;
   static const _upiChannel = MethodChannel('hominode/upi');
   String? _returnedReference;
@@ -188,8 +191,11 @@ class _DirectUpiPaymentCardState extends State<DirectUpiPaymentCard> {
 
       Uri launchUri = preparation.paymentUri;
       if (_isIos) {
+        setState(() => _isChoosingIosApp = true);
         final selectedUri = await _chooseIosUpiApp(preparation.paymentUri);
-        if (!mounted || selectedUri == null) return;
+        if (!mounted) return;
+        setState(() => _isChoosingIosApp = false);
+        if (selectedUri == null) return;
         launchUri = selectedUri;
       }
 
@@ -229,7 +235,12 @@ class _DirectUpiPaymentCardState extends State<DirectUpiPaymentCard> {
         _showMessage('upi_start_error'.tr());
       }
     } finally {
-      if (mounted) setState(() => _isBusy = false);
+      if (mounted) {
+        setState(() {
+          _isBusy = false;
+          _isChoosingIosApp = false;
+        });
+      }
     }
   }
 
@@ -265,6 +276,7 @@ class _DirectUpiPaymentCardState extends State<DirectUpiPaymentCard> {
     while (mounted) {
       // Some UPI apps cannot return a transaction status via url_launcher.
       // Never infer success from a successful launch or app resume.
+      if (!mounted) return;
       final action = await showDialog<String>(
         context: context,
         barrierDismissible: false,
@@ -527,7 +539,7 @@ class _DirectUpiPaymentCardState extends State<DirectUpiPaymentCard> {
             width: double.infinity,
             child: ElevatedButton.icon(
               onPressed: _isBusy ? null : _payViaUpi,
-              icon: _isBusy
+              icon: _isBusy && !_isChoosingIosApp
                   ? const SizedBox.square(
                       dimension: 18,
                       child: CircularProgressIndicator(strokeWidth: 2),
@@ -541,7 +553,9 @@ class _DirectUpiPaymentCardState extends State<DirectUpiPaymentCard> {
                 ),
               ),
               label: Text(
-                _isBusy ? 'preparing_payment'.tr() : 'pay_via_upi'.tr(),
+                _isBusy && !_isChoosingIosApp
+                    ? 'preparing_payment'.tr()
+                    : 'pay_via_upi'.tr(),
               ),
             ),
           ),
