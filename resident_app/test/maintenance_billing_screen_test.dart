@@ -71,6 +71,7 @@ Map<String, dynamic> _proof(String status, {String? rejectionReason}) => {
 
 class _Fixture {
   List<Map<String, dynamic>> bills = [];
+  Stream<List<Map<String, dynamic>>>? billUpdates;
   Map<String, dynamic>? v1Payment;
   Map<String, dynamic>? v2Proof;
   final v1BillIds = <String>[];
@@ -109,7 +110,7 @@ class _Fixture {
   );
 
   late final billService = BillFirestoreService(
-    billsStreamLoader: () => Stream.value(bills),
+    billsStreamLoader: () => billUpdates ?? Stream.value(bills),
     v1PaymentStreamLoader: (billId) {
       v1BillIds.add(billId);
       return Stream.value(v1Payment);
@@ -348,6 +349,41 @@ void main() {
       expect(fixture.v1BillIds, isEmpty);
     });
   }
+
+  testWidgets(
+    'live V2 updates refresh balance and move a settled bill into history',
+    (tester) async {
+      _setViewport(tester);
+      final updates = StreamController<List<Map<String, dynamic>>>();
+      addTearDown(updates.close);
+      final fixture = _Fixture()..billUpdates = updates.stream;
+
+      await tester.pumpWidget(_app(fixture));
+
+      updates.add([_v2(status: 'pending', outstanding: 120000)]);
+      await tester.pumpAndSettle();
+      expect(find.text('August 2026 Bill'), findsOneWidget);
+      expect(find.text('₹1200.00'), findsOneWidget);
+      expect(find.text('Pay via UPI'), findsOneWidget);
+
+      final partial = _v2(status: 'partially_paid', outstanding: 45000)
+        ..['paidAmountMinor'] = 175000;
+      updates.add([partial]);
+      await tester.pumpAndSettle();
+      expect(find.text('₹450.00'), findsOneWidget);
+      expect(find.text('₹1200.00'), findsNothing);
+      expect(find.text('Pay via UPI'), findsOneWidget);
+
+      final settled = _v2(status: 'paid', outstanding: 0)
+        ..['paidAmountMinor'] = 220000;
+      updates.add([settled]);
+      await tester.pumpAndSettle();
+      expect(find.text('Pay via UPI'), findsNothing);
+      expect(find.text('Payment History'), findsOneWidget);
+      expect(find.text('View all'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('V2 zero outstanding has no payment action', (tester) async {
     _setViewport(tester);
