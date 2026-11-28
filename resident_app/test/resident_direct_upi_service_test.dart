@@ -499,7 +499,7 @@ void main() {
           'pn': 'Community Association',
           'am': '850.00',
           'cu': 'INR',
-          'tn': 'HN Bill bill123',
+          'tn': 'HN Bill ill123',
         });
         expect(uri.queryParameters.keys.toSet(), {'pa', 'pn', 'am', 'cu', 'tn'});
         expect(uri.toString(), startsWith('upi://pay?'));
