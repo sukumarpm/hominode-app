@@ -5,6 +5,7 @@ const path = require("node:path");
 const {assertFails, assertSucceeds, initializeTestEnvironment} = require("@firebase/rules-unit-testing");
 
 const enabled = Boolean(process.env.FIRESTORE_EMULATOR_HOST);
+const testPhoneNumber = "+639170000000";
 let environment;
 const config = {
   communityId: "C",
@@ -29,12 +30,12 @@ test.before(async () => {
     const set = (collection, id, data) => batch.set(db.collection(collection).doc(id), data);
     set("communities", "C", {isActive: true});
     set("communities", "B", {isActive: true});
-    set("admins", "admin-c", {uid: "admin-c", role: "admin", isActive: true, authorizedCommunityIds: ["C"]});
-    set("admins", "admin-b", {uid: "admin-b", role: "admin", isActive: true, authorizedCommunityIds: ["B"]});
-    set("admins", "super", {uid: "super", role: "superAdmin", isActive: true});
+    set("admins", "admin-c", {uid: "admin-c", phoneNumber: testPhoneNumber, role: "admin", isActive: true, authorizedCommunityIds: ["C"]});
+    set("admins", "admin-b", {uid: "admin-b", phoneNumber: testPhoneNumber, role: "admin", isActive: true, authorizedCommunityIds: ["B"]});
+    set("admins", "super", {uid: "super", phoneNumber: testPhoneNumber, role: "superAdmin", isActive: true});
     set("securityStaff", "security-c", {uid: "security-c", role: "security", isActive: true, communityId: "C"});
-    set("users", "resident-c", {uid: "resident-c", role: "resident", residentType: "owner", isActive: true, approvalStatus: "approved", communityId: "C"});
-    set("users", "resident-b", {uid: "resident-b", role: "resident", residentType: "owner", isActive: true, approvalStatus: "approved", communityId: "B"});
+    set("users", "resident-c", {uid: "resident-c", phoneNumber: testPhoneNumber, role: "resident", residentType: "owner", isActive: true, approvalStatus: "approved", communityId: "C"});
+    set("users", "resident-b", {uid: "resident-b", phoneNumber: testPhoneNumber, role: "resident", residentType: "owner", isActive: true, approvalStatus: "approved", communityId: "B"});
     set("communityPaymentConfigs", "C", config);
     await batch.commit();
   });
@@ -44,7 +45,11 @@ test.after(async () => {
   if (environment) await environment.cleanup();
 });
 
-const dbFor = (uid, claims = {}) => environment.authenticatedContext(uid, claims).firestore();
+const dbFor = (uid, claims = {}) => environment.authenticatedContext(uid, {
+  phone_number: testPhoneNumber,
+  firebase: {sign_in_provider: "phone"},
+  ...claims,
+}).firestore();
 const run = (name, callback) => test(name, {skip: !enabled}, callback);
 
 run("community payment config get access is limited to authorized community users and Super Admin", async () => {
