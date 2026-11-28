@@ -164,6 +164,7 @@ void main() {
         'pn': 'Community',
         'am': '1000.00',
         'cu': 'INR',
+        'tn': 'HN Bill bill',
       });
       expect(f.v1Reads, 0);
       expect(f.proofQueries, [
