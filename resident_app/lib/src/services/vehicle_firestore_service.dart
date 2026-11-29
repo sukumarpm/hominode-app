@@ -1,164 +1,168 @@
-// lib/src/services/vehicle_firestore_service.dart
-// Firestore service for vehicles
-
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:uuid/uuid.dart';
 import '../models/vehicle.dart';
 
 class VehicleFirestoreService {
-  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
-  final FirebaseAuth _auth = FirebaseAuth.instance;
-
-  static const String collectionName = 'vehicles';
-
-  /// Get current user ID
-  String? get _userId => _auth.currentUser?.uid;
-
+  VehicleFirestoreService({
+    Future<String?> Function()? communityLoader,
+    String? Function()? userId,
+    Future<Map<String, dynamic>> Function(Map<String, dynamic>)? mutate,
+    Future<Map<String, dynamic>> Function(String)? recordLoader,
+  }) : _communityLoader = communityLoader,
+       _userIdLoader = userId,
+       _mutate = mutate,
+       _recordLoader = recordLoader;
+  final Future<String?> Function()? _communityLoader;
+  final String? Function()? _userIdLoader;
+  final Future<Map<String, dynamic>> Function(Map<String, dynamic>)? _mutate;
+  final Future<Map<String, dynamic>> Function(String)? _recordLoader;
+  static const collectionName = 'vehicles';
+  String? lastError;
+  String? get _userId => _userIdLoader != null
+      ? _userIdLoader()
+      : FirebaseAuth.instance.currentUser?.uid;
   Future<String?> _communityId() async {
-    final uid = _userId;
-    if (uid == null) return null;
-    final profile = await _firestore.collection('users').doc(uid).get();
-    final communityId = profile.data()?['communityId']?.toString().trim();
-    return communityId == null || communityId.isEmpty ? null : communityId;
+    if (_communityLoader != null) return _communityLoader();
+    if (_userId == null) return null;
+    return (await FirebaseFirestore.instance
+                .collection('users')
+                .doc(_userId)
+                .get())
+            .data()?['communityId']
+        as String?;
   }
 
-  /// Add a new vehicle
+  Future<Map<String, dynamic>> _request(
+    String action,
+    Map<String, dynamic> fields, [
+    String? recordId,
+  ]) async {
+    final communityId = await _communityId();
+    if (_userId == null || communityId == null) {
+      throw StateError('An active resident session is required.');
+    }
+    final record = recordId == null
+        ? null
+        : _recordLoader != null
+        ? await _recordLoader(recordId)
+        : (await FirebaseFirestore.instance
+                  .collection(collectionName)
+                  .doc(recordId)
+                  .get())
+              .data();
+    final request = <String, dynamic>{
+      'communityId': communityId,
+      'module': 'vehicles',
+      'action': action,
+      'requestId': const Uuid().v4(),
+      'fields': fields,
+      if (recordId != null) 'recordId': recordId,
+      if (recordId != null) 'expectedVersion': record?['version'] ?? 0,
+    };
+    if (_mutate != null) return _mutate(request);
+    return Map<String, dynamic>.from(
+      (await FirebaseFunctions.instanceFor(
+            region: 'asia-southeast1',
+          ).httpsCallable('manageCommunityOperation').call(request)).data
+          as Map,
+    );
+  }
+
+  Map<String, dynamic> _fields(Vehicle vehicle) => {
+    'name': vehicle.name.trim(),
+    'type': vehicle.type.trim(),
+    'plateNumber': vehicle.plateNumber.trim(),
+    'color': vehicle.color.trim(),
+  };
+  void _failed(Object error) {
+    lastError = error is FirebaseFunctionsException
+        ? error.message
+        : 'Vehicle change could not be confirmed. Refresh and retry.';
+  }
+
   Future<String?> addVehicle(Vehicle vehicle) async {
+    lastError = null;
     try {
-      final communityId = await _communityId();
-      if (_userId == null || communityId == null) {
-        print('❌ No user logged in');
-        return null;
-      }
-
-      final docRef = await _firestore.collection(collectionName).add({
-        'userId': _userId,
-        'communityId': communityId,
-        'name': vehicle.name,
-        'type': vehicle.type,
-        'plateNumber': vehicle.plateNumber,
-        'color': vehicle.color,
-        'photoUrl': vehicle.photoUrl,
-        'createdAt': FieldValue.serverTimestamp(),
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
-
-      print('✅ Vehicle added: ${docRef.id}');
-      return docRef.id;
-    } catch (e) {
-      print('❌ Error adding vehicle: $e');
+      return (await _request('create', {
+            ..._fields(vehicle),
+            'residentId': _userId,
+          }))['recordId']
+          as String;
+    } catch (error) {
+      _failed(error);
       return null;
     }
   }
 
-  /// Get all vehicles for current user
-  Future<List<Vehicle>> getVehicles() async {
+  Future<bool> updateVehicle(Vehicle vehicle) async {
+    lastError = null;
     try {
-      final communityId = await _communityId();
-      if (_userId == null || communityId == null) {
-        print('❌ No user logged in');
-        return [];
-      }
-
-      final snapshot = await _firestore
-          .collection(collectionName)
-          .where('communityId', isEqualTo: communityId)
-          .where('userId', isEqualTo: _userId)
-          .get();
-
-      final vehicles = snapshot.docs.map((doc) {
-        final data = doc.data();
-        return Vehicle(
-          id: doc.id,
-          name: data['name'] ?? '',
-          type: data['type'] ?? '',
-          plateNumber: data['plateNumber'] ?? '',
-          color: data['color'] ?? '',
-          photoUrl: data['photoUrl'],
-        );
-      }).toList();
-
-      print('✅ Fetched ${vehicles.length} vehicles');
-      return vehicles;
-    } catch (e) {
-      print('❌ Error fetching vehicles: $e');
-      return [];
+      await _request('edit', _fields(vehicle), vehicle.id);
+      return true;
+    } catch (error) {
+      _failed(error);
+      return false;
     }
   }
 
-  /// Stream vehicles (real-time updates)
+  /// Retains vehicle and audit history; occupied parking must be released first.
+  Future<bool> deleteVehicle(String vehicleId) async {
+    lastError = null;
+    try {
+      await _request('deactivate', {
+        'reason': 'Resident removed their vehicle registration',
+      }, vehicleId);
+      return true;
+    } catch (error) {
+      _failed(error);
+      return false;
+    }
+  }
+
+  Vehicle _vehicle(DocumentSnapshot<Map<String, dynamic>> doc) {
+    final data = doc.data()!;
+    return Vehicle(
+      id: doc.id,
+      name: data['name'] ?? '',
+      type: data['type'] ?? data['vehicleType'] ?? '',
+      plateNumber: data['plateNumber'] ?? data['vehicleNumber'] ?? '',
+      color: data['color'] ?? '',
+      photoUrl: data['photoUrl'],
+    );
+  }
+
+  Future<List<Vehicle>> getVehicles() async {
+    final communityId = await _communityId();
+    if (_userId == null || communityId == null) return [];
+    final snapshot = await FirebaseFirestore.instance
+        .collection(collectionName)
+        .where('communityId', isEqualTo: communityId)
+        .where('userId', isEqualTo: _userId)
+        .get();
+    return snapshot.docs
+        .where((doc) => doc.data()['status'] != 'inactive')
+        .map(_vehicle)
+        .toList();
+  }
+
   Stream<List<Vehicle>> streamVehicles() async* {
     final communityId = await _communityId();
-    if (_userId == null) {
+    if (_userId == null || communityId == null) {
       yield [];
       return;
     }
-
-    if (communityId == null) {
-      yield [];
-      return;
-    }
-
-    yield* _firestore
+    yield* FirebaseFirestore.instance
         .collection(collectionName)
         .where('communityId', isEqualTo: communityId)
         .where('userId', isEqualTo: _userId)
         .snapshots()
-        .map((snapshot) {
-          return snapshot.docs.map((doc) {
-            final data = doc.data();
-            return Vehicle(
-              id: doc.id,
-              name: data['name'] ?? '',
-              type: data['type'] ?? '',
-              plateNumber: data['plateNumber'] ?? '',
-              color: data['color'] ?? '',
-              photoUrl: data['photoUrl'],
-            );
-          }).toList();
-        });
-  }
-
-  /// Update vehicle
-  Future<bool> updateVehicle(Vehicle vehicle) async {
-    try {
-      if (_userId == null) {
-        print('❌ No user logged in');
-        return false;
-      }
-
-      await _firestore.collection(collectionName).doc(vehicle.id).update({
-        'name': vehicle.name,
-        'type': vehicle.type,
-        'plateNumber': vehicle.plateNumber,
-        'color': vehicle.color,
-        'photoUrl': vehicle.photoUrl,
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
-
-      print('✅ Vehicle updated: ${vehicle.id}');
-      return true;
-    } catch (e) {
-      print('❌ Error updating vehicle: $e');
-      return false;
-    }
-  }
-
-  /// Delete vehicle
-  Future<bool> deleteVehicle(String vehicleId) async {
-    try {
-      if (_userId == null) {
-        print('❌ No user logged in');
-        return false;
-      }
-
-      await _firestore.collection(collectionName).doc(vehicleId).delete();
-
-      print('✅ Vehicle deleted: $vehicleId');
-      return true;
-    } catch (e) {
-      print('❌ Error deleting vehicle: $e');
-      return false;
-    }
+        .map(
+          (snapshot) => snapshot.docs
+              .where((doc) => doc.data()['status'] != 'inactive')
+              .map(_vehicle)
+              .toList(),
+        );
   }
 }

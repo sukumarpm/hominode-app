@@ -1,3 +1,4 @@
+import 'package:hominode_operations/hominode_operations.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:hominode_sos/hominode_sos.dart';
@@ -867,6 +868,12 @@ class _SecurityDashboardScreenState extends State<SecurityDashboardScreen> {
               color: AppColors.textDark,
             ),
           ),
+          if (_currentUser != null) TextButton.icon(icon: const Icon(Icons.directions_car_outlined), label: const Text('Resident vehicles'),
+            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => CommunityOperationsScreen(
+              communityId: _currentUser!.communityId, uid: _currentUser!.uid, module: 'vehicles')))),
+          if (_currentUser != null) TextButton.icon(icon: const Icon(Icons.local_shipping_outlined), label: const Text('Parcel deliveries'),
+            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => CommunityOperationsScreen(
+              communityId: _currentUser!.communityId, uid: _currentUser!.uid, module: 'parcels')))),
           const SizedBox(height: 12),
           Row(
             children: [

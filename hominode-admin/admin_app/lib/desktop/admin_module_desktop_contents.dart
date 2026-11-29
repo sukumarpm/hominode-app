@@ -1,3 +1,4 @@
+import '../parcel_delivery_tracking_screen.dart';
 import 'package:flutter/material.dart';
 
 import '../admin_residents_page_firestore.dart';
@@ -99,4 +100,10 @@ class SettingsDesktopContent extends StatelessWidget {
   @override
   Widget build(BuildContext context) =>
       const AdminDesktopPresentationScope(child: SettingsScreen());
+}
+
+class DeliveriesDesktopContent extends StatelessWidget {
+  const DeliveriesDesktopContent({super.key});
+  @override
+  Widget build(BuildContext context) => const AdminDesktopPresentationScope(child: ParcelDeliveryTrackingScreen());
 }

@@ -317,6 +317,7 @@ class _FamilyVehiclesScreenState extends State<FamilyVehiclesScreen> {
               );
             }
           }
+          return id != null;
         },
       );
     }
@@ -394,6 +395,7 @@ class _FamilyVehiclesScreenState extends State<FamilyVehiclesScreen> {
             );
           }
         }
+        return success;
       },
     );
   }
@@ -441,8 +443,8 @@ class _FamilyVehiclesScreenState extends State<FamilyVehiclesScreen> {
   Future<void> _deleteVehicle(String id) async {
     final confirmed = await ConfirmDeleteDialog.show(
       context: context,
-      title: 'delete_vehicle'.tr(),
-      message: 'are_you_sure_you_want_to_remove_this_vehicle'.tr(),
+      title: 'Deactivate vehicle',
+      message: 'This retains the registration history. Release any parking assignment before deactivating.',
     );
 
     if (confirmed && mounted) {
@@ -465,7 +467,7 @@ class _FamilyVehiclesScreenState extends State<FamilyVehiclesScreen> {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text('failed_to_remove_vehicle'.tr()),
+              content: Text(_vehicleService.lastError ?? 'Vehicle could not be deactivated.'),
               backgroundColor: const Color(0xFFEF4444),
               behavior: SnackBarBehavior.floating,
               shape: RoundedRectangleBorder(

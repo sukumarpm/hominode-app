@@ -17,6 +17,7 @@ void main() {
       AdminModuleId.events: EventsDesktopContent,
       AdminModuleId.parking: ParkingDesktopContent,
       AdminModuleId.residentVehicles: VehiclesDesktopContent,
+      AdminModuleId.deliveries: DeliveriesDesktopContent,
       AdminModuleId.amenities: AmenitiesDesktopContent,
       AdminModuleId.profile: ProfileDesktopContent,
       AdminModuleId.settings: SettingsDesktopContent,

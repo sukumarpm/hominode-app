@@ -1,3 +1,5 @@
+import 'package:cloud_functions/cloud_functions.dart';
+import 'package:uuid/uuid.dart';
 import '../utils/resident_phone.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'admin_service.dart';
@@ -241,60 +243,13 @@ class ParkingService {
   // ============================================================================
 
   /// Register a new vehicle
-  Future<String> registerVehicle({
-    required String vehicleNumber,
-    required String vehicleType,
-    required String userId,
-    required String buildingId,
-    String? color,
-  }) async {
-    try {
-      print('🔵 VEHICLE REGISTRATION: Starting...');
-
-      // STEP 1: Validate Admin
-      print('🔐 STEP 1: Validating admin...');
-      final adminId = _adminService.getCurrentAdminId();
-      if (adminId == null) throw Exception('Admin not logged in');
-      print('✅ STEP 1 PASSED');
-
-      // STEP 2: Validate data
-      print('📋 STEP 2: Validating vehicle data...');
-      if (vehicleNumber.isEmpty || vehicleType.isEmpty) {
-        throw Exception('Vehicle number and type are required');
-      }
-      print('✅ STEP 2 PASSED');
-
-      // STEP 3: Create vehicle
-      print('📝 STEP 3: Registering vehicle...');
-      final adminProfile = await _adminService.getAdminProfile();
-      final buildingIds = await _adminService.getAdminBuildingIds();
-
-      final docRef = await _firestore.collection(_vehiclesCollection).add({
-        'vehicleNumber': vehicleNumber,
-        'vehicleType': vehicleType,
-        'userId': userId,
-        'buildingId': buildingId,
-        'color': color ?? '',
-        'registrationDate': FieldValue.serverTimestamp(),
-        // Multi-tenancy fields
-        'adminId': adminId,
-        'communityId': _adminService.requireCurrentCommunityId(),
-        'buildingIds': buildingIds,
-        'adminName': adminProfile?['name'] ?? '',
-        'adminEmail': adminProfile?['email'] ?? '',
-        'adminPhone': adminProfile?['phone'] ?? '',
-        'organization': adminProfile?['organization'] ?? '',
-        'createdAt': FieldValue.serverTimestamp(),
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
-      print('✅ STEP 3 PASSED');
-
-      print('✅ VEHICLE REGISTRATION: COMPLETE');
-      return docRef.id;
-    } catch (e) {
-      print('❌ ERROR: $e');
-      throw Exception('Failed to register vehicle: $e');
-    }
+  Future<String> registerVehicle({required String vehicleNumber, required String vehicleType,
+    required String userId, required String buildingId, String? color}) async {
+    final result = await FirebaseFunctions.instanceFor(region: 'asia-southeast1').httpsCallable('manageCommunityOperation').call({
+      'communityId': _adminService.requireCurrentCommunityId(), 'module': 'vehicles', 'action': 'create',
+      'requestId': const Uuid().v4(), 'fields': {'residentId':userId,'name':'','type':vehicleType.trim(),
+        'plateNumber':vehicleNumber.trim(),'color':color?.trim() ?? ''}});
+    return (result.data as Map)['recordId'] as String;
   }
 
   /// Get all registered vehicles
@@ -311,6 +266,7 @@ class ParkingService {
         .snapshots()
         .map((snapshot) {
           return snapshot.docs
+              .where((doc) => doc.data()['status'] != 'inactive')
               .map((doc) => VehicleModel.fromFirestore(doc))
               .toList();
         });
@@ -320,44 +276,35 @@ class ParkingService {
   Stream<List<VehicleModel>> getUserVehicles(String userId) {
     return _firestore
         .collection(_vehiclesCollection)
+        .where('communityId', isEqualTo: _adminService.requireCurrentCommunityId())
         .where('userId', isEqualTo: userId)
         .snapshots()
         .map((snapshot) {
           return snapshot.docs
+              .where((doc) => doc.data()['status'] != 'inactive')
               .map((doc) => VehicleModel.fromFirestore(doc))
               .toList();
         });
   }
 
-  /// Update vehicle
-  Future<void> updateVehicle(
-    String vehicleId, {
-    String? vehicleNumber,
-    String? color,
-  }) async {
-    try {
-      final updates = <String, dynamic>{
-        'updatedAt': FieldValue.serverTimestamp(),
-      };
-      if (vehicleNumber != null) updates['vehicleNumber'] = vehicleNumber;
-      if (color != null) updates['color'] = color;
-
-      await _firestore
-          .collection(_vehiclesCollection)
-          .doc(vehicleId)
-          .update(updates);
-    } catch (e) {
-      throw Exception('Failed to update vehicle: $e');
-    }
+  Future<void> updateVehicle(String vehicleId, {String? vehicleNumber, String? color}) async {
+    final data = (await _firestore.collection(_vehiclesCollection).doc(vehicleId).get()).data();
+    if (data == null) throw StateError('Vehicle unavailable.');
+    await _vehicleOperation(vehicleId, 'edit', data, {
+      'name':data['name'] ?? '', 'plateNumber':vehicleNumber ?? data['plateNumber'] ?? data['vehicleNumber'],
+      'type':data['type'] ?? data['vehicleType'], 'color':color ?? data['color'] ?? ''});
   }
 
-  /// Delete vehicle
   Future<void> deleteVehicle(String vehicleId) async {
-    try {
-      await _firestore.collection(_vehiclesCollection).doc(vehicleId).delete();
-    } catch (e) {
-      throw Exception('Failed to delete vehicle: $e');
-    }
+    final data = (await _firestore.collection(_vehiclesCollection).doc(vehicleId).get()).data();
+    if (data == null) throw StateError('Vehicle unavailable.');
+    await _vehicleOperation(vehicleId, 'deactivate', data, {'reason':'Community Admin deactivated registration'});
+  }
+
+  Future<void> _vehicleOperation(String vehicleId, String action, Map<String,dynamic> data, Map<String,dynamic> fields) async {
+    await FirebaseFunctions.instanceFor(region:'asia-southeast1').httpsCallable('manageCommunityOperation').call({
+      'communityId':_adminService.requireCurrentCommunityId(),'module':'vehicles','action':action,
+      'recordId':vehicleId,'expectedVersion':data['version'] ?? 0,'requestId':const Uuid().v4(),'fields':fields});
   }
 
   // ============================================================================

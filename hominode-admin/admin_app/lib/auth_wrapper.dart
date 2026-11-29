@@ -1,3 +1,4 @@
+import 'parcel_delivery_tracking_screen.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -231,6 +232,8 @@ Widget adminTenantDestinationForWidth(
         return const ParkingManagementScreenEnhanced();
       case AdminModuleId.residentVehicles:
         return const ResidentVehicleManagementScreen();
+      case AdminModuleId.deliveries:
+        return const ParcelDeliveryTrackingScreen();
       case AdminModuleId.amenities:
         return const AmenitiesManagementScreen();
       case AdminModuleId.profile:

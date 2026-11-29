@@ -10,6 +10,7 @@ const String adminEventsRoute = '/events';
 const String adminAnnouncementsRoute = '/announcements';
 const String adminParkingRoute = '/parking';
 const String adminResidentVehiclesRoute = '/resident-vehicles';
+const String adminDeliveriesRoute = '/deliveries';
 const String adminAmenitiesRoute = '/amenities';
 const String adminProfileRoute = '/profile';
 const String adminSettingsRoute = '/settings';
@@ -41,6 +42,8 @@ String adminRoutePathForModule(AdminModuleId module) {
       return adminParkingRoute;
     case AdminModuleId.residentVehicles:
       return adminResidentVehiclesRoute;
+    case AdminModuleId.deliveries:
+      return adminDeliveriesRoute;
     case AdminModuleId.amenities:
       return adminAmenitiesRoute;
     case AdminModuleId.profile:
@@ -75,6 +78,8 @@ AdminModuleId? adminModuleFromRoutePath(String? routePath) {
     case adminResidentVehiclesRoute:
     case adminResidentVehiclesLegacyRoute:
       return AdminModuleId.residentVehicles;
+    case adminDeliveriesRoute:
+      return AdminModuleId.deliveries;
     case adminAmenitiesRoute:
       return AdminModuleId.amenities;
     case adminProfileRoute:

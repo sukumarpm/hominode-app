@@ -1,3 +1,4 @@
+import 'package:hominode_operations/hominode_operations.dart';
 import 'package:resident_app/src/services/resident_private_images.dart';
 import 'dart:async';
 
@@ -900,6 +901,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
             context,
             MaterialPageRoute<void>(builder: (_) => const ComplaintsScreen()),
           );
+        },
+      ),
+      ResidentHomeAction(
+        icon: Icons.local_shipping_outlined, label: 'Parcels', iconColor: const Color(0xFF1558D6), backgroundColor: const Color(0xFFE7F0FF),
+        onTap: () async {
+          final uid = FirebaseAuth.instance.currentUser?.uid;
+          if (uid == null) return;
+          final profile = await FirebaseFirestore.instance.collection('users').doc(uid).get();
+          final communityId = profile.data()?['communityId'] as String?;
+          if (!mounted || communityId == null) return;
+          _prepareForDashboardNavigation();
+          Navigator.push(context, MaterialPageRoute<void>(builder: (_) => CommunityOperationsScreen(communityId:communityId, uid:uid, module:'parcels')));
         },
       ),
       ResidentHomeAction(

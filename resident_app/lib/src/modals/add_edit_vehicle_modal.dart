@@ -1,12 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
-import 'package:image_picker/image_picker.dart';
-import 'dart:io';
 import '../models/vehicle.dart';
 
 class AddEditVehicleModal extends StatefulWidget {
   final Vehicle? vehicle;
-  final Function(Vehicle) onSave;
+  final Future<bool> Function(Vehicle) onSave;
 
   const AddEditVehicleModal({super.key, this.vehicle, required this.onSave});
 
@@ -14,7 +12,7 @@ class AddEditVehicleModal extends StatefulWidget {
   static Future<void> show(
     BuildContext context, {
     Vehicle? vehicle,
-    required Function(Vehicle) onSave,
+    required Future<bool> Function(Vehicle) onSave,
   }) {
     return showDialog(
       context: context,
@@ -34,14 +32,12 @@ class _AddEditVehicleModalState extends State<AddEditVehicleModal>
   late TextEditingController _typeController;
   late TextEditingController _plateController;
   late TextEditingController _brandController;
-  late TextEditingController _parkingSlotController;
+  late TextEditingController _colorController;
 
   bool _isLoading = false;
   String? _typeError;
   String? _plateError;
   String? _photoUrl;
-  File? _photoFile;
-  final ImagePicker _picker = ImagePicker();
 
   late AnimationController _animationController;
   late Animation<double> _scaleAnimation;
@@ -55,9 +51,7 @@ class _AddEditVehicleModalState extends State<AddEditVehicleModal>
       text: widget.vehicle?.plateNumber ?? '',
     );
     _brandController = TextEditingController(text: widget.vehicle?.name ?? '');
-    _parkingSlotController = TextEditingController(
-      text: widget.vehicle?.color ?? '',
-    );
+    _colorController = TextEditingController(text: widget.vehicle?.color ?? '');
     _photoUrl = widget.vehicle?.photoUrl;
 
     _animationController = AnimationController(
@@ -81,7 +75,7 @@ class _AddEditVehicleModalState extends State<AddEditVehicleModal>
     _typeController.dispose();
     _plateController.dispose();
     _brandController.dispose();
-    _parkingSlotController.dispose();
+    _colorController.dispose();
     _animationController.dispose();
     super.dispose();
   }
@@ -100,12 +94,9 @@ class _AddEditVehicleModalState extends State<AddEditVehicleModal>
   }
 
   Future<void> _handleSave() async {
-    if (!_validate()) return;
+    if (_isLoading || !_validate()) return;
 
     setState(() => _isLoading = true);
-
-    // Simulate API call
-    await Future.delayed(const Duration(milliseconds: 800));
 
     final vehicle = Vehicle(
       id:
@@ -116,17 +107,28 @@ class _AddEditVehicleModalState extends State<AddEditVehicleModal>
           : _brandController.text.trim(),
       type: _typeController.text.trim(),
       plateNumber: _plateController.text.trim(),
-      color: _parkingSlotController.text.trim().isEmpty
+      color: _colorController.text.trim().isEmpty
           ? 'N/A'
-          : _parkingSlotController.text.trim(),
+          : _colorController.text.trim(),
       photoUrl: _photoUrl,
     );
 
-    widget.onSave(vehicle);
-
-    if (mounted) {
-      await _animationController.reverse();
-      Navigator.of(context).pop();
+    try {
+      final saved = await widget.onSave(vehicle);
+      if (!mounted) return;
+      if (saved) {
+        await _animationController.reverse();
+        if (mounted) Navigator.of(context).pop();
+      } else {
+        setState(() => _isLoading = false);
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _isLoading = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Vehicle could not be saved. Retry.')),
+        );
+      }
     }
   }
 
@@ -134,126 +136,6 @@ class _AddEditVehicleModalState extends State<AddEditVehicleModal>
     await _animationController.reverse();
     if (mounted) {
       Navigator.of(context).pop();
-    }
-  }
-
-  Future<void> _pickPhoto() async {
-    try {
-      // Show source selection dialog
-      final ImageSource? source = await showModalBottomSheet<ImageSource>(
-        context: context,
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20.r)),
-        ),
-        builder: (context) => SafeArea(
-          child: Padding(
-            padding: EdgeInsets.all(20.w),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 40.w,
-                  height: 4.h,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFE5E7EB),
-                    borderRadius: BorderRadius.circular(2.r),
-                  ),
-                ),
-                SizedBox(height: 20.h),
-                Text(
-                  'Select Photo Source',
-                  style: TextStyle(
-                    fontSize: 18.sp,
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFF111827),
-                  ),
-                ),
-                SizedBox(height: 20.h),
-                ListTile(
-                  leading: Container(
-                    width: 48.w,
-                    height: 48.h,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFDBEAFE),
-                      borderRadius: BorderRadius.circular(12.r),
-                    ),
-                    child: const Icon(
-                      Icons.camera_alt,
-                      color: Color(0xFF0E4778),
-                    ),
-                  ),
-                  title: Text(
-                    'Camera',
-                    style: TextStyle(
-                      fontSize: 16.sp,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  subtitle: const Text('Take a new photo'),
-                  onTap: () => Navigator.pop(context, ImageSource.camera),
-                ),
-                SizedBox(height: 8.h),
-                ListTile(
-                  leading: Container(
-                    width: 48.w,
-                    height: 48.h,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFDCFCE7),
-                      borderRadius: BorderRadius.circular(12.r),
-                    ),
-                    child: const Icon(
-                      Icons.photo_library,
-                      color: Color(0xFF16A34A),
-                    ),
-                  ),
-                  title: Text(
-                    'Gallery',
-                    style: TextStyle(
-                      fontSize: 16.sp,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  subtitle: const Text('Choose from gallery'),
-                  onTap: () => Navigator.pop(context, ImageSource.gallery),
-                ),
-                SizedBox(height: 8.h),
-              ],
-            ),
-          ),
-        ),
-      );
-
-      if (source == null) return;
-
-      // Pick image from selected source
-      final XFile? image = await _picker.pickImage(
-        source: source,
-        maxWidth: 800,
-        maxHeight: 800,
-        imageQuality: 85,
-      );
-
-      if (image != null) {
-        setState(() {
-          _photoFile = File(image.path);
-          _photoUrl = image.path;
-        });
-
-        // TODO: Upload to server
-        // Example:
-        // final uploadedUrl = await uploadImageToServer(image.path);
-        // setState(() => _photoUrl = uploadedUrl);
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Error picking image: ${e.toString()}'),
-            backgroundColor: const Color(0xFFEF4444),
-          ),
-        );
-      }
     }
   }
 
@@ -265,168 +147,162 @@ class _AddEditVehicleModalState extends State<AddEditVehicleModal>
         _typeController.text.trim().isNotEmpty &&
         _plateController.text.trim().isNotEmpty;
 
-    return FadeTransition(
-      opacity: _fadeAnimation,
-      child: Material(
-        color: Colors.transparent,
-        child: Center(
-          child: ScaleTransition(
-            scale: _scaleAnimation,
-            child: Container(
-              width: modalWidth,
-              constraints: BoxConstraints(
-                maxHeight: MediaQuery.of(context).size.height * 0.8,
-                maxWidth: 720.w,
-              ),
-              margin: EdgeInsets.symmetric(horizontal: 16.w),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(18.r),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.15),
-                    blurRadius: 24,
-                    offset: const Offset(0, 8),
-                  ),
-                ],
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  // Header with close button
-                  Padding(
-                    padding: EdgeInsets.fromLTRB(24.w, 20.h, 12.w, 16.h),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            widget.vehicle == null
-                                ? 'Add Vehicle'
-                                : 'Edit Vehicle',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 22.sp,
-                              fontWeight: FontWeight.w600,
-                              color: Color(0xFF111827),
-                              letterSpacing: -0.3,
-                            ),
-                          ),
-                        ),
-                        IconButton(
-                          onPressed: _isLoading ? null : _handleCancel,
-                          icon: Icon(
-                            Icons.close,
-                            size: 26.w,
-                            color: Color(0xFF9CA3AF),
-                          ),
-                          padding: EdgeInsets.all(10.w),
-                          constraints: BoxConstraints(
-                            minWidth: 44.w,
-                            minHeight: 44.h,
-                          ),
-                          splashRadius: 22,
-                        ),
-                      ],
+    return PopScope(
+      canPop: !_isLoading,
+      child: FadeTransition(
+        opacity: _fadeAnimation,
+        child: Material(
+          color: Colors.transparent,
+          child: Center(
+            child: ScaleTransition(
+              scale: _scaleAnimation,
+              child: Container(
+                width: modalWidth,
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.of(context).size.height * 0.8,
+                  maxWidth: 720.w,
+                ),
+                margin: EdgeInsets.symmetric(horizontal: 16.w),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(18.r),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withOpacity(0.15),
+                      blurRadius: 24,
+                      offset: const Offset(0, 8),
                     ),
-                  ),
-                  // Content
-                  Flexible(
-                    child: SingleChildScrollView(
-                      padding: EdgeInsets.fromLTRB(24.w, 0, 24.w, 24.h),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                  ],
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // Header with close button
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(24.w, 20.h, 12.w, 16.h),
+                      child: Row(
                         children: [
-                          // Vehicle Type field
-                          _buildTextField(
-                            label: 'Vehicle Type',
-                            controller: _typeController,
-                            error: _typeError,
-                            hint: 'e.g., Car, Bike',
-                          ),
-                          SizedBox(height: 20.h),
-                          // Vehicle Number field
-                          _buildTextField(
-                            label: 'Vehicle Number',
-                            controller: _plateController,
-                            error: _plateError,
-                            hint: 'TN 72 XX XXXX',
-                          ),
-                          SizedBox(height: 20.h),
-                          // Brand/Model field
-                          _buildTextField(
-                            label: 'Brand/Model',
-                            controller: _brandController,
-                            hint: 'e.g., Honda City',
-                          ),
-                          SizedBox(height: 20.h),
-                          // Parking Slot field
-                          _buildTextField(
-                            label: 'Parking Slot',
-                            controller: _parkingSlotController,
-                            hint: 'e.g., A-101',
-                          ),
-                          SizedBox(height: 24.h),
-                          // Photo upload section
-                          Text(
-                            'Attach photo (optional)',
-                            style: TextStyle(
-                              fontSize: 16.sp,
-                              fontWeight: FontWeight.w600,
-                              color: Color(0xFF111827),
-                            ),
-                          ),
-                          SizedBox(height: 12.h),
-                          _buildPhotoUploadButton(),
-                          SizedBox(height: 32.h),
-                          // Add Vehicle button
-                          SizedBox(
-                            width: double.infinity,
-                            height: 54.h,
-                            child: ElevatedButton(
-                              onPressed: (_isLoading || !isFormValid)
-                                  ? null
-                                  : _handleSave,
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: const Color(0xFF0E4778),
-                                disabledBackgroundColor: const Color(
-                                  0xFF0E4778,
-                                ).withOpacity(0.4),
-                                padding: EdgeInsets.symmetric(vertical: 16.h),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12.r),
-                                ),
-                                elevation: 0,
+                          Expanded(
+                            child: Text(
+                              widget.vehicle == null
+                                  ? 'Add Vehicle'
+                                  : 'Edit Vehicle',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 22.sp,
+                                fontWeight: FontWeight.w600,
+                                color: Color(0xFF111827),
+                                letterSpacing: -0.3,
                               ),
-                              child: _isLoading
-                                  ? SizedBox(
-                                      height: 22.h,
-                                      width: 22.w,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2.5,
-                                        valueColor:
-                                            AlwaysStoppedAnimation<Color>(
-                                              Colors.white,
-                                            ),
-                                      ),
-                                    )
-                                  : Text(
-                                      widget.vehicle == null
-                                          ? 'Add Vehicle'
-                                          : 'Update Vehicle',
-                                      style: TextStyle(
-                                        fontSize: 17.sp,
-                                        fontWeight: FontWeight.w600,
-                                        color: Colors.white,
-                                        letterSpacing: -0.2,
-                                      ),
-                                    ),
                             ),
+                          ),
+                          IconButton(
+                            onPressed: _isLoading ? null : _handleCancel,
+                            icon: Icon(
+                              Icons.close,
+                              size: 26.w,
+                              color: Color(0xFF9CA3AF),
+                            ),
+                            padding: EdgeInsets.all(10.w),
+                            constraints: BoxConstraints(
+                              minWidth: 44.w,
+                              minHeight: 44.h,
+                            ),
+                            splashRadius: 22,
                           ),
                         ],
                       ),
                     ),
-                  ),
-                ],
+                    // Content
+                    Flexible(
+                      child: SingleChildScrollView(
+                        padding: EdgeInsets.fromLTRB(24.w, 0, 24.w, 24.h),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            // Vehicle Type field
+                            _buildTextField(
+                              label: 'Vehicle Type',
+                              controller: _typeController,
+                              error: _typeError,
+                              hint: 'e.g., Car, Bike',
+                            ),
+                            SizedBox(height: 20.h),
+                            // Vehicle Number field
+                            _buildTextField(
+                              label: 'Vehicle Number',
+                              controller: _plateController,
+                              error: _plateError,
+                              hint: 'TN 72 XX XXXX',
+                            ),
+                            SizedBox(height: 20.h),
+                            // Brand/Model field
+                            _buildTextField(
+                              label: 'Brand/Model',
+                              controller: _brandController,
+                              hint: 'e.g., Honda City',
+                            ),
+                            SizedBox(height: 20.h),
+                            // Parking Slot field
+                            _buildTextField(
+                              label: 'Color',
+                              controller: _colorController,
+                              hint: 'e.g., Blue',
+                            ),
+                            SizedBox(height: 24.h),
+                            if (_photoUrl != null)
+                              const Text('Existing vehicle photo is retained.'),
+                            SizedBox(height: 24.h),
+                            // Add Vehicle button
+                            SizedBox(
+                              width: double.infinity,
+                              height: 54.h,
+                              child: ElevatedButton(
+                                onPressed: (_isLoading || !isFormValid)
+                                    ? null
+                                    : _handleSave,
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFF0E4778),
+                                  disabledBackgroundColor: const Color(
+                                    0xFF0E4778,
+                                  ).withOpacity(0.4),
+                                  padding: EdgeInsets.symmetric(vertical: 16.h),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12.r),
+                                  ),
+                                  elevation: 0,
+                                ),
+                                child: _isLoading
+                                    ? SizedBox(
+                                        height: 22.h,
+                                        width: 22.w,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2.5,
+                                          valueColor:
+                                              AlwaysStoppedAnimation<Color>(
+                                                Colors.white,
+                                              ),
+                                        ),
+                                      )
+                                    : Text(
+                                        widget.vehicle == null
+                                            ? 'Add Vehicle'
+                                            : 'Update Vehicle',
+                                        style: TextStyle(
+                                          fontSize: 17.sp,
+                                          fontWeight: FontWeight.w600,
+                                          color: Colors.white,
+                                          letterSpacing: -0.2,
+                                        ),
+                                      ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -457,15 +333,11 @@ class _AddEditVehicleModalState extends State<AddEditVehicleModal>
         TextField(
           controller: controller,
           keyboardType: keyboardType,
-          onChanged: (value) {
-            // Clear error on change
-            if (error != null) {
-              setState(() {
-                if (label == 'Vehicle Type') _typeError = null;
-                if (label == 'Vehicle Number') _plateError = null;
-              });
-            }
-          },
+          enabled: !_isLoading,
+          onChanged: (value) => setState(() {
+            if (label == 'Vehicle Type') _typeError = null;
+            if (label == 'Vehicle Number') _plateError = null;
+          }),
           decoration: InputDecoration(
             hintText: hint,
             hintStyle: TextStyle(
@@ -505,140 +377,6 @@ class _AddEditVehicleModalState extends State<AddEditVehicleModal>
           style: TextStyle(fontSize: 16.sp, color: Color(0xFF111827)),
         ),
       ],
-    );
-  }
-
-  Widget _buildPhotoUploadButton() {
-    if (_photoUrl != null) {
-      // Show thumbnail with change option
-      return Container(
-        padding: EdgeInsets.all(16.w),
-        decoration: BoxDecoration(
-          border: Border.all(color: const Color(0xFFE6E9EC)),
-          borderRadius: BorderRadius.circular(12.r),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 48.w,
-              height: 48.h,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(24.r),
-                color: const Color(0xFFF3F4F6),
-              ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(24.r),
-                child: _photoFile != null
-                    ? Image.file(
-                        _photoFile!,
-                        fit: BoxFit.cover,
-                        width: 48,
-                        height: 48,
-                      )
-                    : _photoUrl!.startsWith('http')
-                    ? Image.network(
-                        _photoUrl!,
-                        fit: BoxFit.cover,
-                        width: 48,
-                        height: 48,
-                        errorBuilder: (context, error, stackTrace) {
-                          return Icon(
-                            Icons.directions_car,
-                            size: 24.w,
-                            color: Color(0xFF9CA3AF),
-                          );
-                        },
-                      )
-                    : Image.file(
-                        File(_photoUrl!),
-                        fit: BoxFit.cover,
-                        width: 48,
-                        height: 48,
-                        errorBuilder: (context, error, stackTrace) {
-                          return Icon(
-                            Icons.directions_car,
-                            size: 24.w,
-                            color: Color(0xFF9CA3AF),
-                          );
-                        },
-                      ),
-              ),
-            ),
-            SizedBox(width: 12.w),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Photo attached',
-                    style: TextStyle(
-                      fontSize: 15.sp,
-                      fontWeight: FontWeight.w600,
-                      color: Color(0xFF111827),
-                    ),
-                  ),
-                  SizedBox(height: 2.h),
-                  GestureDetector(
-                    onTap: _pickPhoto,
-                    child: Text(
-                      'Change photo',
-                      style: TextStyle(
-                        fontSize: 14.sp,
-                        color: Color(0xFF0E4778),
-                        decoration: TextDecoration.underline,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            IconButton(
-              onPressed: () {
-                setState(() {
-                  _photoUrl = null;
-                  _photoFile = null;
-                });
-              },
-              icon: Icon(Icons.close, size: 20.w, color: Color(0xFF9CA3AF)),
-              padding: EdgeInsets.all(8.w),
-              constraints: BoxConstraints(minWidth: 36.w, minHeight: 36.h),
-            ),
-          ],
-        ),
-      );
-    }
-
-    // Show upload button
-    return InkWell(
-      onTap: _pickPhoto,
-      borderRadius: BorderRadius.circular(12.r),
-      child: Container(
-        width: double.infinity,
-        padding: EdgeInsets.symmetric(vertical: 18.h),
-        decoration: BoxDecoration(
-          border: Border.all(color: const Color(0xFFE6E9EC), width: 1.5),
-          borderRadius: BorderRadius.circular(12.r),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              Icons.file_upload_outlined,
-              size: 24.w,
-              color: Color(0xFF111827),
-            ),
-            SizedBox(width: 10.w),
-            Text(
-              'Upload photo',
-              style: TextStyle(
-                fontSize: 16.sp,
-                fontWeight: FontWeight.w600,
-                color: Color(0xFF111827),
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }

@@ -13,6 +13,7 @@ enum AdminModuleId {
   events,
   parking,
   residentVehicles,
+  deliveries,
   amenities,
   announcements,
   profile,
@@ -95,6 +96,10 @@ final List<AdminModuleDestination> adminModuleDestinations =
         label: 'Resident Vehicles',
         icon: Icons.directions_car_outlined,
         builder: (_) => const VehiclesDesktopContent(),
+      ),
+      AdminModuleDestination(
+        id: AdminModuleId.deliveries, label: 'Parcel Deliveries', icon: Icons.local_shipping_outlined,
+        builder: (_) => const DeliveriesDesktopContent(),
       ),
       AdminModuleDestination(
         id: AdminModuleId.amenities,

@@ -31,6 +31,7 @@ void main() {
         'Events',
         'Parking',
         'Resident Vehicles',
+        'Parcel Deliveries',
         'Amenities',
         'Profile',
         'Settings',

@@ -1,3 +1,4 @@
+import 'parcel_delivery_tracking_screen.dart';
 // import 'package:flutter/material.dart';
 // import 'package:flutter_screenutil/flutter_screenutil.dart';
 // import 'package:firebase_auth/firebase_auth.dart';
@@ -1980,6 +1981,10 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
                     ),
                   );
                 },
+              ),
+              _buildQuickActionCard(
+                icon: Icons.local_shipping_outlined, label: 'Parcels', color: const Color(0xFF3565D9), bgColor: const Color(0xFFEAF0FF),
+                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ParcelDeliveryTrackingScreen())),
               ),
               _buildQuickActionCard(
                 icon: Icons.local_parking_rounded,
