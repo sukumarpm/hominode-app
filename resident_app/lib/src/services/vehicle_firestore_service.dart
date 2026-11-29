@@ -10,14 +10,30 @@ class VehicleFirestoreService {
     String? Function()? userId,
     Future<Map<String, dynamic>> Function(Map<String, dynamic>)? mutate,
     Future<Map<String, dynamic>> Function(String)? recordLoader,
+    Future<bool> Function(String)? activationLoader,
+    Future<Map<String, dynamic>> Function(
+      String,
+      Map<String, dynamic>,
+      String?,
+    )?
+    legacyWrite,
   }) : _communityLoader = communityLoader,
        _userIdLoader = userId,
        _mutate = mutate,
-       _recordLoader = recordLoader;
+       _recordLoader = recordLoader,
+       _activationLoader = activationLoader,
+       _legacyWrite = legacyWrite;
   final Future<String?> Function()? _communityLoader;
   final String? Function()? _userIdLoader;
   final Future<Map<String, dynamic>> Function(Map<String, dynamic>)? _mutate;
   final Future<Map<String, dynamic>> Function(String)? _recordLoader;
+  final Future<bool> Function(String)? _activationLoader;
+  final Future<Map<String, dynamic>> Function(
+    String,
+    Map<String, dynamic>,
+    String?,
+  )?
+  _legacyWrite;
   static const collectionName = 'vehicles';
   String? lastError;
   String? get _userId => _userIdLoader != null
@@ -52,6 +68,45 @@ class VehicleFirestoreService {
                   .doc(recordId)
                   .get())
               .data();
+    final active = await _activation(communityId);
+    if (!active) {
+      if (recordId != null &&
+          (record == null ||
+              record['communityId'] != communityId ||
+              record['userId'] != _userId ||
+              record['version'] != null ||
+              record['status'] == 'inactive')) {
+        throw StateError(
+          'Managed or foreign records cannot use legacy vehicle operations.',
+        );
+      }
+      final legacyFields = <String, dynamic>{...fields}
+        ..remove('residentId')
+        ..remove('reason');
+      if (action == 'create') {
+        legacyFields.addAll({
+          'userId': _userId,
+          'communityId': communityId,
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+      }
+      if (action != 'deactivate') {
+        legacyFields['updatedAt'] = FieldValue.serverTimestamp();
+      }
+      if (_legacyWrite != null) {
+        return _legacyWrite(action, legacyFields, recordId);
+      }
+      final collection = FirebaseFirestore.instance.collection(collectionName);
+      if (action == 'create') {
+        return {'recordId': (await collection.add(legacyFields)).id};
+      }
+      if (action == 'edit') {
+        await collection.doc(recordId).update(legacyFields);
+      } else {
+        await collection.doc(recordId).delete();
+      }
+      return {'recordId': recordId};
+    }
     final request = <String, dynamic>{
       'communityId': communityId,
       'module': 'vehicles',
@@ -68,6 +123,22 @@ class VehicleFirestoreService {
           ).httpsCallable('manageCommunityOperation').call(request)).data
           as Map,
     );
+  }
+
+  Future<bool> _activation(String communityId) async {
+    if (_activationLoader != null) return _activationLoader(communityId);
+    try {
+      final response =
+          await FirebaseFunctions.instanceFor(region: 'asia-southeast1')
+              .httpsCallable('getCommunityOperationsContext')
+              .call({'communityId': communityId});
+      return (response.data as Map)['operationsEnabled'] == true;
+    } on FirebaseFunctionsException catch (error) {
+      // Before the additive context endpoint is deployed, retain the legacy transport.
+      // Other failures must not silently fall back after activation.
+      if (error.code == 'not-found') return false;
+      rethrow;
+    }
   }
 
   Map<String, dynamic> _fields(Vehicle vehicle) => {
@@ -107,7 +178,7 @@ class VehicleFirestoreService {
     }
   }
 
-  /// Retains vehicle and audit history; occupied parking must be released first.
+  /// Uses legacy removal during rollout; managed mode retains audited history.
   Future<bool> deleteVehicle(String vehicleId) async {
     lastError = null;
     try {

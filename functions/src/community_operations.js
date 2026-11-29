@@ -4,6 +4,9 @@ const {FieldValue} = require('firebase-admin/firestore');
 const {RegistrationError, verifiedPhoneAuth} = require('./register_resident');
 const {operationalAccessFailure, resolveFlatOccupant} = require('./resident_identity');
 
+// Deployment-owned environment only; no request or Firestore field can activate this gate.
+const operationsEnabled = () => process.env.HOMINODE_MANAGED_OPERATIONS_ENABLED === 'true';
+
 const fail = (message, code = 'failed-precondition') => { throw new RegistrationError(code, message); };
 const check = (condition, message, code) => { if (!condition) fail(message, code); };
 function text(value, max = 160, required = true) {
@@ -63,6 +66,7 @@ async function getCommunityOperationsContextCore({db, auth, data}) {
   const communityId = id(data.communityId);
   return db.runTransaction(async tx => {
     const actor = await authority(db, tx, auth, communityId);
+    if (!operationsEnabled()) return {role:actor.role, communityId, operationsEnabled:false, residents:[]};
     const snapshot = actor.role === 'resident'
       ? {docs: [await tx.get(db.collection('users').doc(actor.uid))]}
       : await tx.get(db.collection('users').where('communityId', '==', communityId).limit(1001));
@@ -74,7 +78,7 @@ async function getCommunityOperationsContextCore({db, auth, data}) {
       return [{id: doc.id, name: profile.name || profile.fullName || '',
         unit: profile.flatLabel || profile.unitReference || profile.flatId}];
     });
-    return {role: actor.role, communityId, residents};
+    return {role: actor.role, communityId, operationsEnabled:true, residents};
   });
 }
 
@@ -105,6 +109,7 @@ async function manageCommunityOperationCore({db, auth, data}) {
     const actor = await authority(db, tx, auth, communityId);
     check(vehicle ? ['admin', 'resident'].includes(actor.role) : ['admin', 'security'].includes(actor.role),
       'This role cannot change these records.', 'permission-denied');
+    check(operationsEnabled(), 'community_operations_disabled: Managed operations are not activated.', 'failed-precondition');
     const receipt = (await tx.get(receiptRef)).data();
     if (receipt) {
       check(receipt.digest === digest && receipt.communityId === communityId, 'Request ID was already used.', 'already-exists');

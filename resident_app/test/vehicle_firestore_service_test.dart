@@ -16,6 +16,7 @@ void main() {
     () async {
       final requests = <Map<String, dynamic>>[];
       final service = VehicleFirestoreService(
+        activationLoader: (_) async => true,
         communityLoader: () async => 'C',
         userId: () => 'resident',
         recordLoader: (_) async => {'version': 7},
@@ -38,6 +39,7 @@ void main() {
     'Parking dependency rejection is exposed and never reported as successful removal',
     () async {
       final service = VehicleFirestoreService(
+        activationLoader: (_) async => true,
         communityLoader: () async => 'C',
         userId: () => 'resident',
         recordLoader: (_) async => {},
@@ -63,4 +65,58 @@ void main() {
     expect(await service.addVehicle(vehicle), isNull);
     expect(called, isFalse);
   });
+  test(
+    'disabled gate preserves legacy own-vehicle CRUD schema without managed writes',
+    () async {
+      final calls = <String>[];
+      final writes = <Map<String, dynamic>>[];
+      final service = VehicleFirestoreService(
+        communityLoader: () async => 'C',
+        userId: () => 'resident',
+        activationLoader: (_) async => false,
+        recordLoader: (_) async => {'communityId': 'C', 'userId': 'resident'},
+        mutate: (_) async =>
+            throw StateError('Managed mutation must not be called'),
+        legacyWrite: (action, fields, id) async {
+          calls.add(action);
+          writes.add(fields);
+          return {'recordId': id ?? 'new'};
+        },
+      );
+      expect(await service.addVehicle(vehicle), 'new');
+      expect(await service.updateVehicle(vehicle), isTrue);
+      expect(await service.deleteVehicle('v'), isTrue);
+      expect(calls, ['create', 'edit', 'deactivate']);
+      expect(writes[0]['userId'], 'resident');
+      expect(writes[0]['communityId'], 'C');
+      expect(writes[0].containsKey('version'), isFalse);
+      expect(writes[0].containsKey('residentId'), isFalse);
+      expect(writes[1].containsKey('userId'), isFalse);
+    },
+  );
+  test(
+    'disabled gate never falls back for managed or foreign records',
+    () async {
+      for (final record in [
+        {'communityId': 'C', 'userId': 'resident', 'version': 1},
+        {'communityId': 'D', 'userId': 'resident'},
+        {'communityId': 'C', 'userId': 'other'},
+      ]) {
+        var wrote = false;
+        final service = VehicleFirestoreService(
+          communityLoader: () async => 'C',
+          userId: () => 'resident',
+          activationLoader: (_) async => false,
+          recordLoader: (_) async => record,
+          legacyWrite: (_, fields, id) async {
+            wrote = true;
+            return {};
+          },
+        );
+        expect(await service.updateVehicle(vehicle), isFalse);
+        expect(await service.deleteVehicle('v'), isFalse);
+        expect(wrote, isFalse);
+      }
+    },
+  );
 }

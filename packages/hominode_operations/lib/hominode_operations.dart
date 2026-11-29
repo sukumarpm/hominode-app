@@ -84,9 +84,14 @@ class _CommunityOperationsScreenState extends State<CommunityOperationsScreen> {
   String _search = '';
   bool get _vehicle => widget.module == 'vehicles';
   String get _role => _context?['role']?.toString() ?? '';
-  bool get _canManage => _vehicle
-      ? ['admin', 'resident'].contains(_role)
-      : ['admin', 'security'].contains(_role);
+  bool get _enabled => _context?['operationsEnabled'] == true;
+  bool get _canRead =>
+      _enabled || _role == 'admin' || (_vehicle && _role == 'resident');
+  bool get _canManage =>
+      _enabled &&
+      (_vehicle
+          ? ['admin', 'resident'].contains(_role)
+          : ['admin', 'security'].contains(_role));
   @override
   void initState() {
     super.initState();
@@ -103,12 +108,14 @@ class _CommunityOperationsScreenState extends State<CommunityOperationsScreen> {
       if (!mounted) return;
       setState(() {
         _context = value;
-        _stream = _client.watch(
-          widget.communityId,
-          widget.module,
-          _role,
-          widget.uid,
-        );
+        _stream = !_canRead
+            ? null
+            : _client.watch(
+                widget.communityId,
+                widget.module,
+                _role,
+                widget.uid,
+              );
       });
     } catch (_) {
       if (mounted)
@@ -173,8 +180,19 @@ class _CommunityOperationsScreenState extends State<CommunityOperationsScreen> {
           )
         : _context == null
         ? const Center(child: CircularProgressIndicator())
+        : !_canRead
+        ? const Center(
+            child: Text('Managed vehicle and parcel access is not activated.'),
+          )
         : Column(
             children: [
+              if (!_enabled)
+                const Padding(
+                  padding: EdgeInsets.all(16),
+                  child: Text(
+                    'Managed actions are not activated. Existing records are read only.',
+                  ),
+                ),
               Padding(
                 padding: const EdgeInsets.all(16),
                 child: TextField(

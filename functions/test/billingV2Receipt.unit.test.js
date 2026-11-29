@@ -169,3 +169,17 @@ test('official receipt is available to the assigned Community Admin only, withou
   }
   assert.deepEqual(await f.financialState(),before);
 });
+
+test('actual Resident receipt exactly matches the deployed legacy projection, including verifier labels',async()=>{
+  const f=await historicalFixture();await f.patch('admins/a',{name:'Named verifier'});
+  const Module=require('node:module'),path=require('node:path');
+  const filename=require.resolve('../src/billing_v2_receipt');
+  const legacy=new Module(filename,module);legacy.filename=filename;legacy.paths=module.paths;
+  const source=require('node:child_process').execFileSync('git',['show','312a0d0:functions/src/billing_v2_receipt.js'],{cwd:path.resolve(__dirname,'../..'),encoding:'utf8'});
+  legacy._compile(source,filename);
+  const request={db:f.db,auth:residentAuth,data:{transactionId:f.result.transactionId}};
+  const actual=await getReceipt(request),old=await legacy.exports.getResidentBillingV2ReceiptCore(request);
+  assert.deepEqual(actual,old);assert.equal(Object.hasOwn(actual,'resident'),false);
+  const admin=await receipt(f,{...residentAuth,uid:'a'});
+  assert(Object.hasOwn(admin,'resident'));assert.equal(admin.confirmation.verifiedBy,'Named verifier');
+});

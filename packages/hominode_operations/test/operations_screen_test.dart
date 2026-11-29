@@ -4,8 +4,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hominode_operations/hominode_operations.dart';
 
 class FakeClient implements OperationsClient {
-  FakeClient(this.role, {this.records = const [], this.failLoad = false});
+  FakeClient(
+    this.role, {
+    this.records = const [],
+    this.failLoad = false,
+    this.enabled = true,
+  });
   final String role;
+  final bool enabled;
   final List<Map<String, dynamic>> records;
   final bool failLoad;
   final requests = <Map<String, dynamic>>[];
@@ -15,6 +21,7 @@ class FakeClient implements OperationsClient {
     if (failLoad) throw StateError('denied');
     return {
       'role': role,
+      'operationsEnabled': enabled,
       'communityId': communityId,
       'residents': [
         {'id': 'resident', 'name': 'Resident', 'unit': 'A-1'},
@@ -162,5 +169,35 @@ void main() {
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
     expect(find.text('Required'), findsOneWidget);
+  });
+  testWidgets(
+    'disabled gate hides staff mutations and avoids unsupported Security reads',
+    (tester) async {
+      final client = FakeClient('security', enabled: false);
+      await open(tester, client);
+      expect(find.text('Log parcel'), findsNothing);
+      expect(
+        find.text('Managed vehicle and parcel access is not activated.'),
+        findsOneWidget,
+      );
+      expect(client.requests, isEmpty);
+    },
+  );
+  testWidgets('disabled Admin keeps authorized existing records read only', (
+    tester,
+  ) async {
+    await open(
+      tester,
+      FakeClient(
+        'admin',
+        enabled: false,
+        records: [
+          {'id': 'p', 'courier': 'Existing courier', 'status': 'pending'},
+        ],
+      ),
+    );
+    expect(find.text('Existing courier'), findsOneWidget);
+    expect(find.text('Log parcel'), findsNothing);
+    expect(find.text('Edit'), findsNothing);
   });
 }

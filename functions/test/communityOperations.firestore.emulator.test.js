@@ -1,3 +1,4 @@
+const originalOperationsGate = process.env.HOMINODE_MANAGED_OPERATIONS_ENABLED;
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
@@ -5,6 +6,8 @@ const {initializeTestEnvironment,assertFails,assertSucceeds}=require('@firebase/
 const {initializeApp,deleteApp}=require('firebase-admin/app');
 const {getFirestore}=require('firebase-admin/firestore');
 const {manageCommunityOperationCore:manage}=require('../src/community_operations');
+test.beforeEach(()=>{process.env.HOMINODE_MANAGED_OPERATIONS_ENABLED='true';});
+test.after(()=>{if(originalOperationsGate===undefined) delete process.env.HOMINODE_MANAGED_OPERATIONS_ENABLED; else process.env.HOMINODE_MANAGED_OPERATIONS_ENABLED=originalOperationsGate;});
 const enabled=Boolean(process.env.FIRESTORE_EMULATOR_HOST),phone='+639170000000';
 let env,app,db;
 const auth=uid=>({uid,token:{phone_number:phone,firebase:{sign_in_provider:'phone'}}});
@@ -61,4 +64,28 @@ integration('parking rules reject assignments to inactive or foreign vehicles',a
   await db.doc('vehicles/foreign').set({communityId:'D',userId:'Dr',status:'active'});
   for(const vehicleId of ['inactive','foreign']) await assertFails(client('a').doc('parkingSlots/slot').set({communityId:'C',vehicleId,userId:'Cr'}));
   await assertSucceeds(client('a').doc('parkingSlots/slot').set({communityId:'C',vehicleId:'vehicle',userId:'Cr'}));
+});
+integration('disabled deployment gate denies authenticated mutations without database changes',async()=>{
+  delete process.env.HOMINODE_MANAGED_OPERATIONS_ENABLED;
+  const data={communityId:'C',module:'vehicles',action:'create',requestId:'disabled',fields:{residentId:'Cr',name:'Car',type:'Car',plateNumber:'ABC',color:''}};
+  const before=(await db.collection('vehicles').get()).size;
+  await assert.rejects(manage({db,auth:auth('a'),data}),e=>e.code==='failed-precondition'&&e.message.includes('community_operations_disabled'));
+  assert.equal((await db.collection('vehicles').get()).size,before);
+});
+integration('legacy Resident vehicle CRUD remains authorized by the pre-cutover rules',async()=>{
+  const rules=require('node:child_process').execFileSync('git',['show','312a0d0:firestore.rules'],{cwd:require('node:path').resolve(__dirname,'../..'),encoding:'utf8'});
+  const legacy=await initializeTestEnvironment({projectId:'demo-hominode-legacy-operations-compat',firestore:{rules}});
+  try {
+    await legacy.withSecurityRulesDisabled(async c=>{
+      await c.firestore().doc('communities/C').set({isActive:true});
+      await c.firestore().doc('users/Cr').set({uid:'Cr',phoneNumber:phone,communityId:'C',role:'resident',residentType:'owner',approvalStatus:'approved',isActive:true});
+    });
+    const own=legacy.authenticatedContext('Cr',auth('Cr').token).firestore();
+    const ref=own.doc('vehicles/legacy');
+    await assertSucceeds(ref.set({communityId:'C',userId:'Cr',name:'Car',type:'Car',plateNumber:'ABC',color:'Blue'}));
+    await assertSucceeds(ref.update({color:'Red'}));
+    const foreign=legacy.authenticatedContext('Dr',auth('Dr').token).firestore();
+    await assertFails(foreign.doc('vehicles/legacy').update({color:'Other'}));
+    await assertSucceeds(ref.delete());
+  } finally {await legacy.cleanup();}
 });

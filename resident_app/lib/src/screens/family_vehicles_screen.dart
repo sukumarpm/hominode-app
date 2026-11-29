@@ -443,8 +443,8 @@ class _FamilyVehiclesScreenState extends State<FamilyVehiclesScreen> {
   Future<void> _deleteVehicle(String id) async {
     final confirmed = await ConfirmDeleteDialog.show(
       context: context,
-      title: 'Deactivate vehicle',
-      message: 'This retains the registration history. Release any parking assignment before deactivating.',
+      title: 'Remove vehicle registration',
+      message: 'Release any parking assignment before removing this registration.',
     );
 
     if (confirmed && mounted) {

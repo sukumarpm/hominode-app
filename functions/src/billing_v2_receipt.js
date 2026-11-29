@@ -135,9 +135,9 @@ async function getResidentBillingV2ReceiptCore({db, auth, data}) {
   const communitySnapshot = await db.collection('communities').doc(scope.communityId).get();
   const community = communitySnapshot.data();
   check(communitySnapshot.exists && community?.isActive === true, 'community_unavailable', 'permission-denied');
-  const residentProfile = (await db.collection('users').doc(scope.residentId).get()).data();
+  const residentProfile = adminAuthorized ? (await db.collection('users').doc(scope.residentId).get()).data() : null;
   const verifierId = settlement.createdBy;
-  const verifier = typeof verifierId === 'string'
+  const verifier = adminAuthorized && typeof verifierId === 'string'
     ? (await db.collection('admins').doc(verifierId).get()).data() : null;
   const verifierName = typeof verifier?.name === 'string' ? verifier.name :
     typeof verifier?.displayName === 'string' ? verifier.displayName : null;
@@ -237,12 +237,12 @@ async function getResidentBillingV2ReceiptCore({db, auth, data}) {
     claimedAmountMinor: Number.isSafeInteger(settlement.claimedAmountMinor)
       ? settlement.claimedAmountMinor : null,
     amountMismatch: typeof settlement.amountMismatch === 'boolean' ? settlement.amountMismatch : null,
-    resident: {name: typeof residentProfile?.name === 'string' ? residentProfile.name :
+    ...(adminAuthorized ? {resident: {name: typeof residentProfile?.name === 'string' ? residentProfile.name :
       typeof residentProfile?.fullName === 'string' ? residentProfile.fullName : null,
     unit: typeof residentProfile?.flatLabel === 'string' ? residentProfile.flatLabel :
-      typeof residentProfile?.unitReference === 'string' ? residentProfile.unitReference : null},
+      typeof residentProfile?.unitReference === 'string' ? residentProfile.unitReference : null}} : {}),
     confirmation: {status: 'verified', verifiedAt,
-      verifiedBy: verifierName || (proofBacked ? 'Community Admin' : 'Recorded by Community Admin')},
+      verifiedBy: (adminAuthorized && verifierName) || (proofBacked ? 'Community Admin' : 'Recorded by Community Admin')},
     allocations,
     allocatedAmountMinor: allocatedMinor,
     excessCreditMinor,

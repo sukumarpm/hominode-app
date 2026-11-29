@@ -1,7 +1,10 @@
+const originalOperationsGate = process.env.HOMINODE_MANAGED_OPERATIONS_ENABLED;
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {sosStore} = require('./helpers/sos_store');
 const {getCommunityOperationsContextCore: context, manageCommunityOperationCore: manage} = require('../src/community_operations');
+test.beforeEach(()=>{process.env.HOMINODE_MANAGED_OPERATIONS_ENABLED='true';});
+test.after(()=>{if(originalOperationsGate===undefined) delete process.env.HOMINODE_MANAGED_OPERATIONS_ENABLED; else process.env.HOMINODE_MANAGED_OPERATIONS_ENABLED=originalOperationsGate;});
 const phoneNumber = '+639170000000';
 const auth = uid => ({uid, token:{phone_number:phoneNumber, firebase:{sign_in_provider:'phone'}}});
 async function fixture() {
@@ -131,4 +134,18 @@ test('both operational callables use the existing App Check wrapper',()=>{
   const source=require('node:fs').readFileSync(require.resolve('../src/index'),'utf8');
   for(const name of ['getCommunityOperationsContext','manageCommunityOperation'])
     assert.match(source,new RegExp(`exports\\.${name} = appCheckedCallable\\(${name}Core`));
+});
+
+test('default OFF blocks every mutation and idempotent retry without writes; clients cannot activate it',async()=>{
+  const f=await fixture();const made=await f.run('vehicles','create',vehicle,{requestId:'retry'});
+  delete process.env.HOMINODE_MANAGED_OPERATIONS_ENABLED;
+  const before=new Map(f.db.values);
+  for(const [module,action,fields] of [['vehicles','create',vehicle],['vehicles','edit',vehicle],['vehicles','deactivate',{reason:'Sold'}],['parcels','create',parcel],['parcels','edit',parcel],['parcels','collect',{collectedBy:'Resident'}],['parcels','cancel',{reason:'Duplicate'}]]) {
+    await assert.rejects(f.run(module,action,fields,{recordId:made.recordId,expectedVersion:1}), e=>e.code==='failed-precondition'&&e.message.includes('community_operations_disabled'));
+  }
+  await assert.rejects(f.run('vehicles','create',vehicle,{requestId:'retry'}),{code:'failed-precondition'});
+  await assert.rejects(f.run('vehicles','create',vehicle,{operationsEnabled:true}),{code:'invalid-argument'});
+  const result=await context({db:f.db,auth:auth('a'),data:{communityId:'C'}});
+  assert.equal(result.operationsEnabled,false);assert.deepEqual(result.residents,[]);
+  assert.deepEqual(f.db.values,before);
 });
