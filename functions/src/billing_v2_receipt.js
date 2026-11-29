@@ -21,7 +21,7 @@ function parseRequest(auth, data) {
   check(data && typeof data === 'object' && !Array.isArray(data) &&
     Object.keys(data).length === 1 && Object.keys(data)[0] === 'transactionId' &&
     validId(data.transactionId), 'invalid_request', 'invalid-argument');
-  return {residentId: identity.uid, transactionId: data.transactionId};
+  return {callerId: identity.uid, transactionId: data.transactionId};
 }
 
 function rootRows(snapshot, collection) {
@@ -107,17 +107,6 @@ function sum(values) {
 
 async function getResidentBillingV2ReceiptCore({db, auth, data}) {
   const input = parseRequest(auth, data);
-  const userSnapshot = await db.collection('users').doc(input.residentId).get();
-  const resident = userSnapshot.data();
-  check(userSnapshot.exists && resident?.uid === input.residentId && resident.role === 'resident' &&
-    resident.isActive === true && resident.approvalStatus === 'approved' && resident.status === 'active' &&
-    (resident.occupancyStatus == null || resident.occupancyStatus === 'current') && validId(resident.communityId),
-  'resident_unavailable', 'permission-denied');
-  const scope = {communityId: resident.communityId, residentId: input.residentId, currency: 'INR'};
-  const communitySnapshot = await db.collection('communities').doc(scope.communityId).get();
-  const community = communitySnapshot.data();
-  check(communitySnapshot.exists && community?.isActive === true, 'community_unavailable', 'permission-denied');
-
   const matches = await db.collection('paymentSettlementsV2').where('transaction.id', '==', input.transactionId)
     .limit(2).get();
   const settlementDocs = rootRows(matches, 'paymentSettlementsV2');
@@ -127,9 +116,31 @@ async function getResidentBillingV2ReceiptCore({db, auth, data}) {
   check(settlement?.schemaVersion === 2 && settlement.transaction?.id === input.transactionId,
     'invalid_settlement');
   const transaction = settlement.transaction;
-  // Hide existence and tenant details from a different active resident account.
-  check(transaction.communityId === scope.communityId && transaction.residentId === scope.residentId,
-    'receipt_unavailable', 'permission-denied');
+  const scope = {communityId: transaction.communityId, residentId: transaction.residentId, currency: 'INR'};
+  const [residentSnapshot, adminSnapshot] = await Promise.all([
+    db.collection('users').doc(input.callerId).get(), db.collection('admins').doc(input.callerId).get(),
+  ]);
+  const resident = residentSnapshot.data(), admin = adminSnapshot.data();
+  const residentAuthorized = residentSnapshot.exists && resident?.uid === input.callerId &&
+    resident.role === 'resident' && resident.isActive === true && resident.approvalStatus === 'approved' &&
+    resident.status === 'active' && (resident.occupancyStatus == null || resident.occupancyStatus === 'current') &&
+    resident.communityId === scope.communityId && input.callerId === scope.residentId;
+  const adminAuthorized = adminSnapshot.exists && admin?.uid === input.callerId && admin.role === 'admin' &&
+    admin.isActive === true && Array.isArray(admin.authorizedCommunityIds) &&
+    admin.authorizedCommunityIds.includes(scope.communityId);
+  // Operational retrieval is limited to assigned Community Admins. Super Admin
+  // profiles deliberately do not satisfy this check.
+  check(residentAuthorized || adminAuthorized, 'receipt_unavailable', 'permission-denied');
+  check(validId(scope.communityId) && validId(scope.residentId), 'invalid_settlement');
+  const communitySnapshot = await db.collection('communities').doc(scope.communityId).get();
+  const community = communitySnapshot.data();
+  check(communitySnapshot.exists && community?.isActive === true, 'community_unavailable', 'permission-denied');
+  const residentProfile = (await db.collection('users').doc(scope.residentId).get()).data();
+  const verifierId = settlement.createdBy;
+  const verifier = typeof verifierId === 'string'
+    ? (await db.collection('admins').doc(verifierId).get()).data() : null;
+  const verifierName = typeof verifier?.name === 'string' ? verifier.name :
+    typeof verifier?.displayName === 'string' ? verifier.displayName : null;
   assertScope(transaction, scope);
   check(METHODS.has(transaction.method) && Number.isSafeInteger(transaction.amountMinor) &&
     transaction.amountMinor > 0 && Number.isSafeInteger(transaction.receivedAt) && transaction.receivedAt >= 0,
@@ -226,8 +237,12 @@ async function getResidentBillingV2ReceiptCore({db, auth, data}) {
     claimedAmountMinor: Number.isSafeInteger(settlement.claimedAmountMinor)
       ? settlement.claimedAmountMinor : null,
     amountMismatch: typeof settlement.amountMismatch === 'boolean' ? settlement.amountMismatch : null,
+    resident: {name: typeof residentProfile?.name === 'string' ? residentProfile.name :
+      typeof residentProfile?.fullName === 'string' ? residentProfile.fullName : null,
+    unit: typeof residentProfile?.flatLabel === 'string' ? residentProfile.flatLabel :
+      typeof residentProfile?.unitReference === 'string' ? residentProfile.unitReference : null},
     confirmation: {status: 'verified', verifiedAt,
-      verifiedBy: proofBacked ? 'Community Admin' : 'Recorded by Community Admin'},
+      verifiedBy: verifierName || (proofBacked ? 'Community Admin' : 'Recorded by Community Admin')},
     allocations,
     allocatedAmountMinor: allocatedMinor,
     excessCreditMinor,

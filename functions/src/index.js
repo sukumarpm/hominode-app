@@ -1245,3 +1245,7 @@ exports.submitPublicContactInquiry = inquiryOnRequest(
     },
   })
 );
+
+const {getCommunityOperationsContextCore, manageCommunityOperationCore} = require('./community_operations');
+exports.getCommunityOperationsContext = appCheckedCallable(getCommunityOperationsContextCore, 'Community operations context unavailable.');
+exports.manageCommunityOperation = appCheckedCallable(manageCommunityOperationCore, 'Community operation could not be saved.');

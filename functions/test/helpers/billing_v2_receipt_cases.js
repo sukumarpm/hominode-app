@@ -162,6 +162,20 @@ function receiptCases(test, environment) {
     assert.equal(value.confirmedAmountMinor, 1000);
     assert.equal(value.laterAdjustments.reversedAllocationMinor, 200);
   });
+  test('assigned Community Admin may read an official receipt; Super Admin and foreign/inactive Admin cannot', async () => {
+    const f=await fixture(environment);
+    const settled=await f.pay();
+    const adminAuth={uid:'a',token:{phone_number:'+639171234567',firebase:{sign_in_provider:'phone'}}};
+    const before=await f.financialState();
+    assert.equal((await receipt(f,settled.transactionId,adminAuth)).transactionId,settled.transactionId);
+    for(const patch of [{role:'superAdmin'},{role:'admin',authorizedCommunityIds:['OTHER']},
+      {role:'admin',authorizedCommunityIds:['C'],isActive:false}]) {
+      await f.patch('admins/a',patch);
+      await assert.rejects(receipt(f,settled.transactionId,adminAuth),{code:'permission-denied'});
+    }
+    assert.deepEqual(await f.financialState(),before);
+  });
+
 }
 
 module.exports = {receiptCases, residentAuth, now};

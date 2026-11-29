@@ -156,3 +156,16 @@ for (const paymentMethod of ['cash', 'bank_transfer', 'cheque']) {
     assert.equal(value.paymentReference,null);
   });
 }
+
+test('official receipt is available to the assigned Community Admin only, without financial writes',async()=>{
+  const f=await historicalFixture();
+  const before=await f.financialState();
+  const adminAuth={uid:'a',token:{phone_number:'+639171234567',firebase:{sign_in_provider:'phone'}}};
+  assert.equal((await receipt(f,adminAuth)).transactionId,f.result.transactionId);
+  for(const patch of [{role:'superAdmin'},{role:'admin',authorizedCommunityIds:['OTHER']},
+    {role:'admin',authorizedCommunityIds:['C'],isActive:false}]) {
+    await f.patch('admins/a',patch);
+    await assert.rejects(receipt(f,adminAuth),{code:'permission-denied'});
+  }
+  assert.deepEqual(await f.financialState(),before);
+});
