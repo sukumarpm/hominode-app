@@ -7,6 +7,7 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../services/resident_direct_upi_service.dart';
+import '../utils/ios_upi_app.dart';
 
 typedef PrepareDirectUpiPayment =
     Future<DirectUpiPaymentPreparation> Function(
@@ -27,6 +28,8 @@ class DirectUpiPaymentCard extends StatefulWidget {
     this.onSubmitPreparedProof,
     this.preparePayment,
     this.launchPayment,
+    this.canLaunchPaymentApp,
+    this.isIosOverride,
     this.flexibleAmountsEnabled = flexibleResidentV2PaymentAmountsEnabled,
   });
 
@@ -35,6 +38,12 @@ class DirectUpiPaymentCard extends StatefulWidget {
   final SubmitPreparedDirectUpiProof? onSubmitPreparedProof;
   final PrepareDirectUpiPayment? preparePayment;
   final LaunchDirectUpiPayment? launchPayment;
+
+  /// Optional installed-app detector; injected by focused widget tests.
+  final LaunchDirectUpiPayment? canLaunchPaymentApp;
+
+  /// Tests only: simulate iOS without requiring an iOS simulator.
+  final bool? isIosOverride;
   final bool flexibleAmountsEnabled;
 
   @override
@@ -43,10 +52,71 @@ class DirectUpiPaymentCard extends StatefulWidget {
 
 class _DirectUpiPaymentCardState extends State<DirectUpiPaymentCard> {
   bool _isBusy = false;
+  // Keep controls disabled while choosing without animating behind the picker.
+  bool _isChoosingIosApp = false;
   bool _hasAttemptedUpi = false;
   static const _upiChannel = MethodChannel('hominode/upi');
   String? _returnedReference;
   String? _returnedStatus;
+  Uri? _lastLaunchedUpiUri;
+
+  bool get _isIos => widget.isIosOverride ?? Platform.isIOS;
+
+  Future<Uri?> _chooseIosUpiApp(Uri genericUpiUri) async {
+    final isInstalled = widget.canLaunchPaymentApp ?? canLaunchUrl;
+    final available = <(IosUpiApp, Uri)>[];
+    for (final app in IosUpiApp.values) {
+      final uri = app.paymentUri(genericUpiUri);
+      try {
+        if (await isInstalled(uri)) available.add((app, uri));
+      } catch (_) {
+        // One failed query must not block other providers or the generic link.
+      }
+      if (!mounted) return null;
+    }
+    if (!mounted) return null;
+    return showDialog<Uri>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Choose UPI app'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Select an installed UPI app. Or use the iPhone default '
+                'UPI handler, which may open WhatsApp Pay.',
+              ),
+              const SizedBox(height: 12),
+              for (final choice in available)
+                ListTile(
+                  key: ValueKey('ios-upi-${choice.$1.name}'),
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(choice.$1.label),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.pop(dialogContext, choice.$2),
+                ),
+              ListTile(
+                key: const ValueKey('ios-upi-default'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Other UPI app (iPhone default)'),
+                subtitle: const Text('Uses the system UPI link.'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.pop(dialogContext, genericUpiUri),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+        ],
+      ),
+    );
+  }
 
   Future<bool> _launchUpi(Uri uri) async {
     if (widget.launchPayment != null) return widget.launchPayment!(uri);
@@ -65,16 +135,24 @@ class _DirectUpiPaymentCardState extends State<DirectUpiPaymentCard> {
         // A malformed or absent callback is not evidence of failure.
       }
       final normalized = <String, String>{
-        for (final entry in fields.entries) entry.key.toLowerCase(): entry.value,
+        for (final entry in fields.entries)
+          entry.key.toLowerCase(): entry.value,
       };
       final explicitRef = result?['reference']?.toString().trim() ?? '';
-      final ref = (explicitRef.isNotEmpty
-          ? explicitRef
-          : (normalized['txnid'] ?? normalized['approvalrefno'] ?? normalized['txnref'] ?? '')).trim();
+      final ref =
+          (explicitRef.isNotEmpty
+                  ? explicitRef
+                  : (normalized['txnid'] ??
+                        normalized['approvalrefno'] ??
+                        normalized['txnref'] ??
+                        ''))
+              .trim();
       _returnedReference = ref.isNotEmpty && ref.length <= 200 ? ref : null;
       final explicitStatus = result?['status']?.toString().trim() ?? '';
-      _returnedStatus = (explicitStatus.isNotEmpty
-          ? explicitStatus : normalized['status'])?.trim().toLowerCase();
+      _returnedStatus =
+          (explicitStatus.isNotEmpty ? explicitStatus : normalized['status'])
+              ?.trim()
+              .toLowerCase();
       return true;
     } on PlatformException {
       return false;
@@ -82,7 +160,6 @@ class _DirectUpiPaymentCardState extends State<DirectUpiPaymentCard> {
       return false;
     }
   }
-
 
   Future<void> _payViaUpi() async {
     if (_isBusy) return;
@@ -117,12 +194,23 @@ class _DirectUpiPaymentCardState extends State<DirectUpiPaymentCard> {
       }
       if (!mounted) return;
 
+      Uri launchUri = preparation.paymentUri;
+      if (_isIos) {
+        setState(() => _isChoosingIosApp = true);
+        final selectedUri = await _chooseIosUpiApp(preparation.paymentUri);
+        if (!mounted) return;
+        setState(() => _isChoosingIosApp = false);
+        if (selectedUri == null) return;
+        launchUri = selectedUri;
+      }
+
       var launched = false;
       _hasAttemptedUpi = true;
+      _lastLaunchedUpiUri = launchUri;
       _returnedReference = null;
       _returnedStatus = null;
       try {
-        launched = await _launchUpi(preparation.paymentUri);
+        launched = await _launchUpi(launchUri);
       } catch (_) {
         // Launcher details are intentionally hidden; the manual fallback is
         // safe for both unsupported URI handlers and platform exceptions.
@@ -152,7 +240,12 @@ class _DirectUpiPaymentCardState extends State<DirectUpiPaymentCard> {
         _showMessage('upi_start_error'.tr());
       }
     } finally {
-      if (mounted) setState(() => _isBusy = false);
+      if (mounted) {
+        setState(() {
+          _isBusy = false;
+          _isChoosingIosApp = false;
+        });
+      }
     }
   }
 
@@ -188,6 +281,7 @@ class _DirectUpiPaymentCardState extends State<DirectUpiPaymentCard> {
     while (mounted) {
       // Some UPI apps cannot return a transaction status via url_launcher.
       // Never infer success from a successful launch or app resume.
+      if (!mounted) return;
       final action = await showDialog<String>(
         context: context,
         barrierDismissible: false,
@@ -232,9 +326,11 @@ class _DirectUpiPaymentCardState extends State<DirectUpiPaymentCard> {
       if (!mounted || action == 'later' || action == null) return;
       if (action == 'paid') {
         final captured = _returnedReference;
-        await _submitProof(captured == null
-            ? preparation
-            : preparation.withCallbackReference(captured));
+        await _submitProof(
+          captured == null
+              ? preparation
+              : preparation.withCallbackReference(captured),
+        );
         return;
       }
       if (action == 'retry') {
@@ -242,7 +338,9 @@ class _DirectUpiPaymentCardState extends State<DirectUpiPaymentCard> {
         try {
           _returnedReference = null;
           _returnedStatus = null;
-          final opened = await _launchUpi(preparation.paymentUri);
+          final opened = await _launchUpi(
+            _lastLaunchedUpiUri ?? preparation.paymentUri,
+          );
           if (!mounted) return;
           if (!opened) {
             final manual = await _showManualFallback(preparation);
@@ -450,7 +548,7 @@ class _DirectUpiPaymentCardState extends State<DirectUpiPaymentCard> {
             width: double.infinity,
             child: ElevatedButton.icon(
               onPressed: _isBusy ? null : _payViaUpi,
-              icon: _isBusy
+              icon: _isBusy && !_isChoosingIosApp
                   ? const SizedBox.square(
                       dimension: 18,
                       child: CircularProgressIndicator(strokeWidth: 2),
@@ -464,7 +562,9 @@ class _DirectUpiPaymentCardState extends State<DirectUpiPaymentCard> {
                 ),
               ),
               label: Text(
-                _isBusy ? 'preparing_payment'.tr() : 'pay_via_upi'.tr(),
+                _isBusy && !_isChoosingIosApp
+                    ? 'preparing_payment'.tr()
+                    : 'pay_via_upi'.tr(),
               ),
             ),
           ),
