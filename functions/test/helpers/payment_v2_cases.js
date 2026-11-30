@@ -19,7 +19,8 @@ async function fixture(environment, amounts = [1000], timeZone = 'Asia/Manila') 
   const get = async path => (await ref(path).get()).data();
   const patch = (path, data) => ref(path).update(data);
   await ref('admins/a').set({uid: 'a', role: 'admin', isActive: true, authorizedCommunityIds: ['C']});
-  await ref('communities/C').set({isActive: true, timeZone});
+  await ref('communities/C').set({isActive: true, timeZone, communityCode: 'TEST-C'});
+  await ref('communityInvoiceCodes/TEST-C').set({schemaVersion: 1, communityId: 'C', communityCode: 'TEST-C'});
   await ref('buildings/b').set({communityId: 'C'});
   await ref('flats/f').set({communityId: 'C', buildingId: 'b', status: 'occupied', residentUserId: 'r'});
   await ref('users/r').set({uid: 'r', role: 'resident', isActive: true, approvalStatus: 'approved', status: 'active', communityId: 'C', buildingId: 'b', flatId: 'f'});

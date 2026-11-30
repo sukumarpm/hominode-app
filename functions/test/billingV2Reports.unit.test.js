@@ -2,12 +2,14 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {readFileSync} = require('node:fs');
 const {sosStore} = require('./helpers/sos_store');
-const {billingV2ReportCases, detailedReportCases} = require('./helpers/billing_v2_reports_cases');
+const {billingV2ReportCases, detailedReportCases, additionalBillReportCases} = require('./helpers/billing_v2_reports_cases');
 const {getBillingV2FinancialReportCore} = require('../src/billing_v2_reports');
 const {getBillingV2DetailedReportCore} = require('../src/billing_v2_reports');
 const {fixture, now, auth} = require('./helpers/payment_v2_cases');
 
 detailedReportCases(test, async () => ({db: sosStore(), bucket: {file: () => ({})}, upload: async () => {}}), getBillingV2DetailedReportCore);
+additionalBillReportCases(test, async () => ({db: sosStore(), bucket: {file: () => ({})}, upload: async () => {}}),
+  getBillingV2FinancialReportCore, getBillingV2DetailedReportCore);
 
 billingV2ReportCases(test, async () => {
   const objects = new Map();

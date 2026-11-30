@@ -1,6 +1,8 @@
 const assert = require('node:assert/strict');
 const {Timestamp} = require('firebase-admin/firestore');
 const {createMonthlyBillingBatchV2Core: issue} = require('../../src/billing_batch');
+const {createAdditionalBillCore: issueAdditional} = require('../../src/billing_additional');
+const ledger = require('../../src/billing_v2_ledger');
 const {fixture, auth, now} = require('./payment_v2_cases');
 
 const lines = amountMinor => [{lineId: 'base', code: 'maintenance', amountMinor}];
@@ -391,4 +393,265 @@ function detailedReportCases(test, environment, reportCore) {
   });
 }
 
-module.exports = {billingV2ReportCases, detailedReportCases};
+// Exercise both report projections against bills created by the authoritative
+// issuers. The same cases run against the unit store and Firestore emulator.
+function additionalBillReportCases(test, environment, aggregateCore, detailedCore) {
+  const range = {fromMs: Date.parse('2030-01-01T00:00:00Z'), toMs: Date.parse('2030-01-31T23:59:59.999Z')};
+  const additional = (f, amountMinor = 2000, options = {}) => {
+    const {issuedAt = now, ...data} = options;
+    return issueAdditional({db: f.db, auth, now: issuedAt, data: {
+      communityId: 'C', flatId: 'f', billingPeriod: '2030-01', dueDate: '2030-03-15',
+      reason: 'Additional community service', chargeLines: lines(amountMinor),
+      idempotencyKey: `report-additional-${amountMinor}`, ...data,
+    }});
+  };
+  const aggregate = (f, billingPeriod = '2030-01', actor = auth, communityId = 'C') =>
+    aggregateCore({db: f.db, auth: actor, now, data: {communityId, billingPeriod}});
+  const detailed = (f, data = {}, actor = auth) => detailedCore({db: f.db, auth: actor, now,
+    data: {communityId: 'C', ...range, ...data}});
+  const reports = async (f, period = '2030-01', selectedRange = {}) => {
+    const before = [await f.rows('bills'), await f.financialState()];
+    const result = [await aggregate(f, period), await detailed(f, selectedRange)];
+    // Reporting must never rewrite invoices, projections, allocations or money.
+    assert.deepEqual([await f.rows('bills'), await f.financialState()], before);
+    return result;
+  };
+  const sum = (items, field) => Number(items.reduce((total, item) => total + BigInt(item[field]), 0n));
+  const reconcile = async (f, [summary, detail], billIds) => {
+    const canonical = await Promise.all(billIds.map(billId => f.get(`bills/${billId}`)));
+    const reportBills = detail.rows.flatMap(row => row.bills);
+    assert.deepEqual(reportBills.map(bill => bill.billId).sort(), [...billIds].sort());
+    assert.equal(new Set(reportBills.map(bill => bill.billId)).size, billIds.length);
+    assert.equal(summary.liabilitySummary.billsCount, billIds.length);
+    for (const [stored, aggregateField, detailedField] of [
+      ['amountMinor', 'billedMinor', 'billedMinor'],
+      ['paidAmountMinor', 'paidAllocationMinor', 'paidMinor'],
+      ['creditAppliedMinor', 'creditAppliedMinor', 'creditAppliedMinor'],
+      ['outstandingAmountMinor', 'outstandingMinor', 'outstandingMinor'],
+    ]) {
+      const expected = sum(canonical, stored);
+      assert.equal(summary.liabilitySummary[aggregateField], expected);
+      assert.equal(detail.totals[detailedField], expected);
+      assert.equal(sum(detail.rows, detailedField), expected);
+      assert.equal(sum(reportBills, stored === 'paidAmountMinor' ? 'paidMinor' :
+        stored === 'outstandingAmountMinor' ? 'outstandingMinor' : stored), expected);
+    }
+    assert.equal(detail.totals.billedMinor, detail.totals.paidMinor +
+      detail.totals.creditAppliedMinor + detail.totals.outstandingMinor);
+    // Independently reconcile each returned bill with the immutable ledger.
+    for (const row of detail.rows) {
+      const scope = {communityId: 'C', residentId: row.residentId, currency: 'INR'};
+      const values = async name => (await f.rows(name)).map(([, value]) => value)
+        .filter(value => value.communityId === scope.communityId && value.residentId === scope.residentId);
+      const payments = ledger.summarizeAllocations({...scope,
+        transactions: await values('paymentTransactions'), events: await values('paymentAllocations')});
+      const credits = ledger.summarizeCreditEntries({...scope, entries: await values('residentCreditEntries')});
+      for (const bill of row.bills) {
+        assert.equal(bill.paidMinor, payments.paidByBill[bill.billId] || 0);
+        assert.equal(bill.creditAppliedMinor, credits.creditAppliedByBill[bill.billId] || 0);
+        assert.equal(sum(bill.settlements, 'amountMinor'), bill.paidMinor);
+      }
+      assert.equal(row.availableCreditMinor, credits.availableCreditMinor);
+    }
+    assert.equal(detail.totals.availableCreditMinor, summary.creditPosition.totalAvailableCreditMinor);
+    assertMinorUnits(summary);
+  };
+
+  test('aggregate report includes all 3000 paise of mixed server-issued liabilities', async () => {
+    const f = await fixture(environment);
+    await additional(f);
+    const result = await aggregate(f);
+    assert.equal(result.liabilitySummary.billedMinor, 3000);
+    assert.equal(result.liabilitySummary.billsCount, 2);
+    assert.equal(result.collectionActivity.totalReceivedMinor, 0);
+  });
+
+  test('detailed report includes all 3000 paise of mixed server-issued liabilities', async () => {
+    const f = await fixture(environment);
+    const extra = await additional(f);
+    const result = await detailed(f);
+    assert.equal(result.totals.billedMinor, 3000);
+    assert.deepEqual(result.rows[0].bills.map(bill => bill.billId).sort(), [...f.bills, extra.billId].sort());
+  });
+
+  test('both reports retain recurring-only reconciliation', async () => {
+    const f = await fixture(environment);
+    await reconcile(f, await reports(f), f.bills);
+  });
+
+  test('additional-only reports preserve stable IDs and count issuance retries once', async () => {
+    const f = await fixture(environment, []);
+    const extra = await additional(f);
+    const retry = await additional(f);
+    assert.equal(retry.billId, extra.billId);
+    assert.equal(retry.invoiceNumber, extra.invoiceNumber);
+    assert.equal(retry.existing, true);
+    assert.equal((await f.get(`bills/${extra.billId}`)).invoiceNumber, extra.invoiceNumber);
+    await reconcile(f, await reports(f), [extra.billId]);
+  });
+
+  test('partially paid additional bills reconcile allocations and overdue outstanding', async () => {
+    const f = await fixture(environment, []);
+    const extra = await additional(f, 2000, {dueDate: '2030-01-15'});
+    await f.pay({amountMinor: 700});
+    const results = await reports(f);
+    await reconcile(f, results, [extra.billId]);
+    assert.equal(results[0].liabilitySummary.paidAllocationMinor, 700);
+    assert.equal(results[0].liabilitySummary.outstandingMinor, 1300);
+    assert.equal(results[1].rows[0].paymentStatus, 'partially_paid');
+    assert.equal(results[1].rows[0].bills[0].status, 'partially_paid');
+    const overdue = await aggregateCore({db: f.db, auth, now: () => now() + 86400000,
+      data: {communityId: 'C', billingPeriod: '2030-01'}});
+    assert.equal(overdue.liabilitySummary.overdueOutstandingMinor, 1300);
+    assert.equal(overdue.liabilitySummary.statusCounts.overdue, 1);
+    const overdueDetail = await detailedCore({db: f.db, auth, now: () => now() + 86400000,
+      data: {communityId: 'C', ...range}});
+    assert.equal(overdueDetail.rows[0].bills[0].status, 'overdue');
+    assert.equal(overdueDetail.totals.outstandingMinor, 1300);
+  });
+
+  test('mixed allocations count one collection once and keep excess credit separate', async () => {
+    const f = await fixture(environment);
+    const extra = await additional(f);
+    await f.pay({amountMinor: 3500});
+    const results = await reports(f);
+    await reconcile(f, results, [...f.bills, extra.billId]);
+    assert.equal(results[0].liabilitySummary.paidAllocationMinor, 3000);
+    assert.equal(results[0].collectionActivity.totalReceivedMinor, 3500);
+    assert.equal(results[0].collectionActivity.transactionCount, 1);
+    assert.equal(results[0].creditPosition.totalAvailableCreditMinor, 500);
+    const row = results[1].rows[0];
+    assert.equal(row.payments.length, 1);
+    assert.equal(row.payments[0].amountMinor, 3000);
+    assert.equal(row.payments[0].receivedAmountMinor, 3500);
+    assert.equal(new Set(row.bills.flatMap(bill => bill.settlements.map(item => item.transactionId))).size, 1);
+    assert.equal(results[0].collectionActivity.totalReceivedMinor,
+      results[0].liabilitySummary.paidAllocationMinor + results[0].creditPosition.totalAvailableCreditMinor);
+  });
+
+  test('credit applied to a later additional bill is not another collection or payment allocation', async () => {
+    const f = await fixture(environment);
+    await f.pay({amountMinor: 1500});
+    const february = {fromMs: Date.parse('2030-02-01T00:00:00Z'), toMs: Date.parse('2030-02-28T23:59:59.999Z')};
+    const extra = await additional(f, 2000, {billingPeriod: '2030-02', issuedAt: () => february.fromMs});
+    const results = await reports(f, '2030-02', february);
+    await reconcile(f, results, [extra.billId]);
+    assert.equal(results[0].liabilitySummary.paidAllocationMinor, 0);
+    assert.equal(results[0].liabilitySummary.creditAppliedMinor, 500);
+    assert.equal(results[0].liabilitySummary.outstandingMinor, 1500);
+    assert.equal(results[0].collectionActivity.totalReceivedMinor, 0);
+    assert.equal(results[1].rows[0].payments.length, 0);
+    assert.equal(results[1].rows[0].bills[0].settlements.length, 0);
+    assert.equal(results[0].creditPosition.totalAvailableCreditMinor, 0);
+    const january = await aggregate(f);
+    assert.equal(january.collectionActivity.totalReceivedMinor,
+      january.liabilitySummary.paidAllocationMinor + results[0].liabilitySummary.creditAppliedMinor);
+  });
+
+  test('additional bills respect billing periods and inclusive issue-date ranges independently', async () => {
+    const f = await fixture(environment);
+    const extraJanuary = await additional(f);
+    const februaryStart = Date.parse('2030-02-01T00:00:00Z');
+    const extraFebruary = await additional(f, 600, {billingPeriod: '2030-02', issuedAt: () => februaryStart});
+    await reconcile(f, await reports(f), [...f.bills, extraJanuary.billId]);
+    const february = await reports(f, '2030-02', {fromMs: februaryStart, toMs: februaryStart});
+    await reconcile(f, february, [extraFebruary.billId]);
+    assert.equal((await detailed(f, {fromMs: februaryStart - 1, toMs: februaryStart - 1})).totals.billedMinor, 0);
+    const marchBill = await additional(f, 800, {billingPeriod: '2030-03', idempotencyKey: 'march-issued-in-january'});
+    // Period reports select the bill's assigned month; detail selects issuance time.
+    assert.equal((await aggregate(f, '2030-03')).liabilitySummary.billedMinor, 800);
+    assert.equal((await aggregate(f)).liabilitySummary.billedMinor, 3000);
+    const januaryDetail = await detailed(f);
+    assert.equal(januaryDetail.totals.billedMinor, 3800);
+    assert(januaryDetail.rows[0].bills.some(bill => bill.billId === marchBill.billId));
+  });
+
+  test('additional liabilities and collections remain isolated to the authorized community', async () => {
+    const f = await fixture(environment);
+    const mine = await additional(f);
+    await f.patch('admins/a', {authorizedCommunityIds: ['C', 'D']});
+    await f.ref('communities/D').set({isActive: true, timeZone: 'Asia/Manila', communityCode: 'TEST-D'});
+    await f.ref('communityInvoiceCodes/TEST-D').set({schemaVersion: 1, communityId: 'D', communityCode: 'TEST-D'});
+    await f.ref('buildings/bd').set({communityId: 'D'});
+    await f.ref('flats/fd').set({communityId: 'D', buildingId: 'bd', status: 'occupied', residentUserId: 'rd'});
+    await f.ref('users/rd').set({uid: 'rd', role: 'resident', isActive: true, approvalStatus: 'approved',
+      status: 'active', communityId: 'D', buildingId: 'bd', flatId: 'fd'});
+    await additional(f, 9000, {communityId: 'D', flatId: 'fd'});
+    await f.pay({communityId: 'D', residentId: 'rd', amountMinor: 9500, idempotencyKey: 'foreign-payment'});
+    await f.patch('admins/a', {authorizedCommunityIds: ['C']});
+    const results = await reports(f);
+    await reconcile(f, results, [...f.bills, mine.billId]);
+    assert.equal(results[0].collectionActivity.totalReceivedMinor, 0);
+    assert.equal(results[1].rows.length, 1);
+    await assert.rejects(aggregate(f, '2030-01', auth, 'D'), {code: 'permission-denied'});
+    await assert.rejects(detailed(f, {communityId: 'D'}), {code: 'permission-denied'});
+    await assert.rejects(detailed(f, {residentId: 'rd'}), {code: 'not-found'});
+  });
+
+  test('both additional-bill reports reject Resident and inactive Admin callers', async () => {
+    const f = await fixture(environment, []);
+    await additional(f);
+    await assert.rejects(aggregate(f, '2030-01', {uid: 'r', token: auth.token}), {code: 'permission-denied'});
+    await assert.rejects(detailed(f, {}, {uid: 'r', token: auth.token}), {code: 'permission-denied'});
+    await f.patch('admins/a', {isActive: false});
+    await assert.rejects(aggregate(f), {code: 'permission-denied'});
+    await assert.rejects(detailed(f), {code: 'permission-denied'});
+  });
+
+  test('additional bills preserve legacy detailed liabilities without counting V1 receipts as V2 collections', async () => {
+    const f = await fixture(environment);
+    const extra = await additional(f);
+    await f.ref('bills/legacy-report').set({communityId: 'C', residentId: 'r', amount: 4.56,
+      status: 'paid', paymentId: 'legacy-receipt', paidAt: Timestamp.fromMillis(now()), createdAt: Timestamp.fromMillis(now())});
+    await f.ref('payments/legacy-receipt').set({communityId: 'C', userId: 'r', billId: 'legacy-report',
+      amount: 4.56, status: 'completed', method: 'upi', transactionId: 'LEGACY-REFERENCE', createdAt: Timestamp.fromMillis(now())});
+    const [summary, detail] = await reports(f);
+    assert.equal(summary.liabilitySummary.billedMinor, 3000);
+    assert.equal(summary.collectionActivity.totalReceivedMinor, 0);
+    assert.deepEqual(detail.rows[0].bills.map(bill => bill.billId).sort(), [...f.bills, extra.billId, 'legacy-report'].sort());
+    assert.equal(detail.totals.billedMinor, 3456);
+    assert.equal(detail.totals.paidMinor, 456);
+    assert.equal(detail.totals.outstandingMinor, 3000);
+    assert.equal(sum(detail.rows[0].bills, 'amountMinor'), detail.totals.billedMinor);
+    assert.equal(detail.rows[0].payments.length, 1);
+    assert.equal(detail.rows[0].payments[0].reference, 'LEGACY-REFERENCE');
+  });
+
+  test('deleted bill roots and retained revision documents are not counted as liabilities', async () => {
+    const f = await fixture(environment);
+    const extra = await additional(f);
+    await f.ref(`bills/${extra.billId}`).delete();
+    assert((await f.ref(`bills/${extra.billId}/revisions/revision_1`).get()).exists);
+    await reconcile(f, await reports(f), f.bills);
+  });
+
+  for (const status of ['cancelled', 'deleted']) {
+    test(`unsupported additional bill status ${status} fails closed instead of entering totals`, async () => {
+      const f = await fixture(environment, []);
+      const extra = await additional(f);
+      await f.patch(`bills/${extra.billId}`, {status});
+      await assert.rejects(aggregate(f), /invalid_bill_document/);
+      await assert.rejects(detailed(f), /invalid_bill_document/);
+    });
+  }
+
+  for (const [label, corrupt, expected] of [
+    ['missing immutable revision', (f, id) => f.ref(`bills/${id}/revisions/revision_1`).delete(), /bill_revision_mismatch/],
+    ['tampered revision amount', (f, id) => f.patch(`bills/${id}/revisions/revision_1`, {amountMinor: 2001}), /bill_revision_mismatch/],
+    ['tampered charge lines', (f, id) => f.patch(`bills/${id}`, {chargeLines: lines(2001)}), /bill_revision_mismatch/],
+    ['unsupported revision identity', (f, id) => f.patch(`bills/${id}`, {currentRevisionId: 'revision_2'}), /invalid_bill_document/],
+    ['forged owner alias', (f, id) => f.patch(`bills/${id}`, {userId: 'another-resident'}), /invalid_bill_document/],
+    ['non-integer money', (f, id) => f.patch(`bills/${id}`, {amountMinor: 2000.5}), /invalid_bill_amounts/],
+    ['divergent paid projection', (f, id) => f.patch(`bills/${id}`, {paidAmountMinor: 1, outstandingAmountMinor: 1999}), /ledger_projection_mismatch/],
+  ]) {
+    test(`both reports reject additional bills with ${label}`, async () => {
+      const f = await fixture(environment, []);
+      const extra = await additional(f);
+      await corrupt(f, extra.billId);
+      await assert.rejects(aggregate(f), {code: 'failed-precondition', message: expected});
+      await assert.rejects(detailed(f), {code: 'failed-precondition', message: expected});
+    });
+  }
+}
+
+module.exports = {billingV2ReportCases, detailedReportCases, additionalBillReportCases};

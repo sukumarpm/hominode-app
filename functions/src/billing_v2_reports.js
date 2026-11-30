@@ -3,6 +3,7 @@ const {RegistrationError} = require('./register_resident');
 const {requireOperationalAdmin} = require('./resident_identity');
 const {localBillingPeriodFromMillis} = require('./billing_batch');
 const ledger = require('./billing_v2_ledger');
+const {liability} = require('./payment_v2');
 
 const PERIOD_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
 const MAX_BILLS = 10000;
@@ -67,10 +68,10 @@ function isPastLocalDueDate(nowMs, bill) {
   }
 }
 
-function validateBillDocument(doc, communityId, billingPeriod) {
+async function validateBillDocument(db, doc, communityId, billingPeriod) {
   const bill = doc.data();
   if (bill?.schemaVersion !== 2 || bill.billingPeriod !== billingPeriod) return null;
-  if (bill.communityId !== communityId || bill.currency !== 'INR' || bill.billingKind !== 'recurring' ||
+  if (bill.communityId !== communityId || bill.currency !== 'INR' || !['recurring', 'ad_hoc'].includes(bill.billingKind) ||
       !validId(doc.id) || !validId(bill.residentId) || !validId(bill.flatId) || !validId(bill.buildingId) ||
       typeof bill.timeZone !== 'string' || !bill.timeZone || typeof bill.dueDateKey !== 'string' ||
       !/^\d{4}-\d{2}-\d{2}$/.test(bill.dueDateKey) || !(bill.dueDate instanceof Timestamp) ||
@@ -79,6 +80,19 @@ function validateBillDocument(doc, communityId, billingPeriod) {
   }
   for (const field of ['amountMinor', 'paidAmountMinor', 'creditAppliedMinor', 'outstandingAmountMinor']) {
     money(bill[field], 'invalid_bill_amounts');
+  }
+  if (bill.billingKind === 'ad_hoc') {
+    // Additional bills have no recurring batch. Use the settlement validator
+    // for their server-issued identity, charge lines and immutable revision.
+    try {
+      await liability(db, {get: ref => ref.get()}, doc,
+        {communityId, residentId: bill.residentId, currency: 'INR'});
+    } catch (error) {
+      if (error instanceof RegistrationError) {
+        fail(/revision/.test(error.message) ? 'bill_revision_mismatch' : 'invalid_bill_document');
+      }
+      throw error;
+    }
   }
   return {id: doc.id, bill};
 }
@@ -144,7 +158,7 @@ async function getBillingV2FinancialReportCore({db, auth, data, now = Date.now, 
 
   const bills = [];
   for (const doc of billRows) {
-    const parsed = validateBillDocument(doc, input.communityId, input.billingPeriod);
+    const parsed = await validateBillDocument(db, doc, input.communityId, input.billingPeriod);
     if (parsed) bills.push(parsed);
   }
 
@@ -431,7 +445,7 @@ async function getBillingV2DetailedReportCore({db, auth, data, now = Date.now, r
   for (const doc of billsRaw) {
     const value = doc.data();
     if (value?.schemaVersion !== 2 || value.communityId !== data.communityId || value.currency !== 'INR' ||
-        value.billingKind !== 'recurring' || !validId(value.residentId) || !(value.createdAt instanceof Timestamp)) continue;
+        !['recurring', 'ad_hoc'].includes(value.billingKind) || !validId(value.residentId) || !(value.createdAt instanceof Timestamp)) continue;
     if (!billsByResident.has(value.residentId)) billsByResident.set(value.residentId, []);
     billsByResident.get(value.residentId).push({id: doc.id, value});
   }
@@ -467,7 +481,7 @@ async function getBillingV2DetailedReportCore({db, auth, data, now = Date.now, r
     const reportBills = [];
     const usedTransactions = new Map();
     for (const {id, value: bill} of selectedBills) {
-      validateBillDocument({id, data: () => bill}, data.communityId, bill.billingPeriod);
+      await validateBillDocument(db, {id, data: () => bill}, data.communityId, bill.billingPeriod);
       const projection = ledger.calculateBillProjection({amountMinor: bill.amountMinor,
         paidAmountMinor: paymentSummary.paidByBill[id] || 0,
         creditAppliedMinor: creditSummary.creditAppliedByBill[id] || 0,
