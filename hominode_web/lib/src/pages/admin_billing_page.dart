@@ -3,9 +3,11 @@ import 'dart:typed_data';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
+import '../services/admin_additional_bill_service.dart';
 import '../services/admin_payment_review_service.dart';
 import '../session/web_session.dart';
 import '../theme/web_design_system.dart';
+import '../widgets/create_additional_bill_dialog.dart';
 import '../widgets/dashboard_components.dart';
 
 class AdminBillingPage extends StatefulWidget {
@@ -25,6 +27,8 @@ class AdminBillingPage extends StatefulWidget {
 class _AdminBillingPageState extends State<AdminBillingPage> {
   final TextEditingController _searchController = TextEditingController();
   final AdminPaymentReviewService _paymentService = AdminPaymentReviewService();
+  final AdminAdditionalBillService _additionalBillService =
+      AdminAdditionalBillService();
   final Set<String> _viewedPaymentReceiptIds = {};
   final Set<String> _busyPaymentIds = {};
 
@@ -160,6 +164,7 @@ class _AdminBillingPageState extends State<AdminBillingPage> {
                   if (query.isNotEmpty) {
                     final searchable = [
                       _billTitle(doc.id, data),
+                      _additionalBillReason(data),
                       _residentName(data),
                       _building(data),
                       _flat(data),
@@ -280,6 +285,7 @@ class _AdminBillingPageState extends State<AdminBillingPage> {
                     searchController: _searchController,
                     searchText: _searchText,
                     statusFilter: _statusFilter,
+                    onCreateAdditionalBill: _openCreateAdditionalBill,
                     onSearchChanged: (value) {
                       setState(() {
                         _searchText = value;
@@ -360,6 +366,22 @@ class _AdminBillingPageState extends State<AdminBillingPage> {
               ],
             );
           },
+        );
+      },
+    );
+  }
+
+  Future<void> _openCreateAdditionalBill() async {
+    await CreateAdditionalBillDialog.show(
+      context: context,
+      session: widget.session,
+      gateway: _additionalBillService,
+      onCreated: () {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Additional Bill created successfully.'),
+          ),
         );
       },
     );
@@ -835,6 +857,7 @@ class _BillingToolbar extends StatelessWidget {
     required this.searchController,
     required this.searchText,
     required this.statusFilter,
+    required this.onCreateAdditionalBill,
     required this.onSearchChanged,
     required this.onSearchClear,
     required this.onStatusChanged,
@@ -843,6 +866,7 @@ class _BillingToolbar extends StatelessWidget {
   final TextEditingController searchController;
   final String searchText;
   final String statusFilter;
+  final VoidCallback onCreateAdditionalBill;
 
   final ValueChanged<String> onSearchChanged;
   final VoidCallback onSearchClear;
@@ -855,6 +879,12 @@ class _BillingToolbar extends StatelessWidget {
       runSpacing: 8,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
+        FilledButton.icon(
+          key: const ValueKey('create-additional-bill-action'),
+          onPressed: onCreateAdditionalBill,
+          icon: const Icon(Icons.add_circle_outline, size: 18),
+          label: const Text('Create Additional Bill'),
+        ),
         SizedBox(
           width: 245,
           child: TextField(
@@ -982,10 +1012,16 @@ class _BillingTable extends StatelessWidget {
           title: _billTitle(record.id, data),
           period: _billingPeriod(data),
           date: _billDateLabel(data),
+          reason: _additionalBillReason(data),
         ),
         _TableTextCell(text: _residentName(data)),
         _LocationCell(building: _building(data), flat: _flat(data)),
-        _AmountCell(amount: _billAmount(data)),
+        _AmountCell(
+          amount: _billAmount(data),
+          paid: _billPaidAmount(data),
+          credit: _billCreditAmount(data),
+          outstanding: _billOutstandingAmount(data),
+        ),
         _PaymentCell(
           source: _paymentSource(payment, data),
           approvalStatus: _paymentApprovalStatus(payment, data),
@@ -1037,11 +1073,13 @@ class _BillCell extends StatelessWidget {
     required this.title,
     required this.period,
     required this.date,
+    required this.reason,
   });
 
   final String title;
   final String period;
   final String date;
+  final String reason;
 
   @override
   Widget build(BuildContext context) {
@@ -1089,6 +1127,15 @@ class _BillCell extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(
                     date,
+                    style: const TextStyle(color: WebDesign.muted, fontSize: 9),
+                  ),
+                ],
+                if (reason.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    reason,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(color: WebDesign.muted, fontSize: 9),
                   ),
                 ],
@@ -1157,21 +1204,40 @@ class _LocationCell extends StatelessWidget {
 }
 
 class _AmountCell extends StatelessWidget {
-  const _AmountCell({required this.amount});
+  const _AmountCell({
+    required this.amount,
+    required this.paid,
+    required this.credit,
+    required this.outstanding,
+  });
 
   final double amount;
+  final double paid;
+  final double credit;
+  final double outstanding;
 
   @override
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
-      child: Text(
-        _money(amount),
-        style: const TextStyle(
-          color: WebDesign.text,
-          fontSize: 11,
-          fontWeight: FontWeight.w700,
-        ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Amount ${_money(amount)}',
+            style: const TextStyle(
+              color: WebDesign.text,
+              fontSize: 10,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          Text('Paid ${_money(paid)}', style: const TextStyle(fontSize: 9)),
+          Text('Credit ${_money(credit)}', style: const TextStyle(fontSize: 9)),
+          Text(
+            'Outstanding ${_money(outstanding)}',
+            style: const TextStyle(fontSize: 9, fontWeight: FontWeight.w700),
+          ),
+        ],
       ),
     );
   }
@@ -1385,12 +1451,16 @@ class _BillingMobileCard extends StatelessWidget {
     final payment = record.payment;
 
     final title = _billTitle(record.id, data);
+    final reason = _additionalBillReason(data);
 
     final resident = _residentName(data);
     final building = _building(data);
     final flat = _flat(data);
 
     final amount = _billAmount(data);
+    final paid = _billPaidAmount(data);
+    final credit = _billCreditAmount(data);
+    final outstanding = _billOutstandingAmount(data);
     final status = _billStatus(data);
 
     final approvalStatus = _paymentApprovalStatus(payment, data);
@@ -1466,6 +1536,18 @@ class _BillingMobileCard extends StatelessWidget {
             runSpacing: 8,
             children: [
               _InfoPill(icon: Icons.payments_outlined, label: _money(amount)),
+              _InfoPill(
+                icon: Icons.check_circle_outline,
+                label: 'Paid ${_money(paid)}',
+              ),
+              _InfoPill(
+                icon: Icons.account_tree_outlined,
+                label: 'Credit ${_money(credit)}',
+              ),
+              _InfoPill(
+                icon: Icons.account_balance_wallet_outlined,
+                label: 'Outstanding ${_money(outstanding)}',
+              ),
               if (resident.isNotEmpty)
                 _InfoPill(icon: Icons.person_outline, label: resident),
               if (building.isNotEmpty)
@@ -1481,6 +1563,8 @@ class _BillingMobileCard extends StatelessWidget {
                 ),
               if (reference.isNotEmpty)
                 _InfoPill(icon: Icons.tag_outlined, label: reference),
+              if (reason.isNotEmpty)
+                _InfoPill(icon: Icons.notes_outlined, label: reason),
             ],
           ),
 
@@ -1634,6 +1718,10 @@ class _InfoPill extends StatelessWidget {
 //
 
 String _billTitle(String documentId, Map<String, dynamic> data) {
+  final billingKind =
+      data['billingKind']?.toString().trim().toLowerCase() ?? '';
+  if (billingKind == 'ad_hoc') return 'Additional Bill';
+
   for (final key in const ['title', 'billTitle', 'description', 'billType']) {
     final value = data[key]?.toString().trim();
 
@@ -1642,7 +1730,15 @@ String _billTitle(String documentId, Map<String, dynamic> data) {
     }
   }
 
+  if (data['schemaVersion'] == 2) return 'Monthly Bill';
   return 'Bill $documentId';
+}
+
+String _additionalBillReason(Map<String, dynamic> data) {
+  if (data['billingKind']?.toString().trim().toLowerCase() != 'ad_hoc') {
+    return '';
+  }
+  return data['additionalBillReason']?.toString().trim() ?? '';
 }
 
 String _residentName(Map<String, dynamic> data) {
@@ -1694,6 +1790,8 @@ String _flat(Map<String, dynamic> data) {
 }
 
 double _billAmount(Map<String, dynamic> data) {
+  final minor = data['amountMinor'];
+  if (minor is num) return minor.toDouble() / 100;
   for (final key in const [
     'amount',
     'totalAmount',
@@ -1717,6 +1815,31 @@ double _billAmount(Map<String, dynamic> data) {
   }
 
   return 0;
+}
+
+double _billPaidAmount(Map<String, dynamic> data) {
+  final minor = data['paidAmountMinor'];
+  if (minor is num) return minor.toDouble() / 100;
+  final value = data['paidAmount'];
+  return value is num ? value.toDouble() : 0;
+}
+
+double _billCreditAmount(Map<String, dynamic> data) {
+  final minor = data['creditAppliedMinor'];
+  if (minor is num) return minor.toDouble() / 100;
+  final value = data['creditAppliedAmount'];
+  return value is num ? value.toDouble() : 0;
+}
+
+double _billOutstandingAmount(Map<String, dynamic> data) {
+  final minor = data['outstandingAmountMinor'];
+  if (minor is num) return minor.toDouble() / 100;
+  final value = data['outstandingAmount'];
+  return value is num
+      ? value.toDouble()
+      : (_billAmount(data) - _billPaidAmount(data) - _billCreditAmount(data))
+            .clamp(0, double.infinity)
+            .toDouble();
 }
 
 String _billStatus(Map<String, dynamic> data) {

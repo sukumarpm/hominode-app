@@ -16,6 +16,7 @@ class _FakeAdditionalBillGateway implements AdditionalBillV2Gateway {
     String communityId,
   ) async => const [
     AdditionalBillBuildingTargetV2(id: 'building-1', label: 'Tower A'),
+    AdditionalBillBuildingTargetV2(id: 'building-2', label: 'Tower B'),
   ];
 
   @override
@@ -27,6 +28,25 @@ class _FakeAdditionalBillGateway implements AdditionalBillV2Gateway {
       buildingId: 'building-1',
       label: 'A-101',
       residentName: 'Arun Kumar',
+      residentPhones: ['+639171234567'],
+    ),
+    AdditionalBillUnitTargetV2(
+      id: 'flat-h010',
+      buildingId: 'building-1',
+      label: 'H010',
+      residentName: 'Hari Singh',
+    ),
+    AdditionalBillUnitTargetV2(
+      id: 'flat-h011',
+      buildingId: 'building-1',
+      label: 'H011',
+      residentName: 'Hema Rao',
+    ),
+    AdditionalBillUnitTargetV2(
+      id: 'flat-b101',
+      buildingId: 'building-2',
+      label: 'B-101',
+      residentName: 'Bala Kumar',
     ),
   ];
 
@@ -53,6 +73,79 @@ void main() {
 
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  testWidgets(
+    'picker searches building, unit, resident and registered phone and dismisses keyboard',
+    (tester) async {
+      await _pumpDialog(tester, _FakeAdditionalBillGateway());
+      await tester.tap(find.byKey(const ValueKey('additional-building-')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Tower A').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('additional-unit-picker')));
+      await tester.pumpAndSettle();
+      final search = find.byKey(
+        const ValueKey('additional-unit-picker-search'),
+      );
+      for (final query in ['Tower A', 'A-101', 'Arun', '171234']) {
+        await tester.enterText(search, query);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('additional-unit-option-flat-1')),
+          findsOneWidget,
+        );
+      }
+      await tester.tap(find.text('Select Unit / Resident').last);
+      await tester.pumpAndSettle();
+      expect(tester.testTextInput.isVisible, isFalse);
+      await tester.enterText(search, 'Arun');
+      await tester.tap(
+        find.byKey(const ValueKey('additional-unit-option-flat-1')),
+      );
+      await tester.pumpAndSettle();
+      expect(search, findsNothing);
+      expect(tester.testTextInput.isVisible, isFalse);
+    },
+  );
+
+  for (final dismissal in ['Cancel', 'barrier', 'dispose']) {
+    testWidgets('keyboard dismissed on $dismissal', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => CreateAdditionalBillModal.show(
+                  context,
+                  adminUid: 'admin-1',
+                  communityId: 'community-1',
+                  gateway: _FakeAdditionalBillGateway(),
+                  onCreated: () {},
+                ),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('additional-bill-reason')),
+        'Repair',
+      );
+      expect(tester.testTextInput.isVisible, isTrue);
+      if (dismissal == 'dispose') {
+        await tester.pumpWidget(const SizedBox());
+      } else if (dismissal == 'barrier') {
+        await tester.tapAt(const Offset(2, 2));
+      } else {
+        await tester.tap(find.text('Cancel'));
+      }
+      await tester.pumpAndSettle();
+      expect(tester.testTextInput.isVisible, isFalse);
+    });
+  }
+
   test('parses INR exactly and rejects invalid or over-limit amounts', () {
     expect(parseAdditionalBillRupeesToMinorUnits('1500'), 150000);
     expect(parseAdditionalBillRupeesToMinorUnits('1500.5'), 150050);
@@ -77,16 +170,122 @@ void main() {
     await tester.tap(find.text('Tower A').last);
     await tester.pumpAndSettle();
 
+    await tester.tap(find.byKey(const ValueKey('additional-unit-picker')));
+    await tester.pumpAndSettle();
     await tester.enterText(
-      find.byKey(const ValueKey('additional-unit-search')),
+      find.byKey(const ValueKey('additional-unit-picker-search')),
       'Arun',
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('additional-unit-flat-1')));
+    await tester.tap(
+      find.byKey(const ValueKey('additional-unit-option-flat-1')),
+    );
     await tester.pumpAndSettle();
 
-    expect(find.text('A-101'), findsOneWidget);
-    expect(find.text('Resident: Arun Kumar'), findsOneWidget);
+    expect(find.text('A-101 — Arun Kumar'), findsOneWidget);
+  });
+
+  testWidgets('unit picker is collapsed until opened and search selects H010', (
+    tester,
+  ) async {
+    final gateway = _FakeAdditionalBillGateway();
+    await _pumpDialog(tester, gateway);
+    await tester.tap(find.byKey(const ValueKey('additional-building-')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tower A').last);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ListTile), findsNothing);
+    expect(find.text('Select a unit'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('additional-unit-picker')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('additional-unit-picker-search')),
+      findsOneWidget,
+    );
+
+    await tester.enterText(
+      find.byKey(const ValueKey('additional-unit-picker-search')),
+      'H010',
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('additional-unit-option-flat-h010')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('H010 — Hari Singh'), findsOneWidget);
+  });
+
+  testWidgets('reopening unit picker allows changing H010 to H011', (
+    tester,
+  ) async {
+    final gateway = _FakeAdditionalBillGateway();
+    await _pumpDialog(tester, gateway);
+    await tester.tap(find.byKey(const ValueKey('additional-building-')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tower A').last);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('additional-unit-picker')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('additional-unit-option-flat-h010')),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('additional-unit-picker')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('additional-unit-option-flat-h011')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('H011 — Hema Rao'), findsOneWidget);
+  });
+
+  testWidgets('changing building clears the selected unit', (tester) async {
+    final gateway = _FakeAdditionalBillGateway();
+    await _pumpDialog(tester, gateway);
+    await tester.tap(find.byKey(const ValueKey('additional-building-')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tower A').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('additional-unit-picker')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('additional-unit-option-flat-h010')),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.byKey(const ValueKey('additional-building-building-1')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tower B').last);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Select a unit'), findsOneWidget);
+    expect(find.textContaining('H010'), findsNothing);
+  });
+
+  testWidgets('dismissing unit picker leaves selection unchanged', (
+    tester,
+  ) async {
+    final gateway = _FakeAdditionalBillGateway();
+    await _pumpDialog(tester, gateway);
+    await tester.tap(find.byKey(const ValueKey('additional-building-')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tower A').last);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('additional-unit-picker')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Close unit picker'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Select a unit'), findsOneWidget);
   });
 
   testWidgets('validates required fields and invalid charge amounts', (
@@ -307,9 +506,11 @@ Future<void> _fillMinimumValidForm(WidgetTester tester) async {
   await tester.tap(find.text('Tower A').last);
   await tester.pumpAndSettle();
   await tester.ensureVisible(
-    find.byKey(const ValueKey('additional-unit-flat-1')),
+    find.byKey(const ValueKey('additional-unit-picker')),
   );
-  await tester.tap(find.byKey(const ValueKey('additional-unit-flat-1')));
+  await tester.tap(find.byKey(const ValueKey('additional-unit-picker')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const ValueKey('additional-unit-option-flat-1')));
   await tester.pumpAndSettle();
   await tester.ensureVisible(
     find.byKey(const ValueKey('additional-bill-reason')),

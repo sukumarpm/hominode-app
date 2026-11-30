@@ -50,9 +50,9 @@ class CreateAdditionalBillModal extends StatefulWidget {
     required String communityId,
     required AdditionalBillV2Gateway gateway,
     required VoidCallback onCreated,
-  }) {
+  }) async {
     FocusScope.of(context).unfocus();
-    return showDialog<void>(
+    await showDialog<void>(
       context: context,
       barrierDismissible: true,
       builder: (context) => CreateAdditionalBillModal(
@@ -62,6 +62,7 @@ class CreateAdditionalBillModal extends StatefulWidget {
         onCreated: onCreated,
       ),
     );
+    FocusManager.instance.primaryFocus?.unfocus();
   }
 
   @override
@@ -112,6 +113,7 @@ class _CreateAdditionalBillModalState extends State<CreateAdditionalBillModal> {
 
   @override
   void dispose() {
+    FocusManager.instance.primaryFocus?.unfocus();
     _reasonController.dispose();
     _unitSearchController.dispose();
     for (final line in _chargeLines) {
@@ -172,25 +174,167 @@ class _CreateAdditionalBillModalState extends State<CreateAdditionalBillModal> {
   List<AdditionalBillUnitTargetV2> get _unitsInBuilding =>
       _units.where((unit) => unit.buildingId == _buildingId).toList();
 
-  List<AdditionalBillUnitTargetV2> get _filteredUnits {
-    final query = _unitSearch.trim().toLowerCase();
-    final units = _unitsInBuilding;
-    if (query.isEmpty) return units;
-    return units
-        .where(
-          (unit) =>
-              unit.label.toLowerCase().contains(query) ||
-              unit.residentName.toLowerCase().contains(query),
-        )
-        .toList();
-  }
-
   AdditionalBillUnitTargetV2? get _selectedUnit {
     for (final unit in _units) {
       if (unit.id == _flatId) return unit;
     }
     return null;
   }
+
+  Future<void> _openUnitPicker() async {
+    if (_busy || _buildingId.isEmpty) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    _unitSearchController.clear();
+    _unitSearch = '';
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (sheetContext) {
+        return StatefulBuilder(
+          builder: (sheetContext, setSheetState) {
+            final query = _unitSearch.trim().toLowerCase();
+            final units = _unitsInBuilding.where((unit) {
+              if (query.isEmpty) return true;
+              return unit.label.toLowerCase().contains(query) ||
+                  unit.residentName.toLowerCase().contains(query) ||
+                  _buildingLabel(
+                    unit.buildingId,
+                  ).toLowerCase().contains(query) ||
+                  unit.residentPhones.any(
+                    (phone) => phone.toLowerCase().contains(query),
+                  );
+            }).toList();
+
+            return GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+              child: Padding(
+                padding: EdgeInsets.only(
+                  bottom: MediaQuery.viewInsetsOf(sheetContext).bottom,
+                ),
+                child: SizedBox(
+                  height: MediaQuery.sizeOf(sheetContext).height * 0.68,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const SizedBox(height: 8),
+                      Container(
+                        width: 40,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFD1D5DB),
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                        child: Row(
+                          children: [
+                            const Expanded(
+                              child: Text(
+                                'Select Unit / Resident',
+                                style: TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Close unit picker',
+                              onPressed: () => Navigator.of(sheetContext).pop(),
+                              icon: const Icon(Icons.close),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                        child: TextField(
+                          key: const ValueKey('additional-unit-picker-search'),
+                          controller: _unitSearchController,
+                          decoration: const InputDecoration(
+                            labelText:
+                                'Search building, unit, resident or phone',
+                            prefixIcon: Icon(Icons.search),
+                          ),
+                          onChanged: (value) {
+                            setSheetState(() {
+                              _unitSearch = value;
+                            });
+                          },
+                        ),
+                      ),
+                      Expanded(
+                        child: units.isEmpty
+                            ? const Center(
+                                child: Text(
+                                  'No occupied eligible units match.',
+                                ),
+                              )
+                            : ListView.separated(
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  4,
+                                  16,
+                                  16,
+                                ),
+                                itemCount: units.length,
+                                separatorBuilder: (_, _) =>
+                                    const Divider(height: 1),
+                                itemBuilder: (context, index) {
+                                  final unit = units[index];
+                                  final selected = unit.id == _flatId;
+                                  return ListTile(
+                                    key: ValueKey(
+                                      'additional-unit-option-${unit.id}',
+                                    ),
+                                    contentPadding: const EdgeInsets.symmetric(
+                                      horizontal: 4,
+                                    ),
+                                    leading: Icon(
+                                      selected
+                                          ? Icons.radio_button_checked
+                                          : Icons.radio_button_unchecked,
+                                      color: selected
+                                          ? const Color(0xFF0E4778)
+                                          : const Color(0xFF9CA3AF),
+                                    ),
+                                    title: Text(unit.label),
+                                    subtitle: Text(
+                                      '${_buildingLabel(unit.buildingId)} — Resident: ${unit.residentName}',
+                                    ),
+                                    onTap: () {
+                                      setState(() => _flatId = unit.id);
+                                      Navigator.of(sheetContext).pop();
+                                    },
+                                  );
+                                },
+                              ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+    FocusManager.instance.primaryFocus?.unfocus();
+  }
+
+  String _buildingLabel(String id) =>
+      _buildings
+          .where((building) => building.id == id)
+          .map((building) => building.label)
+          .firstOrNull ??
+      'Building name unavailable';
 
   void _addChargeLine() {
     if (_chargeLines.length >= _additionalBillMaxChargeLines) return;
@@ -480,389 +624,350 @@ class _CreateAdditionalBillModalState extends State<CreateAdditionalBillModal> {
     final title = _created
         ? 'Additional Bill Created'
         : 'Create Additional Bill';
-    return AlertDialog(
-      title: Text(title),
-      insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 24),
-      contentPadding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
-      content: SizedBox(
-        width: 560,
-        child: _restoring
-            ? const SizedBox(
-                height: 120,
-                child: Center(child: CircularProgressIndicator()),
-              )
-            : SingleChildScrollView(
-                keyboardDismissBehavior:
-                    ScrollViewKeyboardDismissBehavior.onDrag,
-                child: _created
-                    ? const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 16),
-                        child: Text('Additional Bill created successfully.'),
-                      )
-                    : _recoveryBlocked
-                    ? Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Saved Additional Bill request recovery is blocked.',
-                          ),
-                          if (_error != null) ...[
-                            const SizedBox(height: 12),
-                            Text(
-                              _error!,
-                              style: TextStyle(
-                                color: Theme.of(context).colorScheme.error,
-                              ),
-                            ),
-                          ],
-                        ],
-                      )
-                    : _savedAttempt != null
-                    ? Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'An earlier Additional Bill request has an unresolved result.',
-                          ),
-                          const SizedBox(height: 8),
-                          const Text(
-                            'Retry the exact saved request. New request creation is unavailable until this result is resolved.',
-                          ),
-                          if (_error != null) ...[
-                            const SizedBox(height: 12),
-                            Text(
-                              _error!,
-                              style: TextStyle(
-                                color: Theme.of(context).colorScheme.error,
-                              ),
-                            ),
-                          ],
-                        ],
-                      )
-                    : Form(
-                        key: _formKey,
-                        child: Column(
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+      child: AlertDialog(
+        title: Text(title),
+        insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 24),
+        contentPadding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+        content: SizedBox(
+          width: 560,
+          child: _restoring
+              ? const SizedBox(
+                  height: 120,
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              : SingleChildScrollView(
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  child: _created
+                      ? const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 16),
+                          child: Text('Additional Bill created successfully.'),
+                        )
+                      : _recoveryBlocked
+                      ? Column(
                           mainAxisSize: MainAxisSize.min,
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text('Community: ${widget.communityId}'),
-                            const SizedBox(height: 12),
-                            if (_targetError != null)
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    _targetError!,
+                            const Text(
+                              'Saved Additional Bill request recovery is blocked.',
+                            ),
+                            if (_error != null) ...[
+                              const SizedBox(height: 12),
+                              Text(
+                                _error!,
+                                style: TextStyle(
+                                  color: Theme.of(context).colorScheme.error,
+                                ),
+                              ),
+                            ],
+                          ],
+                        )
+                      : _savedAttempt != null
+                      ? Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'An earlier Additional Bill request has an unresolved result.',
+                            ),
+                            const SizedBox(height: 8),
+                            const Text(
+                              'Retry the exact saved request. New request creation is unavailable until this result is resolved.',
+                            ),
+                            if (_error != null) ...[
+                              const SizedBox(height: 12),
+                              Text(
+                                _error!,
+                                style: TextStyle(
+                                  color: Theme.of(context).colorScheme.error,
+                                ),
+                              ),
+                            ],
+                          ],
+                        )
+                      : Form(
+                          key: _formKey,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('Community: ${widget.communityId}'),
+                              const SizedBox(height: 12),
+                              if (_targetError != null)
+                                Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      _targetError!,
+                                      style: TextStyle(
+                                        color: Theme.of(
+                                          context,
+                                        ).colorScheme.error,
+                                      ),
+                                    ),
+                                    TextButton(
+                                      onPressed: _busy ? null : _loadTargets,
+                                      child: const Text('Retry loading units'),
+                                    ),
+                                  ],
+                                )
+                              else if (_loadingTargets)
+                                const LinearProgressIndicator()
+                              else ...[
+                                DropdownButtonFormField<String>(
+                                  key: ValueKey(
+                                    'additional-building-$_buildingId',
+                                  ),
+                                  initialValue: _buildingId.isEmpty
+                                      ? null
+                                      : _buildingId,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Building',
+                                  ),
+                                  items: _buildings
+                                      .map(
+                                        (building) => DropdownMenuItem(
+                                          value: building.id,
+                                          child: Text(building.label),
+                                        ),
+                                      )
+                                      .toList(),
+                                  validator: (value) =>
+                                      value == null || value.isEmpty
+                                      ? 'Select a building.'
+                                      : null,
+                                  onChanged: _busy
+                                      ? null
+                                      : (value) => setState(() {
+                                          _buildingId = value ?? '';
+                                          _flatId = '';
+                                          _unitSearch = '';
+                                          FocusManager.instance.primaryFocus
+                                              ?.unfocus();
+                                          _unitSearchController.clear();
+                                        }),
+                                ),
+                                if (_buildingId.isNotEmpty) ...[
+                                  const SizedBox(height: 8),
+                                  InkWell(
+                                    key: const ValueKey(
+                                      'additional-unit-picker',
+                                    ),
+                                    onTap: _busy ? null : _openUnitPicker,
+                                    child: InputDecorator(
+                                      decoration: const InputDecoration(
+                                        labelText: 'Select Unit / Resident',
+                                        suffixIcon: Icon(
+                                          Icons.keyboard_arrow_down,
+                                        ),
+                                      ),
+                                      child: _selectedUnit == null
+                                          ? const Text('Select a unit')
+                                          : Text(
+                                              '${_selectedUnit!.label} — ${_selectedUnit!.residentName}',
+                                            ),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                              DropdownButtonFormField<String>(
+                                key: const ValueKey('additional-billing-month'),
+                                initialValue: _billingPeriod,
+                                decoration: const InputDecoration(
+                                  labelText: 'Billing month',
+                                ),
+                                items: _months
+                                    .map(
+                                      (period) => DropdownMenuItem(
+                                        value: period,
+                                        child: Text(
+                                          DateFormat('MMMM yyyy').format(
+                                            DateTime.parse('$period-01'),
+                                          ),
+                                        ),
+                                      ),
+                                    )
+                                    .toList(),
+                                onChanged: _busy
+                                    ? null
+                                    : (value) => setState(
+                                        () => _billingPeriod = value,
+                                      ),
+                                validator: (value) => value == null
+                                    ? 'Select a billing month.'
+                                    : null,
+                              ),
+                              const SizedBox(height: 8),
+                              OutlinedButton.icon(
+                                key: const ValueKey('additional-due-date'),
+                                onPressed: _busy ? null : _pickDueDate,
+                                icon: const Icon(Icons.calendar_today_outlined),
+                                label: Text(
+                                  _dueDate == null
+                                      ? 'Select due date'
+                                      : 'Due date: ${DateFormat('yyyy-MM-dd').format(_dueDate!)}',
+                                ),
+                              ),
+                              if (_dueDate != null &&
+                                  _dueDate!.isBefore(
+                                    DateTime(
+                                      DateTime.now().year,
+                                      DateTime.now().month,
+                                      DateTime.now().day,
+                                    ),
+                                  ))
+                                const Padding(
+                                  padding: EdgeInsets.only(top: 4),
+                                  child: Text(
+                                    'The due date cannot be before today.',
+                                    style: TextStyle(color: Colors.red),
+                                  ),
+                                ),
+                              TextFormField(
+                                controller: _reasonController,
+                                key: const ValueKey('additional-bill-reason'),
+                                maxLength: 500,
+                                maxLines: 3,
+                                decoration: const InputDecoration(
+                                  labelText: 'Additional Bill reason',
+                                ),
+                                validator: (value) =>
+                                    value == null || value.trim().isEmpty
+                                    ? 'Enter a reason.'
+                                    : value.trim().length > 500
+                                    ? 'Reason must be 500 characters or fewer.'
+                                    : null,
+                              ),
+                              const SizedBox(height: 12),
+                              const Text(
+                                'Charge lines',
+                                style: TextStyle(fontWeight: FontWeight.w600),
+                              ),
+                              for (
+                                var index = 0;
+                                index < _chargeLines.length;
+                                index++
+                              )
+                                _chargeLineEditor(_chargeLines[index], index),
+                              if (_chargeLines.length <
+                                  _additionalBillMaxChargeLines)
+                                TextButton.icon(
+                                  onPressed: _busy ? null : _addChargeLine,
+                                  icon: const Icon(Icons.add),
+                                  label: const Text('Add charge line'),
+                                ),
+                              Card(
+                                color: const Color(0xFFF9FAFB),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(12),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      const Text(
+                                        'Review summary',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                      for (final line in _chargeLines)
+                                        Builder(
+                                          builder: (_) {
+                                            const labels = {
+                                              'maintenance': 'Maintenance',
+                                              'water': 'Water',
+                                              'parking': 'Parking',
+                                              'service': 'Service',
+                                              'electricity': 'Electricity',
+                                              'security': 'Security',
+                                              'other': 'Other',
+                                            };
+                                            final amount =
+                                                parseAdditionalBillRupeesToMinorUnits(
+                                                  line.amount.text,
+                                                );
+                                            final label = line.code == 'custom'
+                                                ? line.label.text
+                                                      .replaceAll(
+                                                        RegExp(r'\s+'),
+                                                        ' ',
+                                                      )
+                                                      .trim()
+                                                : labels[line.code]!;
+                                            if (amount == null ||
+                                                label.isEmpty) {
+                                              return const SizedBox.shrink();
+                                            }
+                                            return Padding(
+                                              padding: const EdgeInsets.only(
+                                                top: 6,
+                                              ),
+                                              child: Text(
+                                                '$label: ${formatInrMinorUnits(amount)}',
+                                              ),
+                                            );
+                                          },
+                                        ),
+                                      const SizedBox(height: 8),
+                                      Text(
+                                        'Total: $_formattedTotal',
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              if (_error != null)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 8),
+                                  child: Text(
+                                    _error!,
                                     style: TextStyle(
                                       color: Theme.of(
                                         context,
                                       ).colorScheme.error,
                                     ),
                                   ),
-                                  TextButton(
-                                    onPressed: _busy ? null : _loadTargets,
-                                    child: const Text('Retry loading units'),
-                                  ),
-                                ],
-                              )
-                            else if (_loadingTargets)
-                              const LinearProgressIndicator()
-                            else ...[
-                              DropdownButtonFormField<String>(
-                                key: ValueKey(
-                                  'additional-building-$_buildingId',
                                 ),
-                                initialValue: _buildingId.isEmpty
-                                    ? null
-                                    : _buildingId,
-                                decoration: const InputDecoration(
-                                  labelText: 'Building',
-                                ),
-                                items: _buildings
-                                    .map(
-                                      (building) => DropdownMenuItem(
-                                        value: building.id,
-                                        child: Text(building.label),
-                                      ),
-                                    )
-                                    .toList(),
-                                validator: (value) =>
-                                    value == null || value.isEmpty
-                                    ? 'Select a building.'
-                                    : null,
-                                onChanged: _busy
-                                    ? null
-                                    : (value) => setState(() {
-                                        _buildingId = value ?? '';
-                                        _flatId = '';
-                                        _unitSearch = '';
-                                        _unitSearchController.clear();
-                                      }),
-                              ),
-                              if (_buildingId.isNotEmpty) ...[
-                                const SizedBox(height: 8),
-                                TextFormField(
-                                  key: const ValueKey('additional-unit-search'),
-                                  controller: _unitSearchController,
-                                  decoration: const InputDecoration(
-                                    labelText: 'Search unit or resident',
-                                    prefixIcon: Icon(Icons.search),
-                                  ),
-                                  onChanged: (value) =>
-                                      setState(() => _unitSearch = value),
-                                ),
-                                const SizedBox(height: 4),
-                                if (_filteredUnits.isEmpty)
-                                  const Padding(
-                                    padding: EdgeInsets.symmetric(vertical: 8),
-                                    child: Text(
-                                      'No occupied eligible units match.',
-                                    ),
-                                  )
-                                else
-                                  ..._filteredUnits.map(
-                                    (unit) => InkWell(
-                                      key: ValueKey(
-                                        'additional-unit-${unit.id}',
-                                      ),
-                                      onTap: _busy
-                                          ? null
-                                          : () => setState(
-                                              () => _flatId = unit.id,
-                                            ),
-                                      child: Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          vertical: 8,
-                                        ),
-                                        child: Row(
-                                          children: [
-                                            Icon(
-                                              _flatId == unit.id
-                                                  ? Icons.radio_button_checked
-                                                  : Icons
-                                                        .radio_button_unchecked,
-                                            ),
-                                            const SizedBox(width: 8),
-                                            Expanded(
-                                              child: Column(
-                                                crossAxisAlignment:
-                                                    CrossAxisAlignment.start,
-                                                children: [
-                                                  Text(unit.label),
-                                                  Text(
-                                                    'Resident: ${unit.residentName}',
-                                                    style: const TextStyle(
-                                                      fontSize: 12,
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                              ],
                             ],
-                            if (_selectedUnit != null)
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: 8),
-                                child: Text(
-                                  'Assigned resident: ${_selectedUnit!.residentName}',
-                                ),
-                              ),
-                            DropdownButtonFormField<String>(
-                              key: const ValueKey('additional-billing-month'),
-                              initialValue: _billingPeriod,
-                              decoration: const InputDecoration(
-                                labelText: 'Billing month',
-                              ),
-                              items: _months
-                                  .map(
-                                    (period) => DropdownMenuItem(
-                                      value: period,
-                                      child: Text(
-                                        DateFormat(
-                                          'MMMM yyyy',
-                                        ).format(DateTime.parse('$period-01')),
-                                      ),
-                                    ),
-                                  )
-                                  .toList(),
-                              onChanged: _busy
-                                  ? null
-                                  : (value) =>
-                                        setState(() => _billingPeriod = value),
-                              validator: (value) => value == null
-                                  ? 'Select a billing month.'
-                                  : null,
-                            ),
-                            const SizedBox(height: 8),
-                            OutlinedButton.icon(
-                              key: const ValueKey('additional-due-date'),
-                              onPressed: _busy ? null : _pickDueDate,
-                              icon: const Icon(Icons.calendar_today_outlined),
-                              label: Text(
-                                _dueDate == null
-                                    ? 'Select due date'
-                                    : 'Due date: ${DateFormat('yyyy-MM-dd').format(_dueDate!)}',
-                              ),
-                            ),
-                            if (_dueDate != null &&
-                                _dueDate!.isBefore(
-                                  DateTime(
-                                    DateTime.now().year,
-                                    DateTime.now().month,
-                                    DateTime.now().day,
-                                  ),
-                                ))
-                              const Padding(
-                                padding: EdgeInsets.only(top: 4),
-                                child: Text(
-                                  'The due date cannot be before today.',
-                                  style: TextStyle(color: Colors.red),
-                                ),
-                              ),
-                            TextFormField(
-                              controller: _reasonController,
-                              key: const ValueKey('additional-bill-reason'),
-                              maxLength: 500,
-                              maxLines: 3,
-                              decoration: const InputDecoration(
-                                labelText: 'Additional Bill reason',
-                              ),
-                              validator: (value) =>
-                                  value == null || value.trim().isEmpty
-                                  ? 'Enter a reason.'
-                                  : value.trim().length > 500
-                                  ? 'Reason must be 500 characters or fewer.'
-                                  : null,
-                            ),
-                            const SizedBox(height: 12),
-                            const Text(
-                              'Charge lines',
-                              style: TextStyle(fontWeight: FontWeight.w600),
-                            ),
-                            for (
-                              var index = 0;
-                              index < _chargeLines.length;
-                              index++
-                            )
-                              _chargeLineEditor(_chargeLines[index], index),
-                            if (_chargeLines.length <
-                                _additionalBillMaxChargeLines)
-                              TextButton.icon(
-                                onPressed: _busy ? null : _addChargeLine,
-                                icon: const Icon(Icons.add),
-                                label: const Text('Add charge line'),
-                              ),
-                            Card(
-                              color: const Color(0xFFF9FAFB),
-                              child: Padding(
-                                padding: const EdgeInsets.all(12),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    const Text(
-                                      'Review summary',
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                    for (final line in _chargeLines)
-                                      Builder(
-                                        builder: (_) {
-                                          const labels = {
-                                            'maintenance': 'Maintenance',
-                                            'water': 'Water',
-                                            'parking': 'Parking',
-                                            'service': 'Service',
-                                            'electricity': 'Electricity',
-                                            'security': 'Security',
-                                            'other': 'Other',
-                                          };
-                                          final amount =
-                                              parseAdditionalBillRupeesToMinorUnits(
-                                                line.amount.text,
-                                              );
-                                          final label = line.code == 'custom'
-                                              ? line.label.text
-                                                    .replaceAll(
-                                                      RegExp(r'\s+'),
-                                                      ' ',
-                                                    )
-                                                    .trim()
-                                              : labels[line.code]!;
-                                          if (amount == null || label.isEmpty) {
-                                            return const SizedBox.shrink();
-                                          }
-                                          return Padding(
-                                            padding: const EdgeInsets.only(
-                                              top: 6,
-                                            ),
-                                            child: Text(
-                                              '$label: ${formatInrMinorUnits(amount)}',
-                                            ),
-                                          );
-                                        },
-                                      ),
-                                    const SizedBox(height: 8),
-                                    Text(
-                                      'Total: $_formattedTotal',
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                            if (_error != null)
-                              Padding(
-                                padding: const EdgeInsets.only(top: 8),
-                                child: Text(
-                                  _error!,
-                                  style: TextStyle(
-                                    color: Theme.of(context).colorScheme.error,
-                                  ),
-                                ),
-                              ),
-                          ],
+                          ),
                         ),
-                      ),
-              ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: _busy ? null : () => Navigator.of(context).pop(),
-          child: Text(_created ? 'Done' : 'Cancel'),
+                ),
         ),
-        if (!_created && !_restoring && !_recoveryBlocked)
-          FilledButton.icon(
-            onPressed: _busy
-                ? null
-                : _savedAttempt == null
-                ? _submitNew
-                : () => _submitSaved(_savedAttempt!),
-            icon: _busy
-                ? const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.add),
-            label: Text(
-              _busy
-                  ? 'Creating…'
-                  : _savedAttempt == null
-                  ? 'Create Additional Bill'
-                  : 'Retry Saved Request',
-            ),
+        actions: [
+          TextButton(
+            onPressed: _busy ? null : () => Navigator.of(context).pop(),
+            child: Text(_created ? 'Done' : 'Cancel'),
           ),
-      ],
+          if (!_created && !_restoring && !_recoveryBlocked)
+            FilledButton.icon(
+              onPressed: _busy
+                  ? null
+                  : _savedAttempt == null
+                  ? _submitNew
+                  : () => _submitSaved(_savedAttempt!),
+              icon: _busy
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.add),
+              label: Text(
+                _busy
+                    ? 'Creating…'
+                    : _savedAttempt == null
+                    ? 'Create Additional Bill'
+                    : 'Retry Saved Request',
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

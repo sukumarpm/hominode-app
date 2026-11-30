@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -13,8 +14,13 @@ import 'package:share_plus/share_plus.dart';
 
 import 'src/services/bill_firestore_service.dart';
 import 'src/services/resident_billing_v2_receipt_service.dart';
+import 'src/utils/bill_reference.dart';
 import 'src/utils/payment_method.dart';
 import 'src/widgets/resident_visitor_page_background.dart';
+
+const _verifiedReceiptExplanation =
+    'Payment confirmed by the community administration. '
+    'System-generated receipt. No physical signature is required.';
 
 // Receipt Data Model
 class Receipt {
@@ -33,11 +39,13 @@ class Receipt {
   final bool isBillingV2;
   final String? receiptNumber;
   final String? paymentReference;
+  final String? verifiedBy;
   final int? totalAmountMinor;
   final List<ReceiptAllocation> allocations;
   final int excessCreditMinor;
   final int reversedAllocationMinor;
   final int revisionCreditIssuedMinor;
+  final List<String> billReferences;
 
   Receipt({
     required this.transactionId,
@@ -55,11 +63,13 @@ class Receipt {
     this.isBillingV2 = false,
     this.receiptNumber,
     this.paymentReference,
+    this.verifiedBy,
     this.totalAmountMinor,
     this.allocations = const [],
     this.excessCreditMinor = 0,
     this.reversedAllocationMinor = 0,
     this.revisionCreditIssuedMinor = 0,
+    this.billReferences = const [],
   });
 
   String get displayReference => isBillingV2
@@ -69,6 +79,14 @@ class Receipt {
       : transactionId;
 
   String get fileIdentifier => receiptNumber ?? transactionId;
+
+  String? get displayVerifiedBy =>
+      isBillingV2 && verifiedBy?.trim().isNotEmpty == true
+      ? verifiedBy!.trim()
+      : null;
+
+  String get billReferenceLabel =>
+      billReferences.length == 1 ? 'Bill Reference' : 'Bill References';
 
   String formatAmount({int? minorUnits, double? legacyAmount}) =>
       minorUnits != null
@@ -121,6 +139,7 @@ class Receipt {
       }
     });
 
+    final billId = (bill['id'] as String?)?.trim();
     return Receipt(
       transactionId:
           (bill['paymentReference'] as String?)?.trim().isNotEmpty == true
@@ -140,6 +159,9 @@ class Receipt {
       totalAmount: (bill['amount'] as num?)?.toDouble() ?? 0,
       billPeriod: bill['month'] as String? ?? 'N/A',
       billItems: billItems,
+      billReferences: [
+        if (billId != null && billId.isNotEmpty) billDisplayReference(billId),
+      ],
     );
   }
 }
@@ -152,9 +174,17 @@ class BillItem {
 }
 
 class ReceiptAllocation {
-  const ReceiptAllocation({required this.amountMinor});
+  const ReceiptAllocation({
+    required this.amountMinor,
+    this.displayBillReference,
+  });
 
   final int amountMinor;
+  final String? displayBillReference;
+
+  String description(int number) => displayBillReference == null
+      ? 'Bill allocation $number'
+      : 'Bill allocation $number\n$displayBillReference';
 }
 
 // Receipt Screen Widget
@@ -235,13 +265,23 @@ class _ResidentBillingV2ReceiptScreenState
     isBillingV2: true,
     receiptNumber: value.receiptId,
     paymentReference: value.paymentReference,
+    verifiedBy: value.verifiedBy,
     totalAmountMinor: value.moneyReceivedMinor,
     allocations: value.allocations
-        .map((item) => ReceiptAllocation(amountMinor: item.amountMinor))
+        .map(
+          (item) => ReceiptAllocation(
+            amountMinor: item.amountMinor,
+            displayBillReference: item.displayBillReference,
+          ),
+        )
         .toList(growable: false),
     excessCreditMinor: value.excessCreditMinor,
     reversedAllocationMinor: value.reversedAllocationMinor,
     revisionCreditIssuedMinor: value.revisionCreditIssuedMinor,
+    billReferences: value.allocations
+        .map((item) => item.displayBillReference)
+        .toSet()
+        .toList(growable: false),
   );
 
   @override
@@ -449,39 +489,50 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Header with logo and title
+          // Community is the issuer; Hominode is the software platform.
+          Semantics(
+            header: true,
+            child: Text(
+              _communityName,
+              key: const ValueKey('receipt-community-heading'),
+              style: TextStyle(
+                fontSize: 24.sp,
+                fontWeight: FontWeight.w700,
+                color: const Color(0xFF0E2247),
+              ),
+            ),
+          ),
+          SizedBox(height: 6.h),
+          Text(
+            'Payment Receipt',
+            style: TextStyle(
+              fontSize: 16.sp,
+              fontWeight: FontWeight.w500,
+              color: const Color(0xFF111111),
+            ),
+          ),
+          SizedBox(height: 8.h),
           Row(
             children: [
               ClipRRect(
-                borderRadius: BorderRadius.circular(12.r),
+                borderRadius: BorderRadius.circular(8.r),
                 child: Image.asset(
                   'lib/assets/branding/resident_transparent.png',
-                  width: 48.w,
-                  height: 48.h,
+                  width: 28.w,
+                  height: 28.h,
                   fit: BoxFit.contain,
                 ),
               ),
-              SizedBox(width: 12.w),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'HOMINODE',
-                    style: TextStyle(
-                      fontSize: 18.sp,
-                      fontWeight: FontWeight.w700,
-                      color: Color(0xFF111111),
-                    ),
+              SizedBox(width: 8.w),
+              Expanded(
+                child: Text(
+                  'Powered by HOMINODE',
+                  style: TextStyle(
+                    fontSize: 12.sp,
+                    fontStyle: FontStyle.italic,
+                    color: const Color(0xFF7A7A7A),
                   ),
-                  Text(
-                    'Payment Receipt',
-                    style: TextStyle(
-                      fontSize: 14.sp,
-                      fontWeight: FontWeight.w500,
-                      color: Color(0xFF7A7A7A),
-                    ),
-                  ),
-                ],
+                ),
               ),
             ],
           ),
@@ -522,6 +573,13 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
                 : receipt.transactionId,
           ),
           SizedBox(height: 12.h),
+          if (receipt.billReferences.isNotEmpty) ...[
+            _buildDetailRow(
+              receipt.billReferenceLabel,
+              receipt.billReferences.join(', '),
+            ),
+            SizedBox(height: 12.h),
+          ],
           _buildDetailRow('Date & Time', _formatDateTime(receipt.dateTime)),
           if (!receipt.isBillingV2) ...[
             SizedBox(height: 12.h),
@@ -573,7 +631,7 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
           if (receipt.isBillingV2)
             ...receipt.allocations.asMap().entries.map(
               (entry) => _amountRow(
-                'Bill allocation ${entry.key + 1}',
+                entry.value.description(entry.key + 1),
                 receipt.formatAmount(minorUnits: entry.value.amountMinor),
               ),
             )
@@ -645,18 +703,23 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
               SizedBox(width: 8.w),
               Expanded(
                 flex: 2,
-                child: Text(
-                  key: const ValueKey('receipt-total-amount'),
-                  receipt.formatAmount(
-                    minorUnits: receipt.totalAmountMinor,
-                    legacyAmount: receipt.totalAmount,
-                  ),
-                  textAlign: TextAlign.end,
-                  softWrap: true,
-                  style: TextStyle(
-                    fontSize: 24.sp,
-                    fontWeight: FontWeight.w700,
-                    color: Color(0xFF0E4778),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    key: const ValueKey('receipt-total-amount'),
+                    receipt.formatAmount(
+                      minorUnits: receipt.totalAmountMinor,
+                      legacyAmount: receipt.totalAmount,
+                    ),
+                    textAlign: TextAlign.end,
+                    maxLines: 1,
+                    softWrap: false,
+                    style: TextStyle(
+                      fontSize: 24.sp,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF0E4778),
+                    ),
                   ),
                 ),
               ),
@@ -664,6 +727,18 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
           ),
 
           SizedBox(height: 24.h),
+
+          if (receipt.isBillingV2) ...[
+            if (receipt.displayVerifiedBy != null) ...[
+              _buildDetailRow('Verified by', receipt.displayVerifiedBy!),
+              SizedBox(height: 8.h),
+            ],
+            Text(
+              _verifiedReceiptExplanation,
+              style: TextStyle(fontSize: 12.sp, color: const Color(0xFF7A7A7A)),
+            ),
+            SizedBox(height: 16.h),
+          ],
 
           // Footer
           Container(
@@ -780,7 +855,11 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
                   )
                 : Icon(Icons.download, size: 24.w),
             label: Text(
-              _isGenerating ? 'Generating...' : 'Download Receipt',
+              _isGenerating
+                  ? 'Generating...'
+                  : defaultTargetPlatform == TargetPlatform.android
+                  ? 'Download PDF'
+                  : 'Save / Share PDF',
               style: TextStyle(fontSize: 16.sp, fontWeight: FontWeight.w600),
             ),
           ),
@@ -788,6 +867,11 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
 
         SizedBox(height: 12.h),
 
+        TextButton.icon(
+          onPressed: _isGenerating ? null : _handlePrint,
+          icon: const Icon(Icons.print_outlined),
+          label: const Text('Print'),
+        ),
         // Share and Email Buttons
         Row(
           children: [
@@ -852,23 +936,39 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
 
     try {
       final bytes = _pdfBytes ?? await _buildReceiptPdf();
-      await saveAndOpenPdf(
+      final savedLocation = await saveReceiptPdf(
         bytes,
         'receipt_${_safeFilePart(widget.receipt.fileIdentifier)}.pdf',
+        sharePositionOrigin: _shareOrigin(),
       );
 
       if (mounted) {
-        _showSuccessDialog();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              savedLocation == null
+                  ? 'Receipt save cancelled.'
+                  : defaultTargetPlatform == TargetPlatform.android
+                  ? 'Receipt saved: $savedLocation'
+                  : 'Receipt shared: $savedLocation',
+            ),
+          ),
+        );
       }
     } catch (e) {
       if (mounted) {
-        _showErrorSnackbar('Failed to download receipt: $e');
+        _showErrorSnackbar('Unable to save receipt. Please try again.');
       }
     } finally {
       if (mounted) {
         setState(() => _isGenerating = false);
       }
     }
+  }
+
+  Rect? _shareOrigin() {
+    final box = context.findRenderObject();
+    return box is RenderBox ? box.localToGlobal(Offset.zero) & box.size : null;
   }
 
   Future<void> _handleShare() async {
@@ -879,6 +979,7 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
       await sharePdf(
         bytes,
         'receipt_${_safeFilePart(widget.receipt.fileIdentifier)}.pdf',
+        sharePositionOrigin: _shareOrigin(),
       );
     } catch (e) {
       if (mounted) {
@@ -901,33 +1002,18 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
     );
   }
 
-  void _showSuccessDialog() {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16.r),
-        ),
-        title: const Text('Receipt Downloaded'),
-        content: const Text('Your receipt has been saved successfully.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Close'),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              Navigator.pop(context);
-              _handleShare();
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF0E4778),
-            ),
-            child: const Text('Share'),
-          ),
-        ],
-      ),
-    );
+  Future<void> _handlePrint() async {
+    setState(() => _isGenerating = true);
+    try {
+      final bytes = _pdfBytes ?? await _buildReceiptPdf();
+      await Printing.layoutPdf(onLayout: (_) async => bytes);
+    } catch (_) {
+      if (mounted) {
+        _showErrorSnackbar('Unable to print receipt. Please try again.');
+      }
+    } finally {
+      if (mounted) setState(() => _isGenerating = false);
+    }
   }
 
   void _showErrorSnackbar(String message) {
@@ -954,7 +1040,7 @@ Future<Uint8List> generatePdf(
   pw.MemoryImage? hominodeIcon;
 
   try {
-    final iconData = await rootBundle.load('lib/assets/branding/resident_transparent.png');
+    final iconData = await rootBundle.load('assets/hominode-report-logo.png');
 
     hominodeIcon = pw.MemoryImage(
       iconData.buffer.asUint8List(
@@ -966,264 +1052,283 @@ Future<Uint8List> generatePdf(
     debugPrint('Unable to load the Hominode icon for the receipt PDF.');
   }
 
-  pdf.addPage(
-    pw.Page(
-      pageFormat: PdfPageFormat.a4,
-      build: (context) {
-        return pw.Column(
-          crossAxisAlignment: pw.CrossAxisAlignment.start,
-          children: [
-            // Header
-            pw.Row(
-              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-              crossAxisAlignment: pw.CrossAxisAlignment.center,
-              children: [
-                pw.Row(
-                  children: [
-                    if (hominodeIcon != null)
-                      pw.Container(
-                        width: 48,
-                        height: 48,
-                        child: pw.Image(hominodeIcon, fit: pw.BoxFit.contain),
-                      ),
-                    if (hominodeIcon != null) pw.SizedBox(width: 12),
-                    pw.Column(
-                      crossAxisAlignment: pw.CrossAxisAlignment.start,
-                      children: [
-                        pw.Text(
-                          'HOMINODE',
-                          style: pw.TextStyle(
-                            fontSize: 22,
-                            fontWeight: pw.FontWeight.bold,
-                          ),
-                        ),
-                        pw.SizedBox(height: 4),
-                        pw.Text(
-                          'Payment Receipt',
-                          style: const pw.TextStyle(fontSize: 14),
-                        ),
-                      ],
-                    ),
-                  ],
+  List<pw.Widget> buildContent(pw.Context context) => [
+    // Header
+    pw.Row(
+      mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+      crossAxisAlignment: pw.CrossAxisAlignment.center,
+      children: [
+        pw.Expanded(
+          child: pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [
+              pw.Text(
+                communityName,
+                style: pw.TextStyle(
+                  fontSize: 24,
+                  fontWeight: pw.FontWeight.bold,
+                  color: PdfColors.blue800,
                 ),
-                pw.Container(
-                  padding: const pw.EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 8,
-                  ),
-                  decoration: pw.BoxDecoration(
-                    color: PdfColors.green100,
-                    borderRadius: pw.BorderRadius.circular(8),
-                  ),
-                  child: pw.Text(
-                    'PAID',
+              ),
+              pw.SizedBox(height: 6),
+              pw.Text(
+                'Payment Receipt',
+                style: const pw.TextStyle(fontSize: 14),
+              ),
+              pw.SizedBox(height: 8),
+              pw.Row(
+                children: [
+                  if (hominodeIcon != null) ...[
+                    pw.Image(
+                      hominodeIcon,
+                      width: 40,
+                      height: 40,
+                      fit: pw.BoxFit.contain,
+                    ),
+                    pw.SizedBox(width: 8),
+                  ],
+                  pw.Text(
+                    'Powered by HOMINODE',
                     style: pw.TextStyle(
-                      color: PdfColors.green,
-                      fontWeight: pw.FontWeight.bold,
+                      fontSize: 10,
+                      fontStyle: pw.FontStyle.italic,
+                      color: PdfColors.grey700,
                     ),
                   ),
-                ),
-              ],
-            ),
-
-            pw.SizedBox(height: 32),
-
-            // Transaction Details
-            pw.Text(
-              'Transaction Details',
-              style: pw.TextStyle(
-                fontSize: 16.sp,
-                fontWeight: pw.FontWeight.bold,
-              ),
-            ),
-            pw.SizedBox(height: 16),
-
-            _buildPdfDetailRow(
-              receipt.isBillingV2 ? 'Receipt Number' : 'Transaction ID',
-              receipt.isBillingV2
-                  ? (receipt.receiptNumber ?? 'Verified receipt')
-                  : receipt.transactionId,
-            ),
-            _buildPdfDetailRow(
-              'Date & Time',
-              '${receipt.dateTime.day}/${receipt.dateTime.month}/${receipt.dateTime.year} ${receipt.dateTime.hour}:${receipt.dateTime.minute.toString().padLeft(2, '0')}',
-            ),
-            if (!receipt.isBillingV2)
-              _buildPdfDetailRow(
-                'Paid By',
-                '${receipt.residentName} (${receipt.flatNumber})',
-              ),
-            _buildPdfDetailRow('Payment Method', receipt.paymentMethod),
-            if (receipt.isBillingV2 &&
-                receipt.paymentReference?.trim().isNotEmpty == true)
-              _buildPdfDetailRow(
-                'Payment Reference',
-                receipt.paymentReference!.trim(),
-              ),
-            if (!receipt.isBillingV2)
-              _buildPdfDetailRow('Bill Period', receipt.billPeriod),
-            _buildPdfDetailRow('Community', communityName),
-            if (communityAddress.isNotEmpty)
-              _buildPdfDetailRow('Address', communityAddress),
-
-            pw.SizedBox(height: 32),
-
-            // Bill Breakdown
-            pw.Text(
-              receipt.isBillingV2 ? 'Payment Allocations' : 'Bill Breakdown',
-              style: pw.TextStyle(
-                fontSize: 16.sp,
-                fontWeight: pw.FontWeight.bold,
-              ),
-            ),
-            pw.SizedBox(height: 16),
-
-            pw.Table(
-              border: pw.TableBorder.all(color: PdfColors.grey300),
-              children: [
-                pw.TableRow(
-                  decoration: const pw.BoxDecoration(color: PdfColors.grey100),
-                  children: [
-                    pw.Padding(
-                      padding: pw.EdgeInsets.all(8.w),
-                      child: pw.Text(
-                        'Description',
-                        style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
-                      ),
-                    ),
-                    pw.Padding(
-                      padding: pw.EdgeInsets.all(8.w),
-                      child: pw.Text(
-                        'Amount',
-                        style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
-                        textAlign: pw.TextAlign.right,
-                      ),
-                    ),
-                  ],
-                ),
-                if (receipt.isBillingV2)
-                  ...receipt.allocations.asMap().entries.map(
-                    (entry) => _pdfAmountRow(
-                      'Bill allocation ${entry.key + 1}',
-                      _formatPdfMinor(entry.value.amountMinor),
-                    ),
-                  )
-                else
-                  ...receipt.billItems.map(
-                    (item) => pw.TableRow(
-                      children: [
-                        pw.Padding(
-                          padding: pw.EdgeInsets.all(8.w),
-                          child: pw.Text(item.label),
-                        ),
-                        pw.Padding(
-                          padding: pw.EdgeInsets.all(8.w),
-                          child: pw.Text(
-                            'INR ${item.amount.toStringAsFixed(2)}',
-                            textAlign: pw.TextAlign.right,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                if (receipt.isBillingV2 && receipt.excessCreditMinor > 0)
-                  _pdfAmountRow(
-                    'Excess credit created',
-                    _formatPdfMinor(receipt.excessCreditMinor),
-                  ),
-                pw.TableRow(
-                  decoration: const pw.BoxDecoration(color: PdfColors.blue50),
-                  children: [
-                    pw.Padding(
-                      padding: pw.EdgeInsets.all(8.w),
-                      child: pw.Text(
-                        receipt.isBillingV2
-                            ? 'Amount Received'
-                            : 'Total Amount',
-                        style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
-                      ),
-                    ),
-                    pw.Padding(
-                      padding: pw.EdgeInsets.all(8.w),
-                      child: pw.Text(
-                        receipt.isBillingV2
-                            ? _formatPdfMinor(receipt.totalAmountMinor!)
-                            : 'INR ${receipt.totalAmount.toStringAsFixed(2)}',
-                        style: pw.TextStyle(
-                          fontWeight: pw.FontWeight.bold,
-                          fontSize: 16.sp,
-                        ),
-                        textAlign: pw.TextAlign.right,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-
-            if (receipt.isBillingV2 &&
-                (receipt.reversedAllocationMinor > 0 ||
-                    receipt.revisionCreditIssuedMinor > 0)) ...[
-              pw.SizedBox(height: 12),
-              pw.Text(
-                'Later bill revision adjustments',
-                style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
-              ),
-              pw.Text(
-                'Reversed allocations: INR ${_formatPdfMinor(receipt.reversedAllocationMinor)}',
-              ),
-              pw.Text(
-                'Credit issued: INR ${_formatPdfMinor(receipt.revisionCreditIssuedMinor)}',
-              ),
-              pw.Text(
-                'These later ledger entries do not change the original amount received.',
+                ],
               ),
             ],
+          ),
+        ),
+        pw.SizedBox(width: 16),
+        pw.Container(
+          padding: const pw.EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          decoration: pw.BoxDecoration(
+            color: PdfColors.green100,
+            borderRadius: pw.BorderRadius.circular(8),
+          ),
+          child: pw.Text(
+            'PAID',
+            style: pw.TextStyle(
+              color: PdfColors.green,
+              fontWeight: pw.FontWeight.bold,
+            ),
+          ),
+        ),
+      ],
+    ),
 
-            pw.SizedBox(height: 32),
+    pw.SizedBox(height: 32),
 
-            pw.Spacer(),
+    // Transaction Details
+    pw.Text(
+      'Transaction Details',
+      style: pw.TextStyle(fontSize: 16.sp, fontWeight: pw.FontWeight.bold),
+    ),
+    pw.SizedBox(height: 16),
 
-            // Footer
-            pw.Container(
-              padding: pw.EdgeInsets.all(16.w),
-              decoration: pw.BoxDecoration(
-                color: PdfColors.grey100,
-                borderRadius: pw.BorderRadius.circular(8),
+    _buildPdfDetailRow(
+      receipt.isBillingV2 ? 'Receipt Number' : 'Transaction ID',
+      receipt.isBillingV2
+          ? (receipt.receiptNumber ?? 'Verified receipt')
+          : receipt.transactionId,
+    ),
+    if (receipt.billReferences.isNotEmpty)
+      _buildPdfDetailRow(
+        receipt.billReferenceLabel,
+        receipt.billReferences.join(', '),
+      ),
+    _buildPdfDetailRow(
+      'Date & Time',
+      '${receipt.dateTime.day}/${receipt.dateTime.month}/${receipt.dateTime.year} ${receipt.dateTime.hour}:${receipt.dateTime.minute.toString().padLeft(2, '0')}',
+    ),
+    if (!receipt.isBillingV2)
+      _buildPdfDetailRow(
+        'Paid By',
+        '${receipt.residentName} (${receipt.flatNumber})',
+      ),
+    _buildPdfDetailRow('Payment Method', receipt.paymentMethod),
+    if (receipt.isBillingV2 &&
+        receipt.paymentReference?.trim().isNotEmpty == true)
+      _buildPdfDetailRow('Payment Reference', receipt.paymentReference!.trim()),
+    if (!receipt.isBillingV2)
+      _buildPdfDetailRow('Bill Period', receipt.billPeriod),
+    _buildPdfDetailRow('Community', communityName),
+    if (communityAddress.isNotEmpty)
+      _buildPdfDetailRow('Address', communityAddress),
+
+    pw.SizedBox(height: 32),
+
+    // Bill Breakdown
+    pw.Text(
+      receipt.isBillingV2 ? 'Payment Allocations' : 'Bill Breakdown',
+      style: pw.TextStyle(fontSize: 16.sp, fontWeight: pw.FontWeight.bold),
+    ),
+    pw.SizedBox(height: 16),
+
+    pw.Table(
+      border: pw.TableBorder.all(color: PdfColors.grey300),
+      children: [
+        pw.TableRow(
+          decoration: const pw.BoxDecoration(color: PdfColors.grey100),
+          children: [
+            pw.Padding(
+              padding: pw.EdgeInsets.all(8.w),
+              child: pw.Text(
+                'Description',
+                style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
               ),
-              child: pw.Column(
-                crossAxisAlignment: pw.CrossAxisAlignment.start,
-                children: [
-                  pw.Text(
-                    communityName,
-                    style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
-                  ),
-                  if (communityAddress.isNotEmpty) ...[
-                    pw.SizedBox(height: 4),
-                    pw.Text(
-                      communityAddress,
-                      style: pw.TextStyle(fontSize: 10.sp),
-                    ),
-                  ],
-                  if (communityEmail.isNotEmpty) ...[
-                    pw.SizedBox(height: 4),
-                    pw.Text(
-                      'Email: $communityEmail',
-                      style: pw.TextStyle(fontSize: 10.sp),
-                    ),
-                  ],
-                  if (communityPhone.isNotEmpty)
-                    pw.Text(
-                      'Phone: $communityPhone',
-                      style: pw.TextStyle(fontSize: 10.sp),
-                    ),
-                ],
+            ),
+            pw.Padding(
+              padding: pw.EdgeInsets.all(8.w),
+              child: pw.Text(
+                'Amount',
+                style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
+                textAlign: pw.TextAlign.right,
               ),
             ),
           ],
-        );
-      },
+        ),
+        if (receipt.isBillingV2)
+          ...receipt.allocations.asMap().entries.map(
+            (entry) => _pdfAmountRow(
+              entry.value.description(entry.key + 1),
+              _formatPdfMinor(entry.value.amountMinor),
+            ),
+          )
+        else
+          ...receipt.billItems.map(
+            (item) => pw.TableRow(
+              children: [
+                pw.Padding(
+                  padding: pw.EdgeInsets.all(8.w),
+                  child: pw.Text(item.label),
+                ),
+                pw.Padding(
+                  padding: pw.EdgeInsets.all(8.w),
+                  child: pw.Text(
+                    'INR ${item.amount.toStringAsFixed(2)}',
+                    textAlign: pw.TextAlign.right,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        if (receipt.isBillingV2 && receipt.excessCreditMinor > 0)
+          _pdfAmountRow(
+            'Excess credit created',
+            _formatPdfMinor(receipt.excessCreditMinor),
+          ),
+        pw.TableRow(
+          decoration: const pw.BoxDecoration(color: PdfColors.blue50),
+          children: [
+            pw.Padding(
+              padding: pw.EdgeInsets.all(8.w),
+              child: pw.Text(
+                receipt.isBillingV2 ? 'Amount Received' : 'Total Amount',
+                style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
+              ),
+            ),
+            pw.Padding(
+              padding: pw.EdgeInsets.all(8.w),
+              child: pw.Text(
+                receipt.isBillingV2
+                    ? _formatPdfMinor(receipt.totalAmountMinor!)
+                    : 'INR ${receipt.totalAmount.toStringAsFixed(2)}',
+                style: pw.TextStyle(
+                  fontWeight: pw.FontWeight.bold,
+                  fontSize: 16.sp,
+                ),
+                textAlign: pw.TextAlign.right,
+              ),
+            ),
+          ],
+        ),
+      ],
     ),
+
+    if (receipt.isBillingV2 &&
+        (receipt.reversedAllocationMinor > 0 ||
+            receipt.revisionCreditIssuedMinor > 0)) ...[
+      pw.SizedBox(height: 12),
+      pw.Text(
+        'Later bill revision adjustments',
+        style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
+      ),
+      pw.Text(
+        'Reversed allocations: INR ${_formatPdfMinor(receipt.reversedAllocationMinor)}',
+      ),
+      pw.Text(
+        'Credit issued: INR ${_formatPdfMinor(receipt.revisionCreditIssuedMinor)}',
+      ),
+      pw.Text(
+        'These later ledger entries do not change the original amount received.',
+      ),
+    ],
+
+    if (receipt.isBillingV2) ...[
+      pw.SizedBox(height: 16),
+      if (receipt.displayVerifiedBy != null)
+        _buildPdfDetailRow('Verified by', receipt.displayVerifiedBy!),
+      pw.Text(
+        _verifiedReceiptExplanation,
+        style: const pw.TextStyle(fontSize: 9),
+      ),
+    ],
+
+    pw.SizedBox(height: 32),
+
+    if (!receipt.isBillingV2) pw.Spacer(),
+
+    // Footer
+    pw.Container(
+      padding: pw.EdgeInsets.all(16.w),
+      decoration: pw.BoxDecoration(
+        color: PdfColors.grey100,
+        borderRadius: pw.BorderRadius.circular(8),
+      ),
+      child: pw.Column(
+        crossAxisAlignment: pw.CrossAxisAlignment.start,
+        children: [
+          pw.Text(
+            communityName,
+            style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
+          ),
+          if (communityAddress.isNotEmpty) ...[
+            pw.SizedBox(height: 4),
+            pw.Text(communityAddress, style: pw.TextStyle(fontSize: 10.sp)),
+          ],
+          if (communityEmail.isNotEmpty) ...[
+            pw.SizedBox(height: 4),
+            pw.Text(
+              'Email: $communityEmail',
+              style: pw.TextStyle(fontSize: 10.sp),
+            ),
+          ],
+          if (communityPhone.isNotEmpty)
+            pw.Text(
+              'Phone: $communityPhone',
+              style: pw.TextStyle(fontSize: 10.sp),
+            ),
+        ],
+      ),
+    ),
+  ];
+
+  pdf.addPage(
+    receipt.isBillingV2
+        ? pw.MultiPage(
+            pageFormat: PdfPageFormat.a4,
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            build: buildContent,
+          )
+        : pw.Page(
+            pageFormat: PdfPageFormat.a4,
+            build: (context) => pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: buildContent(context),
+            ),
+          ),
   );
 
   return pdf.save();
@@ -1275,15 +1380,45 @@ Future<void> saveAndOpenPdf(Uint8List pdfBytes, String filename) async {
   await Printing.layoutPdf(onLayout: (format) async => pdfBytes);
 }
 
+// Reuse the Android Downloads bridge developed in hominode-short-reference.
+// A null result means the user dismissed the native save/share UI.
+const MethodChannel _fileChannel = MethodChannel('hominode/files');
+
+Future<String?> saveReceiptPdf(
+  Uint8List pdfBytes,
+  String filename, {
+  Rect? sharePositionOrigin,
+}) async {
+  if (defaultTargetPlatform == TargetPlatform.android) {
+    return _fileChannel.invokeMethod<String>('savePdfToDownloads', {
+      'filename': filename,
+      'bytes': pdfBytes,
+    });
+  }
+
+  // iOS uses the native share sheet, including Save to Files.
+  final result = await sharePdf(
+    pdfBytes,
+    filename,
+    sharePositionOrigin: sharePositionOrigin,
+  );
+  return result.status == ShareResultStatus.success ? filename : null;
+}
+
 // Share PDF
-Future<void> sharePdf(Uint8List pdfBytes, String filename) async {
+Future<ShareResult> sharePdf(
+  Uint8List pdfBytes,
+  String filename, {
+  Rect? sharePositionOrigin,
+}) async {
   final directory = await getTemporaryDirectory();
   final file = File('${directory.path}/$filename');
   await file.writeAsBytes(pdfBytes);
 
-  await SharePlus.instance.share(
+  return SharePlus.instance.share(
     ShareParams(
       files: [XFile(file.path)],
+      sharePositionOrigin: sharePositionOrigin,
       subject: 'Payment Receipt',
       text: 'Please find attached payment receipt',
     ),

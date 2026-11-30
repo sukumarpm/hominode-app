@@ -143,6 +143,7 @@ flutter:
     - lib/assets/branding/resident_transparent.png
     - assets/logo.png
     - assets/logo1.png
+    - assets/hominode-report-logo.png
     - assets/hominode_residential_hero.jpg
     - lib/assets/Resident_New.png
     - lib/assets/Resident_New1.png

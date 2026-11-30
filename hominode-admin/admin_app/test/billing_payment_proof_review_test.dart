@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:admin_app/billing_screen.dart';
 import 'package:admin_app/services/billing_service.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -140,14 +143,16 @@ void main() {
           },
         );
 
-        await service.verifyPaymentProofV2(
+        final Future<String> first = service.verifyPaymentProofV2(
           'proof-1',
           confirmedAmountMinor: 99999,
         );
-        await service.verifyPaymentProofV2(
+        expect(await first, 'settlement-1');
+        final retry = await service.verifyPaymentProofV2(
           'proof-1',
           confirmedAmountMinor: 99999,
         );
+        expect(retry, 'settlement-1');
 
         expect(calls, [
           {'paymentId': 'proof-1', 'confirmedAmountMinor': 99999},
@@ -166,7 +171,10 @@ void main() {
             return {'success': true, 'transactionId': 'legacy-settlement'};
           },
         );
-        await service.verifyPaymentProofV2('legacy-proof');
+        expect(
+          await service.verifyPaymentProofV2('legacy-proof'),
+          'legacy-settlement',
+        );
         expect(sent, {'paymentId': 'legacy-proof'});
 
         final unresolved = BillingService(
@@ -176,6 +184,164 @@ void main() {
           unresolved.verifyPaymentProofV2('legacy-proof'),
           throwsFormatException,
         );
+      },
+    );
+
+    test(
+      'returns the backend transaction ID for new and retried settlements',
+      () async {
+        for (final alreadyCompleted in [false, true]) {
+          final service = BillingService(
+            paymentProofCallable: (_, _) async => {
+              'success': true,
+              'transactionId': 'authoritative-transaction',
+              'allocations': [
+                {'billId': 'allocated-bill', 'amountMinor': 1000},
+              ],
+              'excessCreditMinor': 0,
+              'alreadyCompleted': alreadyCompleted,
+            },
+          );
+          expect(
+            await service.verifyPaymentProofV2(
+              'submitted-proof',
+              confirmedAmountMinor: 1000,
+            ),
+            'authoritative-transaction',
+          );
+        }
+      },
+    );
+
+    test(
+      'rejects failed, pending and malformed responses without substituting identifiers',
+      () async {
+        for (final response in <Object?>[
+          null,
+          [],
+          'authoritative-transaction',
+          {},
+          {'transactionId': 'unconfirmed-transaction'},
+          {'success': false, 'transactionId': 'failed-transaction'},
+          {'status': 'pending', 'paymentId': 'submitted-proof'},
+          {'success': 'true', 'transactionId': 'unconfirmed-transaction'},
+          {'success': true},
+          {'success': true, 'transactionId': null},
+          {'success': true, 'transactionId': 123},
+          {'success': true, 'transactionId': {}},
+          {'success': true, 'transactionId': ''},
+          {'success': true, 'transactionId': '   '},
+          {
+            'success': true,
+            'billId': 'allocated-bill',
+            'paymentId': 'submitted-proof',
+            'bankCreditReference': 'bank-reference',
+            'invoiceNumber': 'HN-TEST-2026-000001',
+            'receiptId': 'HOMINODE-V2-unconfirmed-transaction',
+          },
+        ]) {
+          final service = BillingService(
+            paymentProofCallable: (_, _) async => response,
+          );
+          await expectLater(
+            service.verifyPaymentProofV2('submitted-proof'),
+            throwsA(
+              isA<FormatException>().having(
+                (error) => error.message,
+                'message',
+                'The payment settlement response could not be confirmed.',
+              ),
+            ),
+          );
+        }
+      },
+    );
+
+    test('preserves request validation before invoking verification', () async {
+      var calls = 0;
+      final service = BillingService(
+        paymentProofCallable: (_, _) async {
+          calls++;
+          return {
+            'success': true,
+            'transactionId': 'authoritative-transaction',
+          };
+        },
+      );
+      for (final paymentId in ['', '   ']) {
+        await expectLater(
+          service.verifyPaymentProofV2(paymentId),
+          throwsArgumentError,
+        );
+      }
+      for (final amount in [0, -1, 9007199254740992]) {
+        await expectLater(
+          service.verifyPaymentProofV2(
+            'submitted-proof',
+            confirmedAmountMinor: amount,
+          ),
+          throwsArgumentError,
+        );
+      }
+      expect(calls, 0);
+      expect(
+        await service.verifyPaymentProofV2(
+          ' submitted-proof ',
+          confirmedAmountMinor: 9007199254740991,
+        ),
+        'authoritative-transaction',
+      );
+      expect(calls, 1);
+    });
+
+    test(
+      'propagates callable failures without converting them into success',
+      () async {
+        for (final code in [
+          'permission-denied',
+          'unauthenticated',
+          'failed-precondition',
+          'unavailable',
+        ]) {
+          final error = FirebaseFunctionsException(
+            code: code,
+            message: 'Verification failed',
+          );
+          final service = BillingService(
+            paymentProofCallable: (_, _) async => throw error,
+          );
+          await expectLater(
+            service.verifyPaymentProofV2('submitted-proof'),
+            throwsA(same(error)),
+          );
+        }
+      },
+    );
+
+    test(
+      'await-only callers and Future<void> callbacks remain compatible',
+      () async {
+        final response = Completer<Object?>();
+        final service = BillingService(
+          paymentProofCallable: (_, _) => response.future,
+        );
+        Future<void> Function(String, {int? confirmedAmountMinor}) callback =
+            service.verifyPaymentProofV2;
+        var callerCompleted = false;
+        Future<void> awaitOnlyCaller() async {
+          await callback('submitted-proof', confirmedAmountMinor: 1000);
+          callerCompleted = true;
+        }
+
+        final pending = awaitOnlyCaller();
+        await Future<void>.delayed(Duration.zero);
+        expect(callerCompleted, isFalse);
+        response.complete({
+          'success': true,
+          'transactionId': 'authoritative-transaction',
+        });
+        await pending;
+        expect(callerCompleted, isTrue);
       },
     );
   });

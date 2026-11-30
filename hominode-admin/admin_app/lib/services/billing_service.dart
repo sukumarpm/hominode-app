@@ -6,9 +6,10 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 
-import '../models/notification_models.dart';
 import '../models/billing_schedule_v2.dart';
+import '../models/notification_models.dart';
 import 'admin_service.dart';
+import 'flat_service.dart';
 import 'notification_firestore_service.dart';
 
 typedef BillingScheduleCallableInvokerV2 =
@@ -17,6 +18,18 @@ typedef PaymentProofCallableInvokerV2 =
     Future<Object?> Function(String name, Map<String, dynamic> payload);
 typedef AdditionalBillCallableInvokerV2 =
     Future<Object?> Function(String name, Map<String, dynamic> payload);
+
+String _additionalDisplayLabel(
+  Map<String, dynamic> data,
+  List<String> keys,
+  String fallback,
+) {
+  for (final key in keys) {
+    final value = data[key];
+    if (value is String && value.trim().isNotEmpty) return value.trim();
+  }
+  return fallback;
+}
 
 class AdditionalBillCreatedV2 {
   final bool created;
@@ -42,12 +55,14 @@ class AdditionalBillUnitTargetV2 {
   final String label;
   final String buildingId;
   final String residentName;
+  final List<String> residentPhones;
 
   const AdditionalBillUnitTargetV2({
     required this.id,
     required this.label,
     required this.buildingId,
     required this.residentName,
+    this.residentPhones = const [],
   });
 }
 
@@ -456,13 +471,11 @@ class BillingService
     final targets =
         snapshot.docs.map((doc) {
           final data = doc.data();
-          final label = data['buildingName'] ?? data['name'] ?? doc.id;
-          return BillingScheduleTargetV2(
-            id: doc.id,
-            label: label is String && label.trim().isNotEmpty
-                ? label.trim()
-                : doc.id,
-          );
+          final label = _additionalDisplayLabel(data, [
+            'buildingName',
+            'name',
+          ], 'Building name unavailable');
+          return BillingScheduleTargetV2(id: doc.id, label: label);
         }).toList()..sort(
           (a, b) => a.label.toLowerCase().compareTo(b.label.toLowerCase()),
         );
@@ -576,13 +589,11 @@ class BillingService
     final buildings =
         snapshot.docs.map((doc) {
           final data = doc.data();
-          final label = data['buildingName'] ?? data['name'] ?? doc.id;
-          return AdditionalBillBuildingTargetV2(
-            id: doc.id,
-            label: label is String && label.trim().isNotEmpty
-                ? label.trim()
-                : doc.id,
-          );
+          final label = _additionalDisplayLabel(data, [
+            'buildingName',
+            'name',
+          ], 'Building name unavailable');
+          return AdditionalBillBuildingTargetV2(id: doc.id, label: label);
         }).toList()..sort(
           (a, b) => a.label.toLowerCase().compareTo(b.label.toLowerCase()),
         );
@@ -609,7 +620,7 @@ class BillingService
         .where('role', isEqualTo: 'resident')
         .get();
 
-    final residentsByFlat = <String, Map<String, dynamic>>{};
+    final residentsById = <String, Map<String, dynamic>>{};
     for (final doc in usersSnapshot.docs) {
       final resident = Map<String, dynamic>.from(doc.data());
       if (resident['isActive'] != true ||
@@ -620,38 +631,8 @@ class BillingService
       if (status != null && status != 'active') continue;
       final flatId = resident['flatId'];
       if (flatId is String && flatId.isNotEmpty) {
-        residentsByFlat.putIfAbsent(
-          flatId,
-          () => {
-            ...resident,
-            'uid':
-                resident['uid'] is String &&
-                    (resident['uid'] as String).trim().isNotEmpty
-                ? (resident['uid'] as String).trim()
-                : doc.id,
-          },
-        );
+        residentsById[doc.id] = {...resident, 'uid': resident['uid'] ?? doc.id};
       }
-    }
-
-    String? canonicalResidentId(Map<String, dynamic> flat) {
-      String? clean(Object? value) =>
-          value is String && value.trim().isNotEmpty ? value.trim() : null;
-      final residentUserId = clean(flat['residentUserId']);
-      final residentUid = clean(flat['residentUid']);
-      final residentIds = flat['residentIds'];
-      if (residentUserId != null) return residentUserId;
-      if (residentUid != null) return residentUid;
-      if (residentIds is List) {
-        final ids = residentIds
-            .whereType<String>()
-            .map((id) => id.trim())
-            .where((id) => id.isNotEmpty)
-            .toSet()
-            .toList();
-        if (ids.length == 1) return ids.single;
-      }
-      return null;
     }
 
     final units = <AdditionalBillUnitTargetV2>[];
@@ -663,8 +644,8 @@ class BillingService
       }
       final buildingId = flat['buildingId'];
       if (buildingId is! String || buildingId.isEmpty) continue;
-      final residentId = canonicalResidentId(flat);
-      final resident = residentId == null ? null : residentsByFlat[doc.id];
+      final residentId = FlatModel.resolveResidentUserId(flat);
+      final resident = residentId == null ? null : residentsById[residentId];
       if (residentId == null ||
           resident == null ||
           resident['uid'] != residentId ||
@@ -672,23 +653,30 @@ class BillingService
           resident['buildingId'] != buildingId) {
         continue;
       }
-      final labelRaw =
-          flat['flatLabel'] ??
-          flat['unitLabel'] ??
-          flat['unitNumber'] ??
-          flat['flatNumber'] ??
-          doc.id;
-      final nameRaw = resident['name'] ?? resident['fullName'];
       units.add(
         AdditionalBillUnitTargetV2(
           id: doc.id,
-          label: labelRaw is String && labelRaw.trim().isNotEmpty
-              ? labelRaw.trim()
-              : doc.id,
+          label: _additionalDisplayLabel(flat, [
+            'flatLabel',
+            'unitLabel',
+            'unitNumber',
+            'flatNumber',
+          ], 'Unit label unavailable'),
           buildingId: buildingId,
-          residentName: nameRaw is String && nameRaw.trim().isNotEmpty
-              ? nameRaw.trim()
-              : 'Resident name unavailable',
+          residentName: _additionalDisplayLabel(resident, [
+            'name',
+            'fullName',
+          ], 'Resident name unavailable'),
+          residentPhones:
+              [
+                    resident['phone'],
+                    resident['phoneNumber'],
+                    resident['mobileNumber'],
+                  ]
+                  .whereType<String>()
+                  .map((phone) => phone.trim())
+                  .where((phone) => phone.isNotEmpty)
+                  .toList(),
         ),
       );
     }
@@ -902,7 +890,7 @@ class BillingService
     await callable.call({'paymentId': paymentId});
   }
 
-  Future<void> verifyPaymentProofV2(
+  Future<String> verifyPaymentProofV2(
     String paymentId, {
     int? confirmedAmountMinor,
   }) async {
@@ -930,6 +918,7 @@ class BillingService
         'The payment settlement response could not be confirmed.',
       );
     }
+    return response['transactionId'] as String;
   }
 
   /// Admin attests to an identified credit in the community's bank account.

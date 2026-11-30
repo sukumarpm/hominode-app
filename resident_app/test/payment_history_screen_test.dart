@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:resident_app/payment_history_screen.dart';
 import 'package:resident_app/receipt_screen.dart';
+import 'package:resident_app/src/utils/bill_reference.dart';
 import 'package:resident_app/src/utils/payment_method.dart';
 
 import 'localization_test_app.dart';
@@ -10,6 +11,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(initializeTestLocalization);
   testWidgets('shows real paid bill fields newest first', (tester) async {
+    final billId = 'recurring_${'0123456789abcdef' * 4}';
     await tester.pumpWidget(
       withEnglishLocalization(
         (context) => localizedMaterialApp(
@@ -27,7 +29,7 @@ void main() {
                 'paymentReference': 'CASH-001',
               },
               {
-                'id': 'bill-newer',
+                'id': billId,
                 'month': 'July',
                 'year': '2026',
                 'amount': 1500.5,
@@ -47,7 +49,8 @@ void main() {
     expect(find.text('July 2026'), findsOneWidget);
     expect(find.text('₹1500.50'), findsOneWidget);
     expect(find.text('Jul 3, 2026'), findsOneWidget);
-    expect(find.text('bill-newer'), findsOneWidget);
+    expect(find.text(billDisplayReference(billId)), findsOneWidget);
+    expect(find.text(billId), findsNothing);
     expect(find.text('PAID'), findsNWidgets(2));
     expect(find.text('ADMIN-RECEIPT-123'), findsOneWidget);
     expect(find.text('PAY-123'), findsNothing);

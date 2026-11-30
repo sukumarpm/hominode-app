@@ -1,5 +1,7 @@
 import 'package:cloud_functions/cloud_functions.dart';
 
+import '../utils/bill_reference.dart';
+
 typedef ResidentBillingV2ReceiptCallable =
     Future<Object?> Function(String callableName, Map<String, dynamic> payload);
 
@@ -108,6 +110,7 @@ class ResidentBillingV2Receipt {
     required this.claimedAmountMinor,
     required this.amountMismatch,
     required this.verifiedAt,
+    this.verifiedBy,
     required this.allocations,
     required this.allocatedAmountMinor,
     required this.excessCreditMinor,
@@ -128,6 +131,7 @@ class ResidentBillingV2Receipt {
   final int? claimedAmountMinor;
   final bool? amountMismatch;
   final int verifiedAt;
+  final String? verifiedBy;
   final List<ResidentBillingV2ReceiptAllocation> allocations;
   final int allocatedAmountMinor;
   final int excessCreditMinor;
@@ -137,29 +141,33 @@ class ResidentBillingV2Receipt {
   static ResidentBillingV2Receipt fromResponse(Object? response) {
     try {
       final data = ResidentBillingV2ReceiptService._map(response);
-      ResidentBillingV2ReceiptService._keys(data, {
-        'success',
-        'schemaVersion',
-        'receiptId',
-        'transactionId',
-        'community',
-        'currency',
-        'method',
-        'paymentReference',
-        'receivedAt',
-        'moneyReceivedMinor',
-        'confirmedAmountMinor',
-        'claimedAmountMinor',
-        'amountMismatch',
-        'confirmation',
-        'allocations',
-        'allocatedAmountMinor',
-        'excessCreditMinor',
-        'reconciliation',
-        'accountingBasis',
-        'snapshot',
-        'laterAdjustments',
-      });
+      ResidentBillingV2ReceiptService._keys(
+        data,
+        {
+          'success',
+          'schemaVersion',
+          'receiptId',
+          'transactionId',
+          'community',
+          'currency',
+          'method',
+          'paymentReference',
+          'receivedAt',
+          'moneyReceivedMinor',
+          'confirmedAmountMinor',
+          'claimedAmountMinor',
+          'amountMismatch',
+          'confirmation',
+          'allocations',
+          'allocatedAmountMinor',
+          'excessCreditMinor',
+          'reconciliation',
+          'accountingBasis',
+          'snapshot',
+          'laterAdjustments',
+        },
+        optional: {'resident'},
+      );
       if (data['success'] != true ||
           data['schemaVersion'] != 1 ||
           data['currency'] != 'INR' ||
@@ -186,12 +194,20 @@ class ResidentBillingV2Receipt {
       final confirmation = ResidentBillingV2ReceiptService._map(
         data['confirmation'],
       );
-      ResidentBillingV2ReceiptService._keys(confirmation, {
-        'status',
-        'verifiedAt',
-        'verifiedBy',
-      });
+      ResidentBillingV2ReceiptService._keys(
+        confirmation,
+        {'status', 'verifiedAt'},
+        optional: {'verifiedBy'},
+      );
       if (confirmation['status'] != 'verified') throw _InvalidResponse();
+      // Accept the known identity extension without requiring or displaying it.
+      // Identity enrichment and authorization remain the server's responsibility.
+      if (data.containsKey('resident')) {
+        final resident = ResidentBillingV2ReceiptService._map(data['resident']);
+        ResidentBillingV2ReceiptService._keys(resident, {'name', 'unit'});
+        ResidentBillingV2ReceiptService._nullableString(resident['name']);
+        ResidentBillingV2ReceiptService._nullableString(resident['unit']);
+      }
       final basis = ResidentBillingV2ReceiptService._map(
         data['accountingBasis'],
       );
@@ -284,6 +300,9 @@ class ResidentBillingV2Receipt {
             ? null
             : data['amountMismatch'] as bool,
         verifiedAt: verifiedAt,
+        verifiedBy: ResidentBillingV2ReceiptService._nullableString(
+          confirmation['verifiedBy'],
+        ),
         allocations: allocations,
         allocatedAmountMinor: allocatedAmountMinor,
         excessCreditMinor: excessCreditMinor,
@@ -306,10 +325,12 @@ class ResidentBillingV2ReceiptAllocation {
   const ResidentBillingV2ReceiptAllocation({
     required this.amountMinor,
     required this.allocatedAt,
+    required this.displayBillReference,
   });
 
-  // Bill IDs are intentionally parsed for schema validation, not exposed in
-  // the receipt UI; they are internal financial identifiers.
+  // Present the reference derived from the validated ID without exposing the
+  // internal ID to receipt UI or exports.
+  final String displayBillReference;
   final int amountMinor;
   final int allocatedAt;
 
@@ -323,6 +344,7 @@ class ResidentBillingV2ReceiptAllocation {
     final billId = ResidentBillingV2ReceiptService._string(data['billId']);
     if (billId.contains('/')) throw _InvalidResponse();
     return ResidentBillingV2ReceiptAllocation(
+      displayBillReference: billDisplayReference(billId),
       amountMinor: ResidentBillingV2ReceiptService._integer(
         data['amountMinor'],
         positive: true,
