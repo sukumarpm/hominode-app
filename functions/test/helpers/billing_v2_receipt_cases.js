@@ -10,6 +10,87 @@ const residentAuth = {uid: 'r', token: {phone_number: '+639171234567', firebase:
 const receipt = (f, transactionId, auth = residentAuth) => getReceipt({db: f.db, auth, data: {transactionId}});
 
 function receiptCases(test, environment) {
+  test('Resident receipt retains the exact B contract without identity or storage enrichment', async () => {
+    const f = await fixture(environment);
+    await f.patch('users/r', {name: 'Private Resident', flatLabel: 'A-101'});
+    await f.patch('admins/a', {name: 'Private Verifier'});
+    const proof = await f.proof(1000, 0, 'baseline-contract', 2, 'BANK-REFERENCE');
+    const result = await proof.approve({confirmedAmountMinor: 1000});
+    const savedProof = await f.get(`paymentProofsV2/${proof.paymentId}`);
+    const before = await f.financialState();
+    const value = await receipt(f, result.transactionId);
+    assert.deepEqual(Object.keys(value).sort(), [
+      'success', 'schemaVersion', 'receiptId', 'transactionId', 'community', 'currency',
+      'method', 'paymentReference', 'receivedAt', 'moneyReceivedMinor', 'confirmedAmountMinor',
+      'claimedAmountMinor', 'amountMismatch', 'confirmation', 'allocations',
+      'allocatedAmountMinor', 'excessCreditMinor', 'reconciliation', 'accountingBasis',
+      'snapshot', 'laterAdjustments',
+    ].sort());
+    assert.deepEqual(Object.keys(value.confirmation).sort(), ['status', 'verifiedAt', 'verifiedBy']);
+    assert.equal(value.confirmation.verifiedBy, 'Community Admin');
+    assert.equal(value.receiptId, `HOMINODE-V2-${result.transactionId}`);
+    assert.equal(value.transactionId, result.transactionId);
+    assert.notEqual(value.transactionId, proof.paymentId);
+    assert.equal(value.paymentReference, 'BANK-REFERENCE');
+    assert.equal(savedProof.receiptPath, proof.receiptPath);
+    assert.equal(typeof savedProof.receiptGeneration, 'string');
+    assert.deepEqual(await f.get(`paymentProofsV2/${proof.paymentId}`), savedProof);
+    assert.deepEqual(await f.financialState(), before);
+  });
+
+  test('receipt projection allows assigned Community Admins and retains Resident owner-only access', async () => {
+    const f = await fixture(environment);
+    const result = await f.pay();
+    const before = await f.financialState();
+    await assert.rejects(receipt(f, result.transactionId, null), {code: 'unauthenticated'});
+    const residentReceipt = await receipt(f, result.transactionId);
+    assert.deepEqual(await receipt(f, result.transactionId, {...residentAuth, uid: 'a'}), residentReceipt);
+    await f.ref('users/a').set({uid: 'a', role: 'admin', isActive: true,
+      approvalStatus: 'approved', status: 'active', communityId: 'C'});
+    assert.deepEqual(await receipt(f, result.transactionId, {...residentAuth, uid: 'a'}), residentReceipt);
+    await f.ref('communities/D').set({isActive: true});
+    await f.ref('users/foreign').set({uid: 'foreign', role: 'resident', isActive: true,
+      approvalStatus: 'approved', status: 'active', communityId: 'D'});
+    await assert.rejects(receipt(f, result.transactionId, {...residentAuth, uid: 'foreign'}),
+      {code: 'permission-denied'});
+    await f.patch('users/r', {occupancyStatus: 'former'});
+    await assert.rejects(receipt(f, result.transactionId), {code: 'permission-denied'});
+    assert.deepEqual(await f.financialState(), before);
+  });
+
+  test('Community Admin receipt access preserves the exact verified Resident response and ledger checks', async () => {
+    const f = await fixture(environment);
+    await f.patch('users/r', {name: 'Private Resident', flatLabel: 'A-101'});
+    await f.patch('admins/a', {name: 'Private Verifier'});
+    const proof = await f.proof(1000, 0, 'admin-receipt', 2);
+    const result = await proof.approve({confirmedAmountMinor: 1000});
+    const actor = {...residentAuth, uid: 'a'};
+    const before = await f.financialState();
+    const value = await receipt(f, result.transactionId, actor);
+    assert.deepEqual(value, await receipt(f, result.transactionId));
+    assert.equal(Object.hasOwn(value, 'resident'), false);
+    assert.equal(value.confirmation.verifiedBy, 'Community Admin');
+    assert.deepEqual(await f.financialState(), before);
+    await f.patch(`paymentProofsV2/${proof.paymentId}`, {status: 'pending'});
+    await assert.rejects(receipt(f, result.transactionId, actor), {code: 'failed-precondition'});
+  });
+
+  test('Community Admin receipt access rejects inactive, unassigned, wrong-role and unverified callers', async () => {
+    const f = await fixture(environment);
+    const result = await f.pay();
+    const actor = {...residentAuth, uid: 'a'};
+    const original = await f.get('admins/a');
+    for (const patch of [{isActive: false}, {authorizedCommunityIds: ['OTHER']},
+      {authorizedCommunityIds: null}, {role: 'superAdmin'}, {role: 'resident'}, {uid: 'other'}]) {
+      await f.ref('admins/a').set({...original, ...patch});
+      await assert.rejects(receipt(f, result.transactionId, actor), {code: 'permission-denied'});
+    }
+    await f.ref('admins/a').set(original);
+    await assert.rejects(receipt(f, result.transactionId, {uid: 'a'}), {code: 'unauthenticated'});
+    await f.patch('communities/C', {isActive: false});
+    await assert.rejects(receipt(f, result.transactionId, actor), {code: 'permission-denied'});
+  });
+
   test('screenshot-free UPI report produces an official receipt only after Admin bank confirmation', async () => {
     const f = await fixture(environment);
     const bill = await f.get(`bills/${f.bills[0]}`);
