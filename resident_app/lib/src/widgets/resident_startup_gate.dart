@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
@@ -46,7 +47,16 @@ class _ResidentStartupGateState extends State<ResidentStartupGate> {
           'Resident secure startup attempt ${attempt + 1}/${delays.length + 1} '
           'failed (${error.runtimeType}).',
         );
-        if (kDebugMode) debugPrintStack(stackTrace: stackTrace);
+        if (kDebugMode) {
+          if (error is FirebaseException) {
+            debugPrint(
+              'Resident startup Firebase error: '
+              'plugin=${error.plugin}, code=${error.code}, '
+              'message=${error.message}',
+            );
+          }
+          debugPrintStack(stackTrace: stackTrace);
+        }
         if (attempt == delays.length) rethrow;
         await Future<void>.delayed(delays[attempt]);
       }
