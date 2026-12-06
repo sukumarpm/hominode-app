@@ -302,6 +302,15 @@ function securityCanAccessCommunity(communityId) {
     && profile.communityId == communityId;
 }
 
+    // Parking verification is read-only and honors an assigned building.
+    function securityCanVerifyParking(data) {
+      let profile = securityProfile();
+      return securityCanAccessCommunity(data.get('communityId', ''))
+        && (profile.get('buildingId', '') == ''
+          || profile.get('buildingId', '') == null
+          || data.get('buildingId', '') == profile.buildingId);
+    }
+
     function canAccessCommunity(communityId) {
       return adminCanAccessCommunity(communityId)
         || residentCanAccessCommunity(communityId);
@@ -956,6 +965,7 @@ function securityCanAccessCommunity(communityId) {
     // ============================================================
 
     match /vehicles/{vehicleId} {
+      allow read: if securityCanVerifyParking(resource.data);
 
       allow read: if residentOwns(resource.data)
         || residentSameFlat(resource.data)
@@ -2266,6 +2276,7 @@ function securityCanAccessCommunity(communityId) {
     // ============================================================
 
     match /parkingSlots/{slotId} {
+      allow read: if securityCanVerifyParking(resource.data);
       allow read: if
         ('communityId' in resource.data)
         && (

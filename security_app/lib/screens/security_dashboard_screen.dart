@@ -1,3 +1,4 @@
+import '../parking/parking_verification_screen.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:hominode_sos/hominode_sos.dart';
@@ -866,6 +867,21 @@ class _SecurityDashboardScreenState extends State<SecurityDashboardScreen> {
               fontWeight: FontWeight.w700,
               color: AppColors.textDark,
             ),
+          ),
+          const SizedBox(height: 12),
+          _buildQuickActionCard(
+            'Parking Verification',
+            'Read-only slot and vehicle lookup',
+            Icons.local_parking,
+            AppColors.primaryBlue,
+            () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => const ParkingVerificationScreen(),
+                ),
+              );
+            },
           ),
           const SizedBox(height: 12),
           Row(
