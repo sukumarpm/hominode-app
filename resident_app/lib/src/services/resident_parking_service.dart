@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 
 class ResidentParkingContext {
   const ResidentParkingContext({
@@ -101,6 +102,57 @@ class ResidentParkingService {
 
   final FirebaseAuth _auth;
   final FirebaseFirestore _firestore;
+
+  Future<List<Map<String, dynamic>>> eligibleVehicles(
+    ResidentParkingContext context,
+    ResidentParkingSlotModel slot,
+    List<ResidentParkingSlotModel> slots,
+  ) async {
+    final uid = _auth.currentUser?.uid;
+    if (uid == null) {
+      throw StateError('Sign in to manage parking associations.');
+    }
+    final snapshots = await Future.wait([
+      _firestore
+          .collection('vehicles')
+          .where('communityId', isEqualTo: context.communityId)
+          .where('userId', isEqualTo: uid)
+          .get(),
+      _firestore
+          .collection('vehicles')
+          .where('communityId', isEqualTo: context.communityId)
+          .where('flatId', isEqualTo: context.flatId)
+          .get(),
+    ]);
+    final vehicles = <String, Map<String, dynamic>>{};
+    for (final snapshot in snapshots) {
+      for (final doc in snapshot.docs) {
+        final d = doc.data();
+        final raw = _clean(d['vehicleType'] ?? d['type']).toLowerCase();
+        final type = raw == 'car'
+            ? 'Car'
+            : ['bike', 'scooter', 'two wheeler', 'twowheeler'].contains(raw)
+            ? 'Two Wheeler'
+            : '';
+        if (type != slot.canonicalSlotType ||
+            slots.any(
+              (s) => s.id != slot.id && s.isAssigned && s.vehicleId == doc.id,
+            )) {
+          continue;
+        }
+        final flat = _clean(d['flatId'] ?? d['unitId']);
+        if (flat.isNotEmpty && flat != context.flatId) continue;
+        vehicles[doc.id] = {...d, 'id': doc.id};
+      }
+    }
+    return vehicles.values.toList();
+  }
+
+  Future<void> setVehicleAssociation(String slotId, String? vehicleId) async {
+    await FirebaseFunctions.instanceFor(region: 'asia-southeast1')
+        .httpsCallable('setParkingSlotVehicleAssociation')
+        .call({'slotId': slotId, 'vehicleId': vehicleId});
+  }
 
   Stream<ResidentParkingContext> watchAuthorizedContext() {
     final uid = _auth.currentUser?.uid;

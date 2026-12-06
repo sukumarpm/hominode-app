@@ -1,6 +1,6 @@
 const {FieldValue} = require("firebase-admin/firestore");
-const {RegistrationError} = require("./register_resident");
-const {requireOperationalAdmin, resolveFlatOccupant} = require("./resident_identity");
+const {RegistrationError, verifiedPhoneAuth} = require("./register_resident");
+const {requireOperationalAdmin, resolveFlatOccupant, operationalAccessFailure} = require("./resident_identity");
 
 const DEFAULT_MAX_SLOTS_PER_FLAT = 2;
 const MAX_SLOTS_PER_FLAT_HARD_LIMIT = 20;
@@ -710,6 +710,7 @@ async function updateParkingSlotMetadataCore({db, auth, data}) {
 
 async function allocateParkingSlotCore({db, auth, data, targetTotal = null, expectedCategory = null, expectedBuildingId = null}) {
   const input = validateAllocateParkingSlotInput(data);
+  if (input.vehicleId) throw new RegistrationError("permission-denied", "Only Residents may associate vehicles.");
 
   return db.runTransaction(async (transaction) => {
     const authority = await loadSlotAuthority({db, auth, transaction, slotId: input.slotId});
@@ -727,7 +728,7 @@ async function allocateParkingSlotCore({db, auth, data, targetTotal = null, expe
     if (targetTotal !== null && (assigned || currentlyAssignedFlatId || clean(slot.vehicleId))) {
       throw new RegistrationError("already-exists", "Bulk allocation requires an unassigned slot with no vehicle.");
     }
-    if (assigned && currentlyAssignedFlatId && currentlyAssignedFlatId !== input.flatId) {
+    if (assigned) {
       throw new RegistrationError("already-exists", "Parking slot is already assigned to another flat.");
     }
 
@@ -983,12 +984,23 @@ async function setParkingSlotVehicleAssociationCore({db, auth, data}) {
   const input = validateSetParkingSlotVehicleInput(data);
 
   return db.runTransaction(async (transaction) => {
-    const authority = await loadSlotAuthority({db, auth, transaction, slotId: input.slotId});
-    const slot = authority.slot;
+    const identity = verifiedPhoneAuth(auth);
+    const slotRef = db.collection(PARKING_SLOTS_COLLECTION).doc(input.slotId);
+    const snapshot = await transaction.get(slotRef);
+    if (!snapshot.exists) throw new RegistrationError("not-found", "Parking slot was not found.");
+    const slot = snapshot.data();
+    const communityId = clean(slot.communityId);
     const flatId = resolveAssignedFlatId(slot);
-    if (!slotIsAssigned(slot) || !flatId) {
-      throw new RegistrationError("failed-precondition", "Parking slot must be assigned before associating a vehicle.");
+    const profileSnapshot = await transaction.get(db.collection(USERS_COLLECTION).doc(identity.uid));
+    const profile = profileSnapshot.data();
+    const community = await loadCommunity({db, transaction, communityId});
+    const profileFlat = clean(profile?.flatId) || clean(profile?.unitId);
+    if (!profileSnapshot.exists || profile?.uid !== identity.uid || profile?.phoneNumber !== identity.phoneNumber ||
+        operationalAccessFailure(profile, {...community, id:communityId}) || profile?.occupancyStatus === "moved_out" ||
+        profileFlat !== flatId || !slotIsAssigned(slot)) {
+      throw new RegistrationError("permission-denied", "An authorized Resident of the allocated flat is required.");
     }
+    const authority = {communityId, slotRef, actor:{uid:identity.uid}};
     const slotCategory = canonicalSlotCategory(slot);
     if (!slotCategory) {
       throw new RegistrationError("failed-precondition", "Parking slot category must be Car or Two Wheeler.");
@@ -1001,6 +1013,9 @@ async function setParkingSlotVehicleAssociationCore({db, auth, data}) {
       slot,
     });
 
+    if (clean(profile.buildingId) !== clean(flat.buildingId)) {
+      throw new RegistrationError("permission-denied", "Resident building does not match the allocated flat.");
+    }
     let vehicleAssociation = null;
     let vehicleIndexRef = null;
     if (input.vehicleId) {

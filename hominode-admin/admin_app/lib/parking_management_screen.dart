@@ -758,27 +758,6 @@ class _ParkingManagementScreenEnhancedState
                 ),
               if (assigned)
                 _actionButton(
-                  key: Key('vehicle-slot-${slot.id}'),
-                  icon: Icons.directions_car_filled_outlined,
-                  label: slot.vehicleId == null
-                      ? 'Associate Vehicle'
-                      : 'Change Vehicle',
-                  enabled: !isBusy,
-                  onPressed: () => _showVehicleAssociationModal(
-                    slot: slot,
-                    allVehicles: allVehicles,
-                  ),
-                ),
-              if (assigned && slot.vehicleId != null)
-                _actionButton(
-                  key: Key('vehicle-remove-slot-${slot.id}'),
-                  icon: Icons.link_off_outlined,
-                  label: 'Remove Vehicle',
-                  enabled: !isBusy,
-                  onPressed: () => _removeVehicleAssociation(slot),
-                ),
-              if (assigned)
-                _actionButton(
                   key: Key('unassign-slot-${slot.id}'),
                   icon: Icons.assignment_return_outlined,
                   label: 'Unassign Parking',
@@ -1098,37 +1077,6 @@ class _ParkingManagementScreenEnhancedState
     return counts;
   }
 
-  List<VehicleModel> _vehiclesForFlat(
-    FlatModel flat,
-    String slotCategory,
-    List<VehicleModel> allVehicles,
-  ) {
-    bool matchesFlat(VehicleModel vehicle) {
-      final values = <String>{
-        if (vehicle.flatId != null) vehicle.flatId!.trim(),
-        if (vehicle.unitId != null) vehicle.unitId!.trim(),
-        if (vehicle.assignedFlatId != null) vehicle.assignedFlatId!.trim(),
-        ...vehicle.authorizedFlatIds.map((value) => value.trim()),
-        ...vehicle.authorizedUnitIds.map((value) => value.trim()),
-        ...vehicle.authorizedFlats.map((value) => value.trim()),
-        if (vehicle.userId.isNotEmpty) vehicle.userId.trim(),
-      };
-      return values.contains(flat.id) ||
-          values.contains(flat.flatId) ||
-          (flat.residentUserId != null &&
-              values.contains(flat.residentUserId!.trim())) ||
-          (flat.residentId != null && values.contains(flat.residentId!.trim()));
-    }
-
-    return allVehicles
-        .where(
-          (vehicle) =>
-              vehicle.canonicalVehicleType == slotCategory && matchesFlat(vehicle),
-        )
-        .toList()
-      ..sort((a, b) => a.vehicleNumber.compareTo(b.vehicleNumber));
-  }
-
   Future<void> _showAssignModal({
     required ParkingSlotModel slot,
     required List<BuildingModel> buildings,
@@ -1169,145 +1117,6 @@ class _ParkingManagementScreenEnhancedState
             successMessage: 'Parking assigned successfully.',
           );
         },
-      ),
-    );
-  }
-
-  Future<void> _showVehicleAssociationModal({
-    required ParkingSlotModel slot,
-    required List<VehicleModel> allVehicles,
-  }) async {
-    final assignedFlatId = slot.allocatedFlatId;
-    if (assignedFlatId == null || assignedFlatId.trim().isEmpty) {
-      _showError('Assigned flat details are unavailable for this slot.');
-      return;
-    }
-
-    final buildingId = slot.buildingId;
-    final flats = await _flatsForBuildingFromServer(buildingId);
-    final flat = flats.where((item) => item.id == assignedFlatId).toList();
-    if (flat.isEmpty) {
-      _showError('Assigned flat could not be found.');
-      return;
-    }
-    final eligibleVehicles = _vehiclesForFlat(
-      flat.first,
-      slot.canonicalSlotType,
-      allVehicles,
-    );
-
-    String? selectedVehicleId = slot.vehicleId;
-    bool saving = false;
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (context) => StatefulBuilder(
-        builder: (context, modalSetState) => Padding(
-          padding: EdgeInsets.fromLTRB(
-            20.w,
-            20.h,
-            20.w,
-            MediaQuery.of(context).viewInsets.bottom + 18.h,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Vehicle Association',
-                style: TextStyle(
-                  fontSize: 18.sp,
-                  fontWeight: FontWeight.w700,
-                  color: const Color(0xFF111827),
-                ),
-              ),
-              SizedBox(height: 8.h),
-              Text(
-                'Slot ${slot.slotNumber} • ${slot.canonicalSlotType}',
-                style:
-                    TextStyle(fontSize: 12.sp, color: const Color(0xFF64748B)),
-              ),
-              SizedBox(height: 14.h),
-              DropdownButtonFormField<String?>(
-                key: Key('parking-slot-vehicle-picker-${slot.id}'),
-                initialValue: selectedVehicleId,
-                decoration: const InputDecoration(
-                  labelText: 'Vehicle',
-                  border: OutlineInputBorder(),
-                ),
-                items: [
-                  const DropdownMenuItem<String?>(
-                    value: null,
-                    child: Text('No vehicle association'),
-                  ),
-                  ...eligibleVehicles.map(
-                    (vehicle) => DropdownMenuItem<String?>(
-                      value: vehicle.id,
-                      child: Text(
-                        '${vehicle.vehicleNumber} • ${vehicle.canonicalVehicleType}',
-                      ),
-                    ),
-                  ),
-                ],
-                onChanged: saving
-                    ? null
-                    : (value) => modalSetState(() => selectedVehicleId = value),
-              ),
-              SizedBox(height: 14.h),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: saving ? null : () => Navigator.pop(context),
-                      child: const Text('Cancel'),
-                    ),
-                  ),
-                  SizedBox(width: 10.w),
-                  Expanded(
-                    child: FilledButton(
-                      key: Key('parking-slot-vehicle-save-${slot.id}'),
-                      onPressed: saving
-                          ? null
-                          : () async {
-                              modalSetState(() => saving = true);
-                              final success = await _runSlotAction(
-                                slot.id,
-                                action: () =>
-                                    widget.setVehicleAssociation?.call(
-                                      slotId: slot.id,
-                                      vehicleId: selectedVehicleId,
-                                    ) ??
-                                    _parkingService
-                                        .setParkingSlotVehicleAssociation(
-                                      slotId: slot.id,
-                                      vehicleId: selectedVehicleId,
-                                    ),
-                                successMessage:
-                                    selectedVehicleId == null
-                                        ? 'Vehicle association removed.'
-                                        : 'Vehicle association updated.',
-                              );
-                              if (mounted && success) {
-                                Navigator.pop(context);
-                              }
-                              if (mounted) modalSetState(() => saving = false);
-                            },
-                      child: saving
-                          ? SizedBox(
-                              width: 18.w,
-                              height: 18.h,
-                              child: const CircularProgressIndicator(
-                                strokeWidth: 2,
-                              ),
-                            )
-                          : const Text('Save'),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }
@@ -1451,22 +1260,6 @@ class _ParkingManagementScreenEnhancedState
           widget.unallocateSlot?.call(slot.id) ??
           _parkingService.unallocateParkingSlot(slot.id),
       successMessage: 'Parking unassigned successfully.',
-    );
-  }
-
-  Future<void> _removeVehicleAssociation(ParkingSlotModel slot) async {
-    await _runSlotAction(
-      slot.id,
-      action: () =>
-          widget.setVehicleAssociation?.call(
-            slotId: slot.id,
-            vehicleId: null,
-          ) ??
-          _parkingService.setParkingSlotVehicleAssociation(
-            slotId: slot.id,
-            vehicleId: null,
-          ),
-      successMessage: 'Vehicle association removed.',
     );
   }
 

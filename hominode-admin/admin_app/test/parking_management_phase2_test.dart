@@ -216,7 +216,7 @@ void main() {
     },
   );
 
-  testWidgets('assignment modal supports optional vehicle selection', (
+  testWidgets('assignment modal is flat-only; Residents manage vehicle association', (
     tester,
   ) async {
     String? capturedFlatId;
@@ -256,6 +256,7 @@ void main() {
     await tester.tap(find.byKey(const Key('parking-assign-confirm')));
     await tester.pumpAndSettle();
 
+    expect(find.byKey(const Key('parking-assign-vehicle')), findsNothing);
     expect(capturedFlatId, 'flat3');
     expect(capturedVehicleId, isNull);
   });

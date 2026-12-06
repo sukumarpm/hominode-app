@@ -399,24 +399,9 @@ class ParkingService {
     final result = await _functions.httpsCallable('allocateParkingSlot').call({
       'slotId': slotId,
       'flatId': flatId,
-      if (vehicleId != null && vehicleId.trim().isNotEmpty)
-        'vehicleId': vehicleId.trim(),
+
     });
     return _callableResponse(result.data, 'allocateParkingSlot');
-  }
-
-  Future<Map<String, dynamic>> setParkingSlotVehicleAssociation({
-    required String slotId,
-    String? vehicleId,
-  }) async {
-    final result = await _functions
-        .httpsCallable('setParkingSlotVehicleAssociation')
-        .call({
-          'slotId': slotId,
-          if (vehicleId != null && vehicleId.trim().isNotEmpty)
-            'vehicleId': vehicleId.trim(),
-        });
-    return _callableResponse(result.data, 'setParkingSlotVehicleAssociation');
   }
 
   Future<Map<String, dynamic>> unallocateParkingSlot(String slotId) async {

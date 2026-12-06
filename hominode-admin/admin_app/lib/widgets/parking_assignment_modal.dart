@@ -35,7 +35,6 @@ class ParkingAssignmentModal extends StatefulWidget {
 class _ParkingAssignmentModalState extends State<ParkingAssignmentModal> {
   String? _selectedBuildingId;
   String? _selectedFlatId;
-  String? _selectedVehicleId;
   bool _isSubmitting = false;
 
   @override
@@ -67,7 +66,10 @@ class _ParkingAssignmentModalState extends State<ParkingAssignmentModal> {
         child: selectedBuildingId == null
             ? Text(
                 'No authorized buildings found for this admin.',
-                style: TextStyle(fontSize: 14.sp, color: const Color(0xFFB91C1C)),
+                style: TextStyle(
+                  fontSize: 14.sp,
+                  color: const Color(0xFFB91C1C),
+                ),
               )
             : StreamBuilder<List<FlatModel>>(
                 stream: widget.flatsForBuilding(selectedBuildingId),
@@ -76,7 +78,6 @@ class _ParkingAssignmentModalState extends State<ParkingAssignmentModal> {
                   if (_selectedFlatId != null &&
                       !flats.any((flat) => flat.id == _selectedFlatId)) {
                     _selectedFlatId = null;
-                    _selectedVehicleId = null;
                   }
                   FlatModel? selectedFlat;
                   for (final flat in flats) {
@@ -84,11 +85,6 @@ class _ParkingAssignmentModalState extends State<ParkingAssignmentModal> {
                       selectedFlat = flat;
                       break;
                     }
-                  }
-                  final eligibleVehicles = _eligibleVehicles(selectedFlat);
-                  if (_selectedVehicleId != null &&
-                      !eligibleVehicles.any((vehicle) => vehicle.id == _selectedVehicleId)) {
-                    _selectedVehicleId = null;
                   }
                   final allocationCount = selectedFlat == null
                       ? null
@@ -112,14 +108,19 @@ class _ParkingAssignmentModalState extends State<ParkingAssignmentModal> {
                           ),
                           IconButton(
                             icon: const Icon(Icons.close),
-                            onPressed: _isSubmitting ? null : () => Navigator.pop(context),
+                            onPressed: _isSubmitting
+                                ? null
+                                : () => Navigator.pop(context),
                           ),
                         ],
                       ),
                       SizedBox(height: 8.h),
                       Text(
                         'Slot ${widget.slot.slotNumber} • ${widget.slot.canonicalSlotType}',
-                        style: TextStyle(fontSize: 12.sp, color: const Color(0xFF6B7280)),
+                        style: TextStyle(
+                          fontSize: 12.sp,
+                          color: const Color(0xFF6B7280),
+                        ),
                       ),
                       SizedBox(height: 18.h),
                       _buildBuildingSelector(),
@@ -129,16 +130,23 @@ class _ParkingAssignmentModalState extends State<ParkingAssignmentModal> {
                       if (allocationCount != null)
                         Text(
                           'Existing parking allocations for selected unit: $allocationCount',
-                          style: TextStyle(fontSize: 12.sp, color: const Color(0xFF334155)),
+                          style: TextStyle(
+                            fontSize: 12.sp,
+                            color: const Color(0xFF334155),
+                          ),
                         ),
                       SizedBox(height: 14.h),
-                      _buildVehicleSelector(eligibleVehicles),
+                      const Text(
+                        'Residents manage their own vehicle associations.',
+                      ),
                       SizedBox(height: 16.h),
                       Row(
                         children: [
                           Expanded(
                             child: OutlinedButton(
-                              onPressed: _isSubmitting ? null : () => Navigator.pop(context),
+                              onPressed: _isSubmitting
+                                  ? null
+                                  : () => Navigator.pop(context),
                               child: const Text('Cancel'),
                             ),
                           ),
@@ -146,14 +154,17 @@ class _ParkingAssignmentModalState extends State<ParkingAssignmentModal> {
                           Expanded(
                             child: FilledButton(
                               key: const Key('parking-assign-confirm'),
-                              onPressed: _isSubmitting || _selectedFlatId == null
+                              onPressed:
+                                  _isSubmitting || _selectedFlatId == null
                                   ? null
                                   : _submit,
                               child: _isSubmitting
                                   ? SizedBox(
                                       width: 18.w,
                                       height: 18.h,
-                                      child: const CircularProgressIndicator(strokeWidth: 2),
+                                      child: const CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
                                     )
                                   : const Text('Assign'),
                             ),
@@ -192,13 +203,13 @@ class _ParkingAssignmentModalState extends State<ParkingAssignmentModal> {
               setState(() {
                 _selectedBuildingId = value;
                 _selectedFlatId = null;
-                _selectedVehicleId = null;
               });
             },
     );
   }
 
-  Widget _buildFlatSelector(List<FlatModel> flats) => DropdownButtonFormField<String>(
+  Widget _buildFlatSelector(List<FlatModel> flats) =>
+      DropdownButtonFormField<String>(
         key: const Key('parking-assign-flat'),
         initialValue: _selectedFlatId,
         decoration: const InputDecoration(
@@ -219,67 +230,9 @@ class _ParkingAssignmentModalState extends State<ParkingAssignmentModal> {
             : (value) {
                 setState(() {
                   _selectedFlatId = value;
-                  _selectedVehicleId = null;
                 });
               },
       );
-
-  Widget _buildVehicleSelector(List<VehicleModel> vehicles) {
-    final entries = <DropdownMenuItem<String?>>[
-      const DropdownMenuItem<String?>(
-        value: null,
-        child: Text('No vehicle association'),
-      ),
-      ...vehicles.map(
-        (vehicle) => DropdownMenuItem<String?>(
-          value: vehicle.id,
-          child: Text('${vehicle.vehicleNumber} • ${vehicle.canonicalVehicleType}'),
-        ),
-      ),
-    ];
-
-    return DropdownButtonFormField<String?>(
-      key: const Key('parking-assign-vehicle'),
-      initialValue: _selectedVehicleId,
-      decoration: const InputDecoration(
-        labelText: 'Vehicle (optional)',
-        border: OutlineInputBorder(),
-      ),
-      items: entries,
-      onChanged: _isSubmitting
-          ? null
-          : (value) {
-              setState(() => _selectedVehicleId = value);
-            },
-    );
-  }
-
-  List<VehicleModel> _eligibleVehicles(FlatModel? selectedFlat) {
-    if (selectedFlat == null) return const [];
-    final flatDocId = selectedFlat.id;
-    final label = selectedFlat.flatId;
-    final allowedType = widget.slot.canonicalSlotType;
-
-    bool belongsToFlat(VehicleModel vehicle) {
-      final values = <String>{
-        if (vehicle.flatId != null) vehicle.flatId!.trim(),
-        if (vehicle.unitId != null) vehicle.unitId!.trim(),
-        if (vehicle.assignedFlatId != null) vehicle.assignedFlatId!.trim(),
-        ...vehicle.authorizedFlatIds.map((value) => value.trim()),
-        ...vehicle.authorizedUnitIds.map((value) => value.trim()),
-        ...vehicle.authorizedFlats.map((value) => value.trim()),
-      };
-      return values.contains(flatDocId) || values.contains(label);
-    }
-
-    return widget.vehicles
-        .where(
-          (vehicle) =>
-              vehicle.canonicalVehicleType == allowedType && belongsToFlat(vehicle),
-        )
-        .toList()
-      ..sort((a, b) => a.vehicleNumber.compareTo(b.vehicleNumber));
-  }
 
   Future<void> _submit() async {
     final selectedBuildingId = _selectedBuildingId;
@@ -291,7 +244,7 @@ class _ParkingAssignmentModalState extends State<ParkingAssignmentModal> {
       await widget.onAssign(
         buildingId: selectedBuildingId,
         flatId: selectedFlatId,
-        vehicleId: _selectedVehicleId,
+        vehicleId: null,
       );
       if (mounted) Navigator.pop(context);
     } finally {

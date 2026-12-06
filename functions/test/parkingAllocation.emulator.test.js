@@ -8,7 +8,7 @@ const {
   createParkingSlotCore,
   updateParkingSlotMetadataCore,
   deleteParkingSlotCore,
-  allocateParkingSlotCore,
+  allocateParkingSlotCore: allocateAdminCore,
   unallocateParkingSlotCore,
   setParkingSlotVehicleAssociationCore,
 } = require("../src/parking_allocation");
@@ -126,6 +126,7 @@ async function seedFixture({maxSlotsPerFlat} = {}) {
     },
   });
 
+  await Promise.all([residentAUid, residentBUid].map(uid => db.collection("users").doc(uid).set({buildingId,phoneNumber:residentAuth.token.phone_number,residentType:"owner",ownershipType:"owner"},{merge:true})));
   const vehicleA1 = `vehicle-a1-${suffix}`;
   const vehicleA2 = `vehicle-a2-${suffix}`;
   const vehicleB1 = `vehicle-b1-${suffix}`;
@@ -385,7 +386,7 @@ test("duplicate vehicle association across two slots is rejected", {skip: !enabl
   await assert.rejects(
     () => setParkingSlotVehicleAssociationCore({
       db,
-      auth: fixture.adminAuth,
+      auth: fixture.residentAuth,
       data: {
         slotId: fixture.slotIds[1],
         vehicleId: fixture.vehicleA1,
@@ -423,7 +424,7 @@ test("legacy assigned vehicle cannot bypass uniqueness without vehicle index", {
   await assert.rejects(
     () => setParkingSlotVehicleAssociationCore({
       db,
-      auth: fixture.adminAuth,
+      auth: fixture.residentAuth,
       data: {
         slotId: fixture.slotIds[1],
         vehicleId: fixture.vehicleA1,
@@ -533,7 +534,7 @@ test("all callable allocation mutations enforce admin authorization", {skip: !en
   await assert.rejects(
     () => setParkingSlotVehicleAssociationCore({
       db,
-      auth: fixture.residentAuth,
+      auth: fixture.adminAuth,
       data: {
         slotId: fixture.slotIds[0],
         vehicleId: fixture.vehicleA2,
@@ -760,4 +761,46 @@ test('legacy unitId-only allocation counts without an index', {skip: !enabled}, 
   const f=await seedFixture({maxSlotsPerFlat:1});
   await db.collection('parkingSlots').doc(`legacy-unit-${randomUUID()}`).set({communityId:f.communityId,buildingId:f.buildingId,slotNumber:'Legacy-unit',slotType:'Car',status:'occupied',unitId:f.flatAId});
   await assert.rejects(allocateParkingSlotCore({db,auth:f.adminAuth,data:{slotId:f.slotIds[0],flatId:f.flatAId}}),{code:'failed-precondition'});
+});
+
+async function allocateParkingSlotCore(args) {
+  const {vehicleId, ...allocation} = args.data;
+  const result = await allocateAdminCore({...args, data:allocation});
+  if (vehicleId) {
+    const flat=(await db.collection('flats').doc(allocation.flatId).get()).data();
+    const uid=flat.residentUserId || flat.residentUid;
+    const profile=(await db.collection('users').doc(uid).get()).data();
+    await setParkingSlotVehicleAssociationCore({db,auth:phoneAuth(uid,profile.phoneNumber),data:{slotId:allocation.slotId,vehicleId}});
+  }
+  return result;
+}
+
+test('Resident exclusively controls association; Admin allocation cannot inject or clear it', {skip: !enabled}, async()=>{
+ const f=await seedFixture();const slotId=f.slotIds[0];
+ await assert.rejects(allocateAdminCore({db,auth:f.adminAuth,data:{slotId,flatId:f.flatAId,vehicleId:f.vehicleA1}}),{code:'permission-denied'});
+ await allocateAdminCore({db,auth:f.adminAuth,data:{slotId,flatId:f.flatAId}});
+ for(const auth of [f.adminAuth,phoneAuth('security-user',nextPhone())])await assert.rejects(setParkingSlotVehicleAssociationCore({db,auth,data:{slotId,vehicleId:f.vehicleA1}}),{code:'permission-denied'});
+ await setParkingSlotVehicleAssociationCore({db,auth:f.residentAuth,data:{slotId,vehicleId:f.vehicleA1}});
+ await assert.rejects(allocateAdminCore({db,auth:f.adminAuth,data:{slotId,flatId:f.flatAId}}),{code:'already-exists'});
+ await setParkingSlotVehicleAssociationCore({db,auth:f.residentAuth,data:{slotId,vehicleId:f.vehicleA2}});
+ await setParkingSlotVehicleAssociationCore({db,auth:f.residentAuth,data:{slotId,vehicleId:null}});
+ assert.equal((await db.collection('parkingSlots').doc(slotId).get()).data().vehicleId,null);
+ await setParkingSlotVehicleAssociationCore({db,auth:f.residentAuth,data:{slotId,vehicleId:f.vehicleA1}});
+ await unallocateParkingSlotCore({db,auth:f.adminAuth,data:{slotId}});
+ assert.equal((await db.collection('parkingVehicleSlotIndex').doc(f.communityId+'__'+f.vehicleA1).get()).exists,false);
+});
+
+test('Resident association revalidates flat/community/category and supports household members', {skip: !enabled}, async()=>{
+ const f=await seedFixture();const slotId=f.slotIds[0];
+ await allocateAdminCore({db,auth:f.adminAuth,data:{slotId,flatId:f.flatAId}});
+ const profile=(await db.collection('users').doc(f.residentBUid).get()).data();
+ await assert.rejects(setParkingSlotVehicleAssociationCore({db,auth:phoneAuth(f.residentBUid,profile.phoneNumber),data:{slotId,vehicleId:f.vehicleB1}}),{code:'permission-denied'});
+ await assert.rejects(setParkingSlotVehicleAssociationCore({db,auth:f.residentAuth,data:{slotId,vehicleId:f.vehicleB1}}),{code:'failed-precondition'});
+ const uid='household-'+randomUUID();const a=(await db.collection('users').doc(f.residentAUid).get()).data();
+ await db.collection('users').doc(uid).set({...a,uid});
+ await setParkingSlotVehicleAssociationCore({db,auth:phoneAuth(uid,a.phoneNumber),data:{slotId,vehicleId:f.vehicleA1}});
+ const bike='bike-'+randomUUID();await db.collection('vehicles').doc(bike).set({communityId:f.communityId,flatId:f.flatAId,vehicleType:'Scooter'});
+ await assert.rejects(setParkingSlotVehicleAssociationCore({db,auth:f.residentAuth,data:{slotId,vehicleId:bike}}),{code:'failed-precondition'});
+ await db.collection('users').doc(uid).update({communityId:'different-community'});
+ await assert.rejects(setParkingSlotVehicleAssociationCore({db,auth:phoneAuth(uid,a.phoneNumber),data:{slotId,vehicleId:null}}),{code:'permission-denied'});
 });

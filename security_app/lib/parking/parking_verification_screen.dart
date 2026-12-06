@@ -141,7 +141,7 @@ class _ParkingState extends State<ParkingVerificationScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       ParkingArtwork(
-                        vehicle: s.associated,
+                        vehicle: s.assigned,
                         twoWheeler: s.type == 'Two Wheeler',
                       ),
                       const SizedBox(width: 14),

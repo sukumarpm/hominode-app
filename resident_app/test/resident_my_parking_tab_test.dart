@@ -1,3 +1,4 @@
+import 'package:resident_app/src/widgets/parking_slot_illustrations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -81,6 +82,14 @@ void main() {
 
       await _pumpTab(tester, slots: slots);
       expect(find.text('TW-03'), findsOneWidget);
+      expect(
+        find.byWidgetPredicate(
+          (w) =>
+              w is ParkingSlotIllustration &&
+              w.type == ParkingIllustrationType.twoWheeler,
+        ),
+        findsOneWidget,
+      );
       expect(find.textContaining('Not associated'), findsOneWidget);
 
       await _pumpTab(tester, slots: const []);
@@ -108,7 +117,9 @@ void main() {
       onManageVehicles: () => navigated = true,
     );
 
-    await tester.ensureVisible(find.byKey(const Key('resident-manage-my-vehicles')));
+    await tester.ensureVisible(
+      find.byKey(const Key('resident-manage-my-vehicles')),
+    );
     await tester.tap(
       find.byKey(const Key('resident-manage-my-vehicles')),
       warnIfMissed: false,
@@ -151,6 +162,58 @@ void main() {
     expect(find.byKey(const Key('resident-my-parking-header')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+  testWidgets('Resident associates and removes a registered vehicle', (
+    tester,
+  ) async {
+    final calls = <String?>[];
+    const slot = ResidentParkingSlotModel(
+      id: 'editable',
+      slotNumber: 'C-20',
+      slotType: 'Car',
+      allocationStatus: 'assigned',
+      status: 'occupied',
+    );
+    await _pumpTab(
+      tester,
+      slots: [slot],
+      vehicleLoader: (_, __, ___) async => [
+        {'id': 'vehicle-new', 'vehicleNumber': 'NEW123'},
+      ],
+      associateVehicle: (_, v) async {
+        calls.add(v);
+      },
+    );
+    await tester.ensureVisible(find.text('Associate Vehicle'));
+    await tester.tap(find.text('Associate Vehicle'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Select a registered vehicle'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('NEW123').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(calls, ['vehicle-new']);
+    const associated = ResidentParkingSlotModel(
+      id: 'editable2',
+      slotNumber: 'C-21',
+      slotType: 'Car',
+      allocationStatus: 'assigned',
+      status: 'occupied',
+      vehicleId: 'vehicle-new',
+    );
+    await _pumpTab(
+      tester,
+      slots: [associated],
+      vehicleLoader: (_, __, ___) async => [],
+      associateVehicle: (_, v) async {
+        calls.add(v);
+      },
+    );
+    await tester.ensureVisible(find.text('Remove Association'));
+    await tester.tap(find.text('Remove Association'));
+    await tester.pumpAndSettle();
+    expect(calls.last, isNull);
+  });
 }
 
 Future<void> _pumpTab(
@@ -159,7 +222,15 @@ Future<void> _pumpTab(
   VoidCallback? onManageVehicles,
   double width = 390,
   double textScale = 1,
+  Future<List<Map<String, dynamic>>> Function(
+    ResidentParkingContext,
+    ResidentParkingSlotModel,
+    List<ResidentParkingSlotModel>,
+  )?
+  vehicleLoader,
+  Future<void> Function(String, String?)? associateVehicle,
 }) async {
+  _setViewport(tester,width,760);
   await tester.pumpWidget(
     withEnglishLocalization(
       (context) => ScreenUtilInit(
@@ -174,7 +245,9 @@ Future<void> _pumpTab(
             child: Scaffold(
               body: ResidentMyParkingTab(
                 onManageVehicles: onManageVehicles ?? () {},
-                contextStream: Stream.value(_context),
+                vehicleLoader: vehicleLoader,
+                associateVehicle: associateVehicle,
+                contextStream: Stream.value(_context).asBroadcastStream(),
                 slotsStreamBuilder: (_) => Stream.value(slots),
               ),
             ),
