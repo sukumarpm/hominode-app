@@ -474,6 +474,7 @@ async function loadFlatAllocationState({
   for (const query of [
     db.collection(PARKING_SLOTS_COLLECTION).where("allocatedFlatId", "==", flatId),
     db.collection(PARKING_SLOTS_COLLECTION).where("flatId", "==", flatId),
+    db.collection(PARKING_SLOTS_COLLECTION).where("unitId", "==", flatId),
   ]) {
     const querySnapshot = await transaction.get(query);
     for (const doc of querySnapshot.docs) {

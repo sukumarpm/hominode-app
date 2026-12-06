@@ -336,3 +336,23 @@ test("vehicles associated with parking cannot be deleted by clients", {skip: !en
   await assertSucceeds(residentDb.collection("vehicles").doc("vehicle-free").delete());
 });
 
+
+test('associated vehicle identity and category cannot change through resident or Admin updates', {skip: !enabled}, async () => {
+  const residentDb = env.authenticatedContext('resident-a', {phone_number:testPhoneNumber,firebase:{sign_in_provider:'phone'}}).firestore();
+  const adminDb = env.authenticatedContext('admin-a', {phone_number:testPhoneNumber,firebase:{sign_in_provider:'phone'}}).firestore();
+  await assertFails(residentDb.collection('vehicles').doc('vehicle-a').update({vehicleType:'Bike'}));
+  await assertFails(residentDb.collection('vehicles').doc('vehicle-a').update({vehicleNumber:'CHANGED'}));
+  await assertFails(adminDb.collection('vehicles').doc('vehicle-a').update({communityId:'community-b'}));
+  await assertFails(adminDb.collection('vehicles').doc('vehicle-a').update({userId:'resident-b',flatId:'flat-b'}));
+  await assertSucceeds(residentDb.collection('vehicles').doc('vehicle-a').update({color:'Silver'}));
+});
+
+test('unassociated vehicle edits remain available and unsafe legacy deletion fails closed', {skip: !enabled}, async () => {
+  await env.withSecurityRulesDisabled(async c=>{
+    await c.firestore().collection('vehicles').doc('vehicle-edit-free').set({communityId:'community-a',userId:'resident-a',vehicleType:'Car',vehicleNumber:'FREE'});
+    await c.firestore().collection('vehicles').doc('vehicle-no-community').set({userId:'resident-a',vehicleType:'Car',vehicleNumber:'LEGACY'});
+  });
+  const db=env.authenticatedContext('resident-a',{phone_number:testPhoneNumber,firebase:{sign_in_provider:'phone'}}).firestore();
+  await assertSucceeds(db.collection('vehicles').doc('vehicle-edit-free').update({vehicleType:'Bike',vehicleNumber:'UPDATED'}));
+  await assertFails(db.collection('vehicles').doc('vehicle-no-community').delete());
+});

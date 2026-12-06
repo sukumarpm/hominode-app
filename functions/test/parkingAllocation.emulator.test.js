@@ -755,3 +755,9 @@ test('bulk rejects metadata changed after preview', {skip: !enabled}, async () =
   const f=await seedFixture();
   await assert.rejects(allocateParkingSlotIfNeededCore({db,auth:f.adminAuth,data:{slotId:f.slotIds[0],flatId:f.flatAId,targetTotal:1,slotType:"Two Wheeler",buildingId:f.buildingId}}),{code:'failed-precondition'});
 });
+
+test('legacy unitId-only allocation counts without an index', {skip: !enabled}, async () => {
+  const f=await seedFixture({maxSlotsPerFlat:1});
+  await db.collection('parkingSlots').doc(`legacy-unit-${randomUUID()}`).set({communityId:f.communityId,buildingId:f.buildingId,slotNumber:'Legacy-unit',slotType:'Car',status:'occupied',unitId:f.flatAId});
+  await assert.rejects(allocateParkingSlotCore({db,auth:f.adminAuth,data:{slotId:f.slotIds[0],flatId:f.flatAId}}),{code:'failed-precondition'});
+});

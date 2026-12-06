@@ -442,17 +442,23 @@ function securityCanAccessCommunity(communityId) {
     }
 
     function vehicleHasParkingAssociation(data, vehicleId) {
-      let indexId = data.communityId + "__" + vehicleId;
-      return ('communityId' in data)
-        && data.communityId is string
-        && data.communityId.size() > 0
-        && vehicleId is string
-        && vehicleId.size() > 0
-        && indexId is string
-        && indexId.size() > 0
-        && exists(
-          /databases/$(database)/documents/parkingVehicleSlotIndex/$(indexId)
-        );
+      let communityId = data.get('communityId', '');
+      let validScope = communityId is string && communityId.size() > 0;
+      let indexId = validScope ? communityId + "__" + vehicleId : "__invalid__";
+      // Missing canonical scope is not proof that a legacy vehicle is unassociated.
+      return !validScope || exists(
+        /databases/$(database)/documents/parkingVehicleSlotIndex/$(indexId)
+      );
+    }
+
+    function vehicleParkingIdentityUnchanged(vehicleId) {
+      return !vehicleHasParkingAssociation(resource.data, vehicleId)
+        || !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+          'communityId', 'buildingId', 'flatId', 'unitId', 'assignedFlatId',
+          'authorizedFlatIds', 'authorizedUnitIds', 'authorizedFlats',
+          'userId', 'ownerId', 'residentId', 'uid', 'createdBy', 'firebaseAuthUid',
+          'vehicleType', 'type', 'vehicleNumber', 'plateNumber', 'registrationNumber'
+        ]);
     }
 
 
@@ -983,25 +989,23 @@ function securityCanAccessCommunity(communityId) {
           )
         );
 
-      allow update: if residentOwns(resource.data)
-        && contentIdentityUnchanged()
-        && !request.resource.data.diff(resource.data).affectedKeys().hasAny([
-          'flatId', 'unitId', 'assignedFlatId',
-          'authorizedFlatIds', 'authorizedUnitIds', 'authorizedFlats'
-        ]);
-      allow update: if
-        hasAdminProfile()
-        && ('communityId' in resource.data)
-        && adminCanAccessCommunity(resource.data.communityId);
+      allow update: if (
+          (hasUserProfile() && residentOwns(resource.data)
+            && contentIdentityUnchanged()
+            && !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+              'flatId', 'unitId', 'assignedFlatId',
+              'authorizedFlatIds', 'authorizedUnitIds', 'authorizedFlats'
+            ]))
+          || (hasAdminProfile()
+            ? adminCanAccessCommunity(resource.data.get('communityId', '')) : false)
+        ) && vehicleParkingIdentityUnchanged(vehicleId);
 
       allow delete: if (
-          residentOwns(resource.data)
-          || (
-            ('communityId' in resource.data)
-            && adminCanAccessCommunity(resource.data.communityId)
-          )
-        )
-        && !vehicleHasParkingAssociation(resource.data, vehicleId);
+          (hasUserProfile() ? residentOwns(resource.data) : false)
+          || (hasAdminProfile()
+            ? adminCanAccessCommunity(resource.data.get('communityId', '')) : false)
+        ) && !vehicleHasParkingAssociation(resource.data, vehicleId);
+
     }
 
     // ============================================================
