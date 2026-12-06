@@ -80,15 +80,15 @@ service cloud.firestore {
     }
 
     function adminCanAccessCommunity(communityId) {
-      let profile = adminProfile();
-      return phoneMatchesProfile(profile)
-        && profile.uid == request.auth.uid
-        && profile.role == 'admin'
-        && profile.isActive == true
-        && profile.authorizedCommunityIds is list
-        && profile.authorizedCommunityIds.size() > 0
+      return hasAdminProfile()
+        && phoneMatchesProfile(adminProfile())
+        && adminProfile().uid == request.auth.uid
+        && adminProfile().role == 'admin'
+        && adminProfile().isActive == true
+        && adminProfile().authorizedCommunityIds is list
+        && adminProfile().authorizedCommunityIds.size() > 0
         && communityId is string
-        && communityId in profile.authorizedCommunityIds
+        && communityId in adminProfile().authorizedCommunityIds
         && activeCommunity(communityId);
     }
 
@@ -397,6 +397,53 @@ function securityCanAccessCommunity(communityId) {
         && approvedResidentProfile(profile)
         && ('communityId' in data)
         && data.communityId == profile.communityId;
+    }
+
+    function residentCanReadParkingSlot(data) {
+      let profile = userProfile();
+      let profileFlatId = profile.get('flatId', '');
+      let profileUnitId = profile.get('unitId', '');
+      let allocatedFlatId = data.get('allocatedFlatId', '');
+      let legacyFlatId = data.get('flatId', '');
+      let legacyUnitId = data.get('unitId', '');
+
+      return ('communityId' in data)
+        && data.communityId is string
+        && residentCanAccessCommunity(data.communityId)
+        && (
+          (
+            profileFlatId is string
+            && profileFlatId.size() > 0
+            && (
+              profileFlatId == allocatedFlatId
+              || profileFlatId == legacyFlatId
+              || profileFlatId == legacyUnitId
+            )
+          )
+          || (
+            profileUnitId is string
+            && profileUnitId.size() > 0
+            && (
+              profileUnitId == allocatedFlatId
+              || profileUnitId == legacyFlatId
+              || profileUnitId == legacyUnitId
+            )
+          )
+        );
+    }
+
+    function vehicleHasParkingAssociation(data, vehicleId) {
+      let indexId = data.communityId + "__" + vehicleId;
+      return ('communityId' in data)
+        && data.communityId is string
+        && data.communityId.size() > 0
+        && vehicleId is string
+        && vehicleId.size() > 0
+        && indexId is string
+        && indexId.size() > 0
+        && exists(
+          /databases/$(database)/documents/parkingVehicleSlotIndex/$(indexId)
+        );
     }
 
 
@@ -927,17 +974,24 @@ function securityCanAccessCommunity(communityId) {
         );
 
       allow update: if residentOwns(resource.data)
-        || residentSameFlat(resource.data)
-        || (
-          ('communityId' in resource.data)
-          && adminCanAccessCommunity(resource.data.communityId)
-        );
+        && contentIdentityUnchanged()
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+          'flatId', 'unitId', 'assignedFlatId',
+          'authorizedFlatIds', 'authorizedUnitIds', 'authorizedFlats'
+        ]);
+      allow update: if
+        hasAdminProfile()
+        && ('communityId' in resource.data)
+        && adminCanAccessCommunity(resource.data.communityId);
 
-      allow delete: if residentOwns(resource.data)
-        || (
-          ('communityId' in resource.data)
-          && adminCanAccessCommunity(resource.data.communityId)
-        );
+      allow delete: if (
+          residentOwns(resource.data)
+          || (
+            ('communityId' in resource.data)
+            && adminCanAccessCommunity(resource.data.communityId)
+          )
+        )
+        && !vehicleHasParkingAssociation(resource.data, vehicleId);
     }
 
     // ============================================================
@@ -2214,12 +2268,22 @@ function securityCanAccessCommunity(communityId) {
     match /parkingSlots/{slotId} {
       allow read: if
         ('communityId' in resource.data)
-        && (adminCanAccessCommunity(resource.data.communityId)
-          || residentCanAccessCommunity(resource.data.communityId));
+        && (
+          adminCanAccessCommunity(resource.data.communityId)
+          || residentCanReadParkingSlot(resource.data)
+        );
 
       // Slot allocation/unallocation and vehicle association are handled by
       // trusted callables with transactional uniqueness and limit checks.
       allow create, update, delete: if false;
+    }
+
+    match /parkingFlatAllocations/{allocationId} {
+      allow read, write: if false;
+    }
+
+    match /parkingVehicleSlotIndex/{indexId} {
+      allow read, write: if false;
     }
 
 

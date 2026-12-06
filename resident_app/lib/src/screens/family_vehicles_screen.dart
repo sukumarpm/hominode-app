@@ -11,18 +11,21 @@ import '../services/family_firestore_service.dart';
 import '../services/vehicle_firestore_service.dart';
 import '../widgets/confirm_delete_dialog.dart';
 import '../widgets/family_card.dart';
+import '../widgets/resident_my_parking_tab.dart';
 import '../widgets/vehicle_card.dart';
 import '../widgets/resident_visitor_page_background.dart';
 
 class FamilyVehiclesScreen extends StatefulWidget {
-  const FamilyVehiclesScreen({super.key});
+  const FamilyVehiclesScreen({super.key, this.initialTab = 0});
+
+  final int initialTab;
 
   @override
   State<FamilyVehiclesScreen> createState() => _FamilyVehiclesScreenState();
 }
 
 class _FamilyVehiclesScreenState extends State<FamilyVehiclesScreen> {
-  int _selectedTab = 0; // 0: Family Members, 1: Vehicles
+  late int _selectedTab; // 0: Family Members, 1: Vehicles, 2: My Parking
   List<FamilyMember> _familyMembers = [];
   List<Vehicle> _vehicles = [];
   bool _isLoading = true;
@@ -33,6 +36,7 @@ class _FamilyVehiclesScreenState extends State<FamilyVehiclesScreen> {
   @override
   void initState() {
     super.initState();
+    _selectedTab = widget.initialTab.clamp(0, 2);
     _loadData();
   }
 
@@ -51,7 +55,7 @@ class _FamilyVehiclesScreenState extends State<FamilyVehiclesScreen> {
         });
       }
     } catch (e) {
-      print('❌ Error loading data: $e');
+      debugPrint('❌ Error loading data: $e');
       if (mounted) {
         setState(() => _isLoading = false);
       }
@@ -68,7 +72,7 @@ class _FamilyVehiclesScreenState extends State<FamilyVehiclesScreen> {
         elevation: 0,
         surfaceTintColor: Colors.transparent,
         title: Text(
-          'family_vehicles'.tr(),
+          _selectedTab == 2 ? 'my_parking'.tr() : 'family_vehicles'.tr(),
           style: TextStyle(
             color: const Color(0xFF172B4D),
             fontSize: 20.sp,
@@ -83,15 +87,22 @@ class _FamilyVehiclesScreenState extends State<FamilyVehiclesScreen> {
             children: [
               SizedBox(height: 20.h),
               AppSegmentedControl(
-                segments: ['family_members'.tr(), 'vehicles'.tr()],
+                segments: [
+                  'family_members'.tr(),
+                  'vehicles'.tr(),
+                  'my_parking'.tr(),
+                ],
                 selectedIndex: _selectedTab,
+                scrollable: true,
                 onChanged: (index) {
                   setState(() => _selectedTab = index);
                 },
               ),
               SizedBox(height: 20.h),
-              _buildSectionHeader(),
-              SizedBox(height: 16.h),
+              if (_selectedTab != 2) ...[
+                _buildSectionHeader(),
+                SizedBox(height: 16.h),
+              ],
               Expanded(
                 child: AnimatedSwitcher(
                   duration: const Duration(milliseconds: 250),
@@ -153,6 +164,12 @@ class _FamilyVehiclesScreenState extends State<FamilyVehiclesScreen> {
   }
 
   Widget _buildContent() {
+    if (_selectedTab == 2) {
+      return ResidentMyParkingTab(
+        onManageVehicles: () => setState(() => _selectedTab = 1),
+      );
+    }
+
     if (_isLoading) {
       return const Center(
         child: CircularProgressIndicator(
