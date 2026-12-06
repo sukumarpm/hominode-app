@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../admin_residents_page_firestore.dart';
 import '../billing_screen.dart';
+import '../manage_buildings_page.dart';
 import '../complaint_management_screen.dart';
 import '../visitor_management_screen.dart';
 import '../services/dashboard_service.dart';
@@ -48,6 +50,14 @@ class AdminHomeStatistics extends StatelessWidget {
                       label: 'Total\nResidents',
                       subtitle: 'Active users',
                       subtitleColor: const Color(0xFF2F61D7),
+                      onTap: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (context) => const AdminResidentsPageFirestore(),
+                          ),
+                        );
+                      },
                     ),
                   ),
                   SizedBox(width: 6.w),
@@ -60,6 +70,14 @@ class AdminHomeStatistics extends StatelessWidget {
                       label: 'Total Flats',
                       subtitle: 'All units',
                       subtitleColor: const Color(0xFF19956F),
+                      onTap: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (context) => const ManageBuildingsPage(),
+                          ),
+                        );
+                      },
                     ),
                   ),
                   SizedBox(width: 6.w),
@@ -77,7 +95,7 @@ class AdminHomeStatistics extends StatelessWidget {
                           context,
                           MaterialPageRoute(
                             builder: (context) =>
-                                const VisitorManagementScreen(),
+                                const VisitorManagementScreen(initialTab: 3),
                           ),
                         );
                       },
@@ -143,7 +161,7 @@ class AdminHomeStatistics extends StatelessWidget {
     required String label,
     required String subtitle,
     required Color subtitleColor,
-    VoidCallback? onTap,
+    required VoidCallback onTap,
   }) {
     return Material(
       color: Colors.transparent,

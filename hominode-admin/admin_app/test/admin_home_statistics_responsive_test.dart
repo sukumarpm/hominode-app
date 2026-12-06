@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:admin_app/admin_residents_page_firestore.dart';
 import 'package:admin_app/billing_screen.dart';
+import 'package:admin_app/manage_buildings_page.dart';
 import 'package:admin_app/complaint_management_screen.dart';
 import 'package:admin_app/services/dashboard_service.dart';
 import 'package:admin_app/visitor_management_screen.dart';
@@ -206,19 +208,12 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('statistics keep their existing navigation destinations', (
+  testWidgets('all five statistics open their navigation destinations', (
     tester,
   ) async {
     final routes = _Routes();
     await mount(tester, const Size(600, 960), routes: routes);
-    for (var i = 0; i < 2; i++) {
-      final tile = find.ancestor(
-        of: find.text(_labels[i]),
-        matching: find.byType(InkWell),
-      );
-      expect(tester.widget<InkWell>(tile).onTap, isNull);
-    }
-    for (var i = 2; i < 5; i++) {
+    for (var i = 0; i < 5; i++) {
       await tester.tap(find.text(_labels[i]));
       final route = routes.pushed.last as MaterialPageRoute;
       final destination = route.builder(
@@ -227,10 +222,16 @@ void main() {
       expect(
         destination,
         [
-          isA<VisitorManagementScreen>(),
+          isA<AdminResidentsPageFirestore>(),
+          isA<ManageBuildingsPage>(),
+          isA<VisitorManagementScreen>().having(
+            (screen) => screen.initialTab,
+            'initialTab',
+            3,
+          ),
           isA<ComplaintManagementScreen>(),
           isA<BillingScreen>(),
-        ][i - 2],
+        ][i],
       );
       // Inspect the real route before rendering it; no Firebase-backed screen
       // or backend operation is started by this layout/navigation test.

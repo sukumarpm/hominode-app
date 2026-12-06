@@ -1898,7 +1898,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
             children: [
               _buildQuickActionCard(
                 icon: Icons.apartment_rounded,
-                label: 'Add Building',
+                label: 'Buildings',
                 color: const Color(0xFF2F61D7),
                 bgColor: const Color(0xFFEAF0FF),
                 onTap: () {
@@ -1912,7 +1912,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
               ),
               _buildQuickActionCard(
                 icon: Icons.receipt_long_rounded,
-                label: 'Add Bill',
+                label: 'Billing',
                 color: const Color(0xFF12966F),
                 bgColor: const Color(0xFFE4F8EF),
                 onTap: () {
@@ -1926,14 +1926,15 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
               ),
               _buildQuickActionCard(
                 icon: Icons.how_to_reg_rounded,
-                label: 'Approve Visitor',
+                label: 'Visitor Approvals',
                 color: const Color(0xFFF0A11C),
                 bgColor: const Color(0xFFFFF2DD),
                 onTap: () {
                   Navigator.push(
                     context,
                     MaterialPageRoute(
-                      builder: (context) => const VisitorManagementScreen(),
+                      builder: (context) =>
+                          const VisitorManagementScreen(initialTab: 3),
                     ),
                   );
                 },
