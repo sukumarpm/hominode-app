@@ -98,6 +98,15 @@ class _AddParkingSlotModalState extends State<AddParkingSlotModal> {
       );
       return;
     }
+    if (_selectedBuildingId.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please select a building'),
+          backgroundColor: Color(0xFFEF4444),
+        ),
+      );
+      return;
+    }
 
     setState(() => _isLoading = true);
 
@@ -298,6 +307,65 @@ class _AddParkingSlotModalState extends State<AddParkingSlotModal> {
                         setState(() => _selectedVehicleType = value);
                       }
                     },
+                  ),
+                ),
+                SizedBox(height: 20.h),
+
+                Text(
+                  'Building',
+                  style: TextStyle(
+                    fontSize: 14.sp,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.grey[700],
+                  ),
+                ),
+                SizedBox(height: 8.h),
+                Container(
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF9FAFB),
+                    borderRadius: BorderRadius.circular(12.r),
+                    border: Border.all(
+                      color: const Color(0xFFE5E7EB),
+                      width: 1,
+                    ),
+                  ),
+                  child: DropdownButtonFormField<String>(
+                    initialValue: _selectedBuildingId.isEmpty
+                        ? null
+                        : _selectedBuildingId,
+                    decoration: InputDecoration(
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12.r),
+                        borderSide: BorderSide.none,
+                      ),
+                      filled: true,
+                      fillColor: Colors.transparent,
+                      contentPadding: EdgeInsets.symmetric(
+                        horizontal: 16.w,
+                        vertical: 14.h,
+                      ),
+                    ),
+                    hint: const Text('Select building'),
+                    items: _adminBuildingIds
+                        .map(
+                          (buildingId) => DropdownMenuItem(
+                            value: buildingId,
+                            child: Text(
+                              buildingId,
+                              style: TextStyle(
+                                fontSize: 14.sp,
+                                color: const Color(0xFF111827),
+                              ),
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: _isLoading
+                        ? null
+                        : (value) {
+                            if (value == null) return;
+                            setState(() => _selectedBuildingId = value);
+                          },
                   ),
                 ),
                 SizedBox(height: 20.h),

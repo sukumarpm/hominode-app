@@ -697,7 +697,9 @@ class ParkingSlotModel {
   final String allocationStatus; // Canonical: 'assigned' or 'unassigned'
   final String? allocatedFlatId;
   final String? allocatedUnitLabel;
+  final String? allocatedBuildingId;
   final String? vehicleId;
+  final String? vehicleNumber;
   final String? userId;
   final String? residentUserId;
   final String notes;
@@ -712,7 +714,9 @@ class ParkingSlotModel {
     required this.allocationStatus,
     this.allocatedFlatId,
     this.allocatedUnitLabel,
+    this.allocatedBuildingId,
     this.vehicleId,
+    this.vehicleNumber,
     this.userId,
     this.residentUserId,
     this.notes = '',
@@ -734,13 +738,31 @@ class ParkingSlotModel {
               .toString(),
       allocatedFlatId: data['allocatedFlatId'] ?? data['flatId'] ?? data['unitId'],
       allocatedUnitLabel: data['allocatedUnitLabel'],
+      allocatedBuildingId: data['allocatedBuildingId'],
       vehicleId: data['vehicleId'],
+      vehicleNumber: data['vehicleNumber'] ?? data['plateNumber'],
       userId: data['userId'],
       residentUserId: data['residentUserId'],
       notes: data['notes'] ?? '',
       createdAt: (data['createdAt'] as Timestamp?)?.toDate(),
     );
   }
+
+  String get canonicalSlotType {
+    final normalized = slotType.trim().toLowerCase();
+    if (normalized == 'car') return 'Car';
+    if (normalized == 'bike' ||
+        normalized == 'scooter' ||
+        normalized == 'two wheeler' ||
+        normalized == 'twowheeler') {
+      return 'Two Wheeler';
+    }
+    return slotType.trim().isEmpty ? 'Two Wheeler' : slotType.trim();
+  }
+
+  bool get isAssigned =>
+      allocationStatus.toLowerCase() == 'assigned' ||
+      status.toLowerCase() == 'occupied';
 
   bool get isOccupied =>
       allocationStatus.toLowerCase() == 'assigned' ||
@@ -765,6 +787,12 @@ class VehicleModel {
   final String vehicleType;
   final String userId;
   final String buildingId;
+  final String? flatId;
+  final String? unitId;
+  final String? assignedFlatId;
+  final List<String> authorizedFlatIds;
+  final List<String> authorizedUnitIds;
+  final List<String> authorizedFlats;
   final String color;
   final DateTime? registrationDate;
 
@@ -774,6 +802,12 @@ class VehicleModel {
     required this.vehicleType,
     required this.userId,
     required this.buildingId,
+    this.flatId,
+    this.unitId,
+    this.assignedFlatId,
+    this.authorizedFlatIds = const [],
+    this.authorizedUnitIds = const [],
+    this.authorizedFlats = const [],
     this.color = '',
     this.registrationDate,
   });
@@ -786,9 +820,35 @@ class VehicleModel {
       vehicleType: data['vehicleType'] ?? data['type'] ?? '',
       userId: data['userId'] ?? '',
       buildingId: data['buildingId'] ?? '',
+      flatId: data['flatId']?.toString(),
+      unitId: data['unitId']?.toString(),
+      assignedFlatId: data['assignedFlatId']?.toString(),
+      authorizedFlatIds: _parseStringList(data['authorizedFlatIds']),
+      authorizedUnitIds: _parseStringList(data['authorizedUnitIds']),
+      authorizedFlats: _parseStringList(data['authorizedFlats']),
       color: data['color'] ?? '',
       registrationDate: (data['registrationDate'] as Timestamp?)?.toDate(),
     );
+  }
+
+  static List<String> _parseStringList(dynamic raw) {
+    if (raw is! List) return const [];
+    return raw
+        .map((item) => item?.toString().trim() ?? '')
+        .where((item) => item.isNotEmpty)
+        .toList();
+  }
+
+  String get canonicalVehicleType {
+    final normalized = vehicleType.trim().toLowerCase();
+    if (normalized == 'car') return 'Car';
+    if (normalized == 'bike' ||
+        normalized == 'scooter' ||
+        normalized == 'two wheeler' ||
+        normalized == 'twowheeler') {
+      return 'Two Wheeler';
+    }
+    return vehicleType.trim().isEmpty ? 'Two Wheeler' : vehicleType.trim();
   }
 }
 
