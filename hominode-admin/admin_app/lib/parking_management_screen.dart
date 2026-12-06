@@ -4,7 +4,7 @@ import 'package:flutter/services.dart';
 
 import 'desktop/admin_desktop_page_frame.dart';
 import 'widgets/standard_bottom_nav.dart';
-import 'widgets/standard_header.dart';
+import 'theme/hominode_theme.dart';
 import 'widgets/add_parking_slot_modal.dart';
 import 'widgets/parking_assignment_modal.dart';
 import 'widgets/parking_slot_illustrations.dart';
@@ -123,16 +123,62 @@ class _ParkingManagementScreenEnhancedState
 
     return Scaffold(
       backgroundColor: const Color(0xFFF7F7F7),
-      body: CustomScrollView(
-        physics: const BouncingScrollPhysics(),
-        slivers: [
-          const StandardHeader(title: 'Parking Management'),
-          SliverToBoxAdapter(child: _buildContent(showMobileHeader: true)),
-        ],
+      body: SafeArea(
+        bottom: false, // The bottom navigation owns its safe inset.
+        child: CustomScrollView(
+          physics: const BouncingScrollPhysics(),
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          slivers: [
+            SliverToBoxAdapter(child: _buildMobileHeader()),
+            SliverToBoxAdapter(child: _buildContent(showMobileHeader: true)),
+          ],
+        ),
       ),
       bottomNavigationBar: const StandardBottomNav(selectedIndex: 5),
     );
   }
+
+  // Natural height lets the title wrap without a collapsing toolbar clipping it.
+  Widget _buildMobileHeader() => Container(
+        padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 16.h),
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [HominodeTheme.navy, HominodeTheme.blue, HominodeTheme.teal],
+          ),
+        ),
+        child: Row(
+          children: [
+            Container(
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.2),
+                borderRadius: BorderRadius.circular(12.r),
+              ),
+              child: IconButton(
+                tooltip: 'Back',
+                onPressed: () => Navigator.pop(context),
+                icon: Icon(Icons.arrow_back_ios_new, color: Colors.white, size: 20.w),
+              ),
+            ),
+            SizedBox(width: 16.w),
+            Expanded(
+              child: Semantics(
+                header: true,
+                child: Text(
+                  'Parking Management',
+                  softWrap: true,
+                  style: TextStyle(
+                    fontSize: 20.sp,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
 
   Stream<List<ParkingSlotModel>> _parkingSlotsStream() =>
       widget.parkingSlotsStream ?? _parkingService.getParkingSlots();
@@ -206,8 +252,10 @@ class _ParkingManagementScreenEnhancedState
                       SizedBox(height: 14.h),
                       _buildSummaryCards(slots),
                       SizedBox(height: 14.h),
-                      _buildUnauthorizedVehicleAlert(violations),
-                      SizedBox(height: 14.h),
+                      if (violations.isNotEmpty) ...[
+                        _buildUnauthorizedVehicleAlert(violations),
+                        SizedBox(height: 14.h),
+                      ],
                       _buildTabBar(),
                       SizedBox(height: 14.h),
                       _buildTabContent(
@@ -219,7 +267,7 @@ class _ParkingManagementScreenEnhancedState
                         buildingNames: buildingNames,
                         flatAllocationCounts: allocationCounts,
                       ),
-                      SizedBox(height: showMobileHeader ? 90.h : 20.h),
+                      if (!showMobileHeader) SizedBox(height: 20.h),
                     ],
                   ),
                 );
@@ -507,7 +555,7 @@ class _ParkingManagementScreenEnhancedState
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _buildSlotFilterControls(buildings),
-            SizedBox(height: 12.h),
+            SizedBox(height: 8.h),
             _buildSlotsTab(
               filteredSlots: filteredSlots,
               allVehicles: vehicles,
@@ -532,7 +580,11 @@ class _ParkingManagementScreenEnhancedState
             DropdownButtonFormField<String>(
               isExpanded: true,
               initialValue: _slotTypeFilter,
-              decoration: const InputDecoration(border: OutlineInputBorder()),
+              decoration: const InputDecoration(
+                labelText: 'Parking category',
+                floatingLabelBehavior: FloatingLabelBehavior.always,
+                border: OutlineInputBorder(),
+              ),
               hint: const Text('Category'),
               items: const [
                 DropdownMenuItem(value: 'All', child: Text('All')),
@@ -550,7 +602,11 @@ class _ParkingManagementScreenEnhancedState
             DropdownButtonFormField<String>(
               isExpanded: true,
               initialValue: _assignmentFilter,
-              decoration: const InputDecoration(border: OutlineInputBorder()),
+              decoration: const InputDecoration(
+                labelText: 'Assignment status',
+                floatingLabelBehavior: FloatingLabelBehavior.always,
+                border: OutlineInputBorder(),
+              ),
               hint: const Text('Assignment'),
               items: const [
                 DropdownMenuItem(value: 'All', child: Text('All')),
@@ -568,7 +624,11 @@ class _ParkingManagementScreenEnhancedState
             DropdownButtonFormField<String>(
               isExpanded: true,
               initialValue: _buildingFilter,
-              decoration: const InputDecoration(border: OutlineInputBorder()),
+              decoration: const InputDecoration(
+                labelText: 'Building',
+                floatingLabelBehavior: FloatingLabelBehavior.always,
+                border: OutlineInputBorder(),
+              ),
               hint: const Text('Building'),
               items: [
                 const DropdownMenuItem(value: 'All', child: Text('All')),
@@ -589,9 +649,9 @@ class _ParkingManagementScreenEnhancedState
           if (constraints.maxWidth < 560.w) {
             return Column(
               children: [
-                for (final filter in filters) ...[
-                  SizedBox(width: double.infinity, child: filter),
-                  SizedBox(height: 10.h),
+                for (var index = 0; index < filters.length; index++) ...[
+                  if (index > 0) SizedBox(height: 10.h),
+                  SizedBox(width: double.infinity, child: filters[index]),
                 ],
               ],
             );
@@ -623,6 +683,8 @@ class _ParkingManagementScreenEnhancedState
     }
 
     return ListView.builder(
+      primary: false,
+      padding: EdgeInsets.zero,
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
       itemCount: filteredSlots.length,
@@ -890,6 +952,8 @@ class _ParkingManagementScreenEnhancedState
     }
 
     return ListView.builder(
+      primary: false,
+      padding: EdgeInsets.zero,
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
       itemCount: filtered.length,
@@ -958,6 +1022,8 @@ class _ParkingManagementScreenEnhancedState
     }
 
     return ListView.builder(
+      primary: false,
+      padding: EdgeInsets.zero,
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
       itemCount: violations.length,
