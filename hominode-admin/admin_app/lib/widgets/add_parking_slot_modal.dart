@@ -59,7 +59,7 @@ class _AddParkingSlotModalState extends State<AddParkingSlotModal> {
   bool _isLoading = false;
   List<String> _adminBuildingIds = [];
 
-  final List<String> _vehicleTypes = ['Car', 'Bike', 'Scooter'];
+  final List<String> _vehicleTypes = ['Car', 'Two Wheeler'];
 
   @override
   void initState() {

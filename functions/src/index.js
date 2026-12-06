@@ -52,6 +52,14 @@ const {
 const {
   createCommunityCore,
 } = require("./create_community");
+const {
+  createParkingSlotCore,
+  updateParkingSlotMetadataCore,
+  deleteParkingSlotCore,
+  allocateParkingSlotCore,
+  unallocateParkingSlotCore,
+  setParkingSlotVehicleAssociationCore,
+} = require("./parking_allocation");
 
 const {
   updateCommunityCore,
@@ -936,6 +944,30 @@ exports.reconcileBuilding = appCheckedCallable(
 exports.renameUnit = appCheckedCallable(
   renameUnitCore,
   "Unable to rename unit."
+);
+exports.createParkingSlot = appCheckedCallable(
+  createParkingSlotCore,
+  "Parking slot could not be created.",
+);
+exports.updateParkingSlotMetadata = appCheckedCallable(
+  updateParkingSlotMetadataCore,
+  "Parking slot metadata could not be updated.",
+);
+exports.deleteParkingSlot = appCheckedCallable(
+  deleteParkingSlotCore,
+  "Parking slot could not be deleted.",
+);
+exports.allocateParkingSlot = appCheckedCallable(
+  allocateParkingSlotCore,
+  "Parking slot could not be allocated.",
+);
+exports.unallocateParkingSlot = appCheckedCallable(
+  unallocateParkingSlotCore,
+  "Parking slot could not be unallocated.",
+);
+exports.setParkingSlotVehicleAssociation = appCheckedCallable(
+  setParkingSlotVehicleAssociationCore,
+  "Parking slot vehicle association could not be updated.",
 );
 
 exports.listAssignableResidentOnboardings = appCheckedCallable(

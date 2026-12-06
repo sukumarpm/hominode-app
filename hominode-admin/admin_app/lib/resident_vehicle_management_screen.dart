@@ -215,7 +215,7 @@ class _ResidentVehicleManagementScreenState
                     value: _selectedVehicleType,
                     isExpanded: true,
                     underline: const SizedBox.shrink(),
-                    items: ['Car', 'Bike', 'Scooter']
+                    items: ['Car', 'Two Wheeler']
                         .map(
                           (type) => DropdownMenuItem(
                             value: type,

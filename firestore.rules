@@ -2207,6 +2207,21 @@ function securityCanAccessCommunity(communityId) {
         && adminCanAccessCommunity(resource.data.communityId);
     }
 
+    // ============================================================
+    // PARKING SLOTS (SERVER-OWNED ALLOCATION WRITES)
+    // ============================================================
+
+    match /parkingSlots/{slotId} {
+      allow read: if
+        ('communityId' in resource.data)
+        && (adminCanAccessCommunity(resource.data.communityId)
+          || residentCanAccessCommunity(resource.data.communityId));
+
+      // Slot allocation/unallocation and vehicle association are handled by
+      // trusted callables with transactional uniqueness and limit checks.
+      allow create, update, delete: if false;
+    }
+
 
     // ============================================================
     // REMAINING TENANT COLLECTIONS
@@ -2226,7 +2241,7 @@ function securityCanAccessCommunity(communityId) {
 
       function adminManagedCollection() {
         return collectionName in [
-          'parcels', 'staff', 'parkingSlots', 'parking_violations', 'vendors',
+          'parcels', 'staff', 'parking_violations', 'vendors',
           'broadcasts', 'announcements',
           'posters', 'pinnedPosts'
         ];

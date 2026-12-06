@@ -185,8 +185,7 @@ class _ParkingManagementScreenEnhancedState
             final vehicles = vehiclesSnapshot.data ?? [];
 
             final totalSlots = slots.length;
-            final occupiedSlots = slots.where((s) => s.isOccupied).length;
-            final vacantSlots = totalSlots - occupiedSlots;
+            final assignedSlots = slots.where((s) => s.isOccupied).length;
 
             return Padding(
               padding: EdgeInsets.symmetric(horizontal: 16.w),
@@ -203,8 +202,8 @@ class _ParkingManagementScreenEnhancedState
                   SizedBox(width: 12.w),
                   Expanded(
                     child: _buildStatCard(
-                      'Occupied',
-                      occupiedSlots.toString(),
+                      'Assigned',
+                      assignedSlots.toString(),
                       const Color(0xFF16A34A),
                       Icons.check_circle,
                     ),
@@ -458,7 +457,7 @@ class _ParkingManagementScreenEnhancedState
     final statusColor = isOccupied
         ? const Color(0xFF16A34A)
         : const Color(0xFF9CA3AF);
-    final statusLabel = isOccupied ? 'Occupied' : 'Vacant';
+    final statusLabel = isOccupied ? 'Assigned' : 'Unassigned';
 
     return Container(
       margin: EdgeInsets.only(bottom: 12.h),
@@ -861,7 +860,7 @@ class _ParkingManagementScreenEnhancedState
       await _parkingService.removeVehicleFromSlot(slotId);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Vehicle removed from slot')),
+          const SnackBar(content: Text('Parking slot unassigned')),
         );
       }
     } catch (e) {

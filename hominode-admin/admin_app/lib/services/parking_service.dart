@@ -1,5 +1,6 @@
 import '../utils/resident_phone.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'admin_service.dart';
 import 'notification_firestore_service.dart';
 import '../models/notification_models.dart';
@@ -7,9 +8,15 @@ import '../models/notification_models.dart';
 /// Parking Service - Complete parking management with Firestore integration
 /// Firestore Structure:
 /// vehicles: { vehicleId, userId, buildingId, vehicleNumber, vehicleType, color }
-/// parkingSlots: { slotId, buildingId, slotNumber, slotType, status, vehicleId, userId }
+/// parkingSlots: {
+///   slotId, buildingId, slotNumber, slotType, allocationStatus, allocatedFlatId,
+///   vehicleId, userId, residentUserId
+/// }
 class ParkingService {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+  final FirebaseFunctions _functions = FirebaseFunctions.instanceFor(
+    region: 'asia-southeast1',
+  );
   final AdminService _adminService = AdminService();
   final NotificationFirestoreService _notificationService =
       NotificationFirestoreService();
@@ -19,6 +26,42 @@ class ParkingService {
   static const String _vehiclesCollection = 'vehicles';
   static const String _parkingViolationsCollection = 'parking_violations';
 
+  String _normalizeParkingCategory(String raw) {
+    final normalized = raw.trim().toLowerCase();
+    if (normalized == 'car') {
+      return 'Car';
+    }
+    if (normalized == 'two wheeler' ||
+        normalized == 'twowheeler' ||
+        normalized == 'bike' ||
+        normalized == 'scooter') {
+      return 'Two Wheeler';
+    }
+    throw Exception('Parking category must be Car or Two Wheeler');
+  }
+
+  Map<String, dynamic> _callableResponse(dynamic response, String operationName) {
+    if (response is Map) {
+      return response.map(
+        (key, value) => MapEntry(key.toString(), value),
+      );
+    }
+    throw StateError('$operationName returned an invalid response.');
+  }
+
+  Future<String> _resolveResidentFlatId(String userId) async {
+    final userDoc = await _firestore.collection('users').doc(userId).get();
+    if (!userDoc.exists) {
+      throw Exception('Resident not found for parking allocation');
+    }
+    final data = userDoc.data() ?? <String, dynamic>{};
+    final flatId = (data['flatId'] ?? data['unitId'])?.toString().trim() ?? '';
+    if (flatId.isEmpty) {
+      throw Exception('Resident is not assigned to a flat');
+    }
+    return flatId;
+  }
+
   // ============================================================================
   // PARKING SLOTS OPERATIONS
   // ============================================================================
@@ -26,7 +69,7 @@ class ParkingService {
   /// Create a new parking slot
   Future<String> createParkingSlot({
     required String slotNumber,
-    required String slotType, // 'Car', 'Bike', 'Scooter'
+    required String slotType,
     required String buildingId,
     String? notes,
   }) async {
@@ -46,36 +89,26 @@ class ParkingService {
       if (slotNumber.isEmpty || slotType.isEmpty) {
         throw Exception('Slot number and slot type are required');
       }
+      final normalizedSlotType = _normalizeParkingCategory(slotType);
       print('✅ STEP 2 PASSED: Data validated');
 
-      // STEP 3: Create Parking Slot
-      print('📝 STEP 3: Creating parking slot...');
-      final adminProfile = await _adminService.getAdminProfile();
-      final buildingIds = await _adminService.getAdminBuildingIds();
-
-      final docRef = await _firestore.collection(_parkingSlotsCollection).add({
-        'slotNumber': slotNumber,
-        'slotType': slotType,
+      // STEP 3: Create Parking Slot via trusted callable
+      print('📝 STEP 3: Creating parking slot via backend callable...');
+      final result = await _functions.httpsCallable('createParkingSlot').call({
+        'slotNumber': slotNumber.trim(),
+        'slotType': normalizedSlotType,
         'buildingId': buildingId,
-        'status': 'vacant', // 'vacant' or 'occupied'
-        'vehicleId': null,
-        'userId': null,
         'notes': notes ?? '',
-        // Multi-tenancy fields
-        'adminId': adminId,
-        'communityId': _adminService.requireCurrentCommunityId(),
-        'buildingIds': buildingIds,
-        'adminName': adminProfile?['name'] ?? '',
-        'adminEmail': adminProfile?['email'] ?? '',
-        'adminPhone': adminProfile?['phone'] ?? '',
-        'organization': adminProfile?['organization'] ?? '',
-        'createdAt': FieldValue.serverTimestamp(),
-        'updatedAt': FieldValue.serverTimestamp(),
       });
+      final payload = _callableResponse(result.data, 'createParkingSlot');
+      final slotId = payload['slotId']?.toString().trim() ?? '';
+      if (slotId.isEmpty) {
+        throw StateError('Parking slot creation returned no slotId.');
+      }
       print('✅ STEP 3 PASSED: Parking slot created');
 
       print('✅ PARKING SLOT CREATION: COMPLETE');
-      return docRef.id;
+      return slotId;
     } catch (e) {
       print('❌ ERROR: $e');
       throw Exception('Failed to create parking slot: $e');
@@ -117,8 +150,8 @@ class ParkingService {
       final slot = ParkingSlotModel.fromFirestore(slotDoc);
       VehicleModel? vehicle;
       Map<String, dynamic>? userDetails;
+      final residentUserId = slot.userId ?? slot.residentUserId;
 
-      // Fetch vehicle details if slot is occupied
       if (slot.vehicleId != null) {
         final vehicleDoc = await _firestore
             .collection(_vehiclesCollection)
@@ -127,16 +160,15 @@ class ParkingService {
         if (vehicleDoc.exists) {
           vehicle = VehicleModel.fromFirestore(vehicleDoc);
         }
+      }
 
-        // Fetch user details if userId is available
-        if (slot.userId != null) {
-          final userDoc = await _firestore
-              .collection('users')
-              .doc(slot.userId!)
-              .get();
-          if (userDoc.exists) {
-            userDetails = userDoc.data();
-          }
+      if (residentUserId != null) {
+        final userDoc = await _firestore
+            .collection('users')
+            .doc(residentUserId)
+            .get();
+        if (userDoc.exists) {
+          userDetails = userDoc.data();
         }
       }
 
@@ -170,32 +202,28 @@ class ParkingService {
       if (adminId == null) throw Exception('Admin not logged in');
       print('✅ STEP 1 PASSED');
 
-      // STEP 2: Validate slot exists
-      print('📋 STEP 2: Validating slot...');
-      final doc = await _firestore
-          .collection(_parkingSlotsCollection)
-          .doc(slotId)
-          .get();
-      if (!doc.exists) throw Exception('Parking slot not found');
+      if (status != null || vehicleId != null || userId != null) {
+        throw Exception(
+          'Use allocation/unallocation operations to modify assignment fields.',
+        );
+      }
+
+      final normalizedSlotType = slotType == null
+          ? null
+          : _normalizeParkingCategory(slotType);
+      if (slotNumber == null && normalizedSlotType == null && notes == null) {
+        throw Exception('No updatable parking slot metadata was provided.');
+      }
+
+      // STEP 2: Update parking slot metadata through trusted callable
+      print('📋 STEP 2: Updating parking slot metadata...');
+      await _functions.httpsCallable('updateParkingSlotMetadata').call({
+        'slotId': slotId,
+        if (slotNumber != null) 'slotNumber': slotNumber.trim(),
+        if (normalizedSlotType != null) 'slotType': normalizedSlotType,
+        if (notes != null) 'notes': notes,
+      });
       print('✅ STEP 2 PASSED');
-
-      // STEP 3: Update slot
-      print('📝 STEP 3: Updating parking slot...');
-      final updates = <String, dynamic>{
-        'updatedAt': FieldValue.serverTimestamp(),
-      };
-      if (slotNumber != null) updates['slotNumber'] = slotNumber;
-      if (slotType != null) updates['slotType'] = slotType;
-      if (status != null) updates['status'] = status;
-      if (vehicleId != null) updates['vehicleId'] = vehicleId;
-      if (userId != null) updates['userId'] = userId;
-      if (notes != null) updates['notes'] = notes;
-
-      await _firestore
-          .collection(_parkingSlotsCollection)
-          .doc(slotId)
-          .update(updates);
-      print('✅ STEP 3 PASSED');
 
       print('✅ PARKING SLOT UPDATE: COMPLETE');
     } catch (e) {
@@ -215,19 +243,12 @@ class ParkingService {
       if (adminId == null) throw Exception('Admin not logged in');
       print('✅ STEP 1 PASSED');
 
-      // STEP 2: Validate slot exists
-      print('📋 STEP 2: Validating slot...');
-      final doc = await _firestore
-          .collection(_parkingSlotsCollection)
-          .doc(slotId)
-          .get();
-      if (!doc.exists) throw Exception('Parking slot not found');
+      // STEP 2: Delete slot through trusted callable
+      print('📋 STEP 2: Deleting parking slot via backend callable...');
+      await _functions.httpsCallable('deleteParkingSlot').call({
+        'slotId': slotId,
+      });
       print('✅ STEP 2 PASSED');
-
-      // STEP 3: Delete slot
-      print('📝 STEP 3: Deleting parking slot...');
-      await _firestore.collection(_parkingSlotsCollection).doc(slotId).delete();
-      print('✅ STEP 3 PASSED');
 
       print('✅ PARKING SLOT DELETION: COMPLETE');
     } catch (e) {
@@ -262,6 +283,7 @@ class ParkingService {
       if (vehicleNumber.isEmpty || vehicleType.isEmpty) {
         throw Exception('Vehicle number and type are required');
       }
+      final normalizedVehicleType = _normalizeParkingCategory(vehicleType);
       print('✅ STEP 2 PASSED');
 
       // STEP 3: Create vehicle
@@ -271,7 +293,9 @@ class ParkingService {
 
       final docRef = await _firestore.collection(_vehiclesCollection).add({
         'vehicleNumber': vehicleNumber,
-        'vehicleType': vehicleType,
+        'plateNumber': vehicleNumber,
+        'vehicleType': normalizedVehicleType,
+        'type': normalizedVehicleType,
         'userId': userId,
         'buildingId': buildingId,
         'color': color ?? '',
@@ -339,7 +363,10 @@ class ParkingService {
       final updates = <String, dynamic>{
         'updatedAt': FieldValue.serverTimestamp(),
       };
-      if (vehicleNumber != null) updates['vehicleNumber'] = vehicleNumber;
+      if (vehicleNumber != null) {
+        updates['vehicleNumber'] = vehicleNumber;
+        updates['plateNumber'] = vehicleNumber;
+      }
       if (color != null) updates['color'] = color;
 
       await _firestore
@@ -364,6 +391,41 @@ class ParkingService {
   // PARKING ASSIGNMENT OPERATIONS
   // ============================================================================
 
+  Future<Map<String, dynamic>> allocateParkingSlotToFlat({
+    required String slotId,
+    required String flatId,
+    String? vehicleId,
+  }) async {
+    final result = await _functions.httpsCallable('allocateParkingSlot').call({
+      'slotId': slotId,
+      'flatId': flatId,
+      if (vehicleId != null && vehicleId.trim().isNotEmpty)
+        'vehicleId': vehicleId.trim(),
+    });
+    return _callableResponse(result.data, 'allocateParkingSlot');
+  }
+
+  Future<Map<String, dynamic>> setParkingSlotVehicleAssociation({
+    required String slotId,
+    String? vehicleId,
+  }) async {
+    final result = await _functions
+        .httpsCallable('setParkingSlotVehicleAssociation')
+        .call({
+          'slotId': slotId,
+          if (vehicleId != null && vehicleId.trim().isNotEmpty)
+            'vehicleId': vehicleId.trim(),
+        });
+    return _callableResponse(result.data, 'setParkingSlotVehicleAssociation');
+  }
+
+  Future<Map<String, dynamic>> unallocateParkingSlot(String slotId) async {
+    final result = await _functions.httpsCallable('unallocateParkingSlot').call({
+      'slotId': slotId,
+    });
+    return _callableResponse(result.data, 'unallocateParkingSlot');
+  }
+
   /// Assign vehicle to parking slot
   Future<void> assignVehicleToSlot({
     required String slotId,
@@ -379,58 +441,48 @@ class ParkingService {
       if (adminId == null) throw Exception('Admin not logged in');
       print('✅ STEP 1 PASSED');
 
-      // STEP 2: Validate data
-      print('📋 STEP 2: Validating assignment data...');
-      final slotDoc = await _firestore
-          .collection(_parkingSlotsCollection)
-          .doc(slotId)
-          .get();
-      if (!slotDoc.exists) throw Exception('Parking slot not found');
-
-      final vehicleDoc = await _firestore
-          .collection(_vehiclesCollection)
-          .doc(vehicleId)
-          .get();
-      if (!vehicleDoc.exists) throw Exception('Vehicle not found');
-
-      // Get slot number and vehicle number for notification
-      final slotNumber = slotDoc.data()?['slotNumber'] ?? 'Unknown';
-      final vehicleNumber = vehicleDoc.data()?['vehicleNumber'] ?? 'Unknown';
+      // STEP 2: Resolve resident flat for flat-based allocation
+      print('📋 STEP 2: Resolving resident unit...');
+      final flatId = await _resolveResidentFlatId(userId);
       print('✅ STEP 2 PASSED');
 
-      // STEP 3: Update slot with vehicleId and userId
-      print('📝 STEP 3: Assigning vehicle to slot...');
-      await _firestore.collection(_parkingSlotsCollection).doc(slotId).update({
-        'vehicleId': vehicleId,
-        'userId': userId,
-        'status': 'occupied',
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
+      // STEP 3: Allocate slot to flat with optional vehicle association
+      print('📝 STEP 3: Allocating slot via backend callable...');
+      final payload = await allocateParkingSlotToFlat(
+        slotId: slotId,
+        flatId: flatId,
+        vehicleId: vehicleId,
+      );
+      final slotNumber = payload['slotNumber']?.toString() ?? 'Unknown';
+      final vehicleNumber = payload['vehicleNumber']?.toString() ?? 'Unknown';
+      final recipientId =
+          payload['userId']?.toString() ?? payload['residentUserId']?.toString();
       print('✅ STEP 3 PASSED');
 
-      // STEP 4: Notify Resident
+      // STEP 4: Notify Resident (best effort)
       print('🔔 STEP 4: Notifying resident...');
       try {
-        await _notificationService.createNotification(
-          title: 'Parking Slot Assigned',
-          message:
-              'Your vehicle $vehicleNumber has been assigned to slot $slotNumber',
-          type: NotificationType.security,
-          priority: NotificationPriority.high,
-          recipientId: userId,
-          metadata: {
-            'slotId': slotId,
-            'vehicleId': vehicleId,
-            'slotNumber': slotNumber,
-            'vehicleNumber': vehicleNumber,
-          },
-        );
-        print('✅ STEP 4 PASSED: Resident notified');
+        if (recipientId != null && recipientId.trim().isNotEmpty) {
+          await _notificationService.createNotification(
+            title: 'Parking Slot Assigned',
+            message:
+                'Your vehicle $vehicleNumber has been assigned to slot $slotNumber',
+            type: NotificationType.security,
+            priority: NotificationPriority.high,
+            recipientId: recipientId,
+            metadata: {
+              'slotId': slotId,
+              'vehicleId': vehicleId,
+              'slotNumber': slotNumber,
+              'vehicleNumber': vehicleNumber,
+            },
+          );
+          print('✅ STEP 4 PASSED: Resident notified');
+        }
       } catch (notificationError) {
         print(
           '⚠️ STEP 4 WARNING: Failed to send notification: $notificationError',
         );
-        // Don't throw - notification failure shouldn't block the operation
       }
 
       print('✅ PARKING ASSIGNMENT: COMPLETE');
@@ -451,32 +503,16 @@ class ParkingService {
       if (adminId == null) throw Exception('Admin not logged in');
       print('✅ STEP 1 PASSED');
 
-      // STEP 2: Validate slot exists and get details
-      print('📋 STEP 2: Validating slot...');
-      final doc = await _firestore
-          .collection(_parkingSlotsCollection)
-          .doc(slotId)
-          .get();
-      if (!doc.exists) throw Exception('Parking slot not found');
-
-      final slotData = doc.data();
-      final userId = slotData?['userId'];
-      final slotNumber = slotData?['slotNumber'] ?? 'Unknown';
+      // STEP 2: Unallocate slot from flat
+      print('📋 STEP 2: Clearing slot allocation...');
+      final payload = await unallocateParkingSlot(slotId);
+      final slotNumber = payload['slotNumber']?.toString() ?? 'Unknown';
+      final userId = payload['previousResidentUserId']?.toString();
       print('✅ STEP 2 PASSED');
 
-      // STEP 3: Clear vehicleId and userId, set status to vacant
-      print('📝 STEP 3: Clearing slot assignment...');
-      await _firestore.collection(_parkingSlotsCollection).doc(slotId).update({
-        'vehicleId': null,
-        'userId': null,
-        'status': 'vacant',
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
-      print('✅ STEP 3 PASSED');
-
-      // STEP 4: Notify Resident
-      print('🔔 STEP 4: Notifying resident...');
-      if (userId != null) {
+      // STEP 3: Notify Resident (best effort)
+      print('🔔 STEP 3: Notifying resident...');
+      if (userId != null && userId.trim().isNotEmpty) {
         try {
           await _notificationService.createNotification(
             title: 'Parking Slot Cleared',
@@ -486,10 +522,10 @@ class ParkingService {
             recipientId: userId,
             metadata: {'slotId': slotId, 'slotNumber': slotNumber},
           );
-          print('✅ STEP 4 PASSED: Resident notified');
+          print('✅ STEP 3 PASSED: Resident notified');
         } catch (notificationError) {
           print(
-            '⚠️ STEP 4 WARNING: Failed to send notification: $notificationError',
+            '⚠️ STEP 3 WARNING: Failed to send notification: $notificationError',
           );
         }
       }
@@ -657,9 +693,13 @@ class ParkingSlotModel {
   final String slotNumber;
   final String slotType;
   final String buildingId;
-  final String status; // 'vacant' or 'occupied'
+  final String status; // Legacy alias: 'vacant' or 'occupied'
+  final String allocationStatus; // Canonical: 'assigned' or 'unassigned'
+  final String? allocatedFlatId;
+  final String? allocatedUnitLabel;
   final String? vehicleId;
   final String? userId;
+  final String? residentUserId;
   final String notes;
   final DateTime? createdAt;
 
@@ -669,8 +709,12 @@ class ParkingSlotModel {
     required this.slotType,
     required this.buildingId,
     required this.status,
+    required this.allocationStatus,
+    this.allocatedFlatId,
+    this.allocatedUnitLabel,
     this.vehicleId,
     this.userId,
+    this.residentUserId,
     this.notes = '',
     this.createdAt,
   });
@@ -683,14 +727,24 @@ class ParkingSlotModel {
       slotType: data['slotType'] ?? '',
       buildingId: data['buildingId'] ?? '',
       status: data['status'] ?? 'vacant',
+      allocationStatus:
+          (data['allocationStatus'] ?? (data['status'] == 'occupied'
+                  ? 'assigned'
+                  : 'unassigned'))
+              .toString(),
+      allocatedFlatId: data['allocatedFlatId'] ?? data['flatId'] ?? data['unitId'],
+      allocatedUnitLabel: data['allocatedUnitLabel'],
       vehicleId: data['vehicleId'],
       userId: data['userId'],
+      residentUserId: data['residentUserId'],
       notes: data['notes'] ?? '',
       createdAt: (data['createdAt'] as Timestamp?)?.toDate(),
     );
   }
 
-  bool get isOccupied => status == 'occupied';
+  bool get isOccupied =>
+      allocationStatus.toLowerCase() == 'assigned' ||
+      status.toLowerCase() == 'occupied';
 }
 
 class ParkingSlotDetailModel {
@@ -728,8 +782,8 @@ class VehicleModel {
     final data = doc.data() as Map<String, dynamic>;
     return VehicleModel(
       id: doc.id,
-      vehicleNumber: data['vehicleNumber'] ?? '',
-      vehicleType: data['vehicleType'] ?? '',
+      vehicleNumber: data['vehicleNumber'] ?? data['plateNumber'] ?? '',
+      vehicleType: data['vehicleType'] ?? data['type'] ?? '',
       userId: data['userId'] ?? '',
       buildingId: data['buildingId'] ?? '',
       color: data['color'] ?? '',
