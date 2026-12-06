@@ -53,6 +53,7 @@ const {
   createCommunityCore,
 } = require("./create_community");
 const {
+  allocateParkingSlotIfNeededCore,
   createParkingSlotCore,
   updateParkingSlotMetadataCore,
   deleteParkingSlotCore,
@@ -956,6 +957,10 @@ exports.updateParkingSlotMetadata = appCheckedCallable(
 exports.deleteParkingSlot = appCheckedCallable(
   deleteParkingSlotCore,
   "Parking slot could not be deleted.",
+);
+exports.allocateParkingSlotIfNeeded = appCheckedCallable(
+  allocateParkingSlotIfNeededCore,
+  "Bulk parking allocation could not be completed.",
 );
 exports.allocateParkingSlot = appCheckedCallable(
   allocateParkingSlotCore,

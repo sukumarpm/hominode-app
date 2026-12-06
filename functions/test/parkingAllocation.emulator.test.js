@@ -727,3 +727,31 @@ test("concurrent allocation cannot exceed flat limit", {skip: !enabled}, async (
   assert.equal(rejected.length, 1);
   assert.equal(rejected[0].reason?.code, "failed-precondition");
 });
+
+const {allocateParkingSlotIfNeededCore} = require('../src/parking_allocation');
+test('bulk retries preserve an existing same-flat vehicle', {skip: !enabled}, async () => {
+  const f = await seedFixture();
+  await allocateParkingSlotCore({db, auth:f.adminAuth, data:{slotId:f.slotIds[0],flatId:f.flatAId,vehicleId:f.vehicleA1}});
+  await assert.rejects(allocateParkingSlotIfNeededCore({db,auth:f.adminAuth,data:{slotId:f.slotIds[0],flatId:f.flatAId,targetTotal:2}}),{code:'already-exists'});
+  assert.equal((await db.collection('parkingSlots').doc(f.slotIds[0]).get()).data().vehicleId,f.vehicleA1);
+});
+test('concurrent bulk allocations stop at target one even when community permits two', {skip: !enabled}, async () => {
+  const f=await seedFixture({maxSlotsPerFlat:2});
+  const results=await Promise.allSettled(f.slotIds.slice(0,2).map(slotId=>allocateParkingSlotIfNeededCore({db,auth:f.adminAuth,data:{slotId,flatId:f.flatAId,targetTotal:1}})));
+  assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
+  assert.equal(results.filter(r=>r.status==='rejected').length,1);
+});
+test('bulk allocation retains P1 authority, limits and strict input', {skip: !enabled}, async () => {
+  const f=await seedFixture({maxSlotsPerFlat:1});
+  for(const data of [{slotId:f.slotIds[0],flatId:f.flatAId,targetTotal:0},{slotId:f.slotIds[0],flatId:f.flatAId,targetTotal:1,vehicleId:f.vehicleA1}])
+    await assert.rejects(allocateParkingSlotIfNeededCore({db,auth:f.adminAuth,data}),{code:'invalid-argument'});
+  await assert.rejects(allocateParkingSlotIfNeededCore({db,auth:f.residentAuth,data:{slotId:f.slotIds[0],flatId:f.flatAId,targetTotal:1}}),{code:'permission-denied'});
+  await allocateParkingSlotIfNeededCore({db,auth:f.adminAuth,data:{slotId:f.slotIds[0],flatId:f.flatAId,targetTotal:1}});
+  await assert.rejects(allocateParkingSlotIfNeededCore({db,auth:f.adminAuth,data:{slotId:f.slotIds[1],flatId:f.flatAId,targetTotal:2}}),{code:'failed-precondition'});
+  assert.equal((await db.collection('parkingSlots').doc(f.slotIds[0]).get()).data().vehicleId,null);
+});
+
+test('bulk rejects metadata changed after preview', {skip: !enabled}, async () => {
+  const f=await seedFixture();
+  await assert.rejects(allocateParkingSlotIfNeededCore({db,auth:f.adminAuth,data:{slotId:f.slotIds[0],flatId:f.flatAId,targetTotal:1,slotType:"Two Wheeler",buildingId:f.buildingId}}),{code:'failed-precondition'});
+});

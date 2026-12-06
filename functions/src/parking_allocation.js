@@ -707,7 +707,7 @@ async function updateParkingSlotMetadataCore({db, auth, data}) {
   });
 }
 
-async function allocateParkingSlotCore({db, auth, data}) {
+async function allocateParkingSlotCore({db, auth, data, targetTotal = null, expectedCategory = null, expectedBuildingId = null}) {
   const input = validateAllocateParkingSlotInput(data);
 
   return db.runTransaction(async (transaction) => {
@@ -717,8 +717,15 @@ async function allocateParkingSlotCore({db, auth, data}) {
     if (!slotCategory) {
       throw new RegistrationError("failed-precondition", "Parking slot category must be Car or Two Wheeler.");
     }
+    if ((expectedCategory && slotCategory !== expectedCategory) ||
+        (expectedBuildingId && clean(slot.buildingId) !== expectedBuildingId)) {
+      throw new RegistrationError("failed-precondition", "Parking slot category or building changed since preview.");
+    }
     const assigned = slotIsAssigned(slot);
     const currentlyAssignedFlatId = resolveAssignedFlatId(slot);
+    if (targetTotal !== null && (assigned || currentlyAssignedFlatId || clean(slot.vehicleId))) {
+      throw new RegistrationError("already-exists", "Bulk allocation requires an unassigned slot with no vehicle.");
+    }
     if (assigned && currentlyAssignedFlatId && currentlyAssignedFlatId !== input.flatId) {
       throw new RegistrationError("already-exists", "Parking slot is already assigned to another flat.");
     }
@@ -744,6 +751,9 @@ async function allocateParkingSlotCore({db, auth, data}) {
       flatId: input.flatId,
     });
     const slotIds = [...flatAllocationState.slotIds];
+    if (targetTotal !== null && slotIds.length >= Math.min(targetTotal, maxSlotsPerFlat)) {
+      throw new RegistrationError("failed-precondition", "Flat already meets the requested parking target.");
+    }
     if (!slotIds.includes(input.slotId) && slotIds.length >= maxSlotsPerFlat) {
       throw new RegistrationError(
         "failed-precondition",
@@ -1059,7 +1069,22 @@ async function setParkingSlotVehicleAssociationCore({db, auth, data}) {
   });
 }
 
+// Bulk callers cannot overwrite an assignment, even when the flat matches.
+// The target is checked inside the same P1 transaction as slot availability.
+async function allocateParkingSlotIfNeededCore({db, auth, data}) {
+  if (!data || typeof data !== "object" || Array.isArray(data) ||
+      Object.keys(data).some(key => !["slotId", "flatId", "targetTotal", "slotType", "buildingId"].includes(key)) ||
+      !Number.isInteger(data.targetTotal) || data.targetTotal < 1 || data.targetTotal > MAX_SLOTS_PER_FLAT_HARD_LIMIT) {
+    throw new RegistrationError("invalid-argument", "A valid parking target from 1 to 20 is required.");
+  }
+  const expectedCategory = data.slotType == null ? null : normalizeCategory(data.slotType);
+  if (data.slotType != null && !expectedCategory) throw new RegistrationError("invalid-argument", "Invalid parking category.");
+  const expectedBuildingId = data.buildingId == null ? null : requireDocId(data.buildingId, "building ID");
+  return allocateParkingSlotCore({db, auth, data: {slotId: data.slotId, flatId: data.flatId}, targetTotal: data.targetTotal, expectedCategory, expectedBuildingId});
+}
+
 module.exports = {
+  allocateParkingSlotIfNeededCore,
   DEFAULT_MAX_SLOTS_PER_FLAT,
   extractMaxSlotsPerFlat,
   normalizeCategory,
