@@ -98,14 +98,14 @@ class _ParkingState extends State<ParkingVerificationScreen> {
                 DropdownButton<String>(
                   value: type,
                   items: ['All', 'Car', 'Two Wheeler']
-                      .map((v) => DropdownMenuItem(value: v, child: Text(v)))
+                      .map((v) => DropdownMenuItem(value: v, child: Text('Category: $v')))
                       .toList(),
                   onChanged: (v) => setState(() => type = v!),
                 ),
                 DropdownButton<String>(
                   value: status,
                   items: ['All', 'Assigned', 'Unassigned']
-                      .map((v) => DropdownMenuItem(value: v, child: Text(v)))
+                      .map((v) => DropdownMenuItem(value: v, child: Text('Status: $v')))
                       .toList(),
                   onChanged: (v) => setState(() => status = v!),
                 ),
@@ -175,7 +175,7 @@ class _ParkingState extends State<ParkingVerificationScreen> {
             const Padding(
               padding: EdgeInsets.all(12),
               child: Text(
-                'Read-only verification. Parking changes are managed by the Community Admin.',
+                'Read-only verification. Parking allocation is managed by the Community Admin. Vehicle associations are managed by residents.',
               ),
             ),
           ],
