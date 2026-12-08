@@ -93,29 +93,67 @@ class _ResidentFacilityBookingActionsState
             b['paymentStatus'] == 'paid' ||
             b['facilityTransactionId'] != null ||
             (b['paymentStatus'] == null && (b['price'] as num? ?? 0) > 0);
+        bool processing = false;
+        String failure = '';
         final approved = await showDialog<bool>(
+          barrierDismissible: false,
           context: context,
-          builder: (context) => AlertDialog(
-            title: const Text('Cancel booking'),
-            content: Text(
-              paid
-                  ? 'Cancel this booking? Payments are non-refundable by default. No automatic refund or credit is issued.'
-                  : 'Cancel this booking and release the reservation?',
+          builder: (context) => StatefulBuilder(
+            builder: (context, update) => PopScope(
+              canPop: !processing,
+              child: AlertDialog(
+                title: const Text('Cancel booking'),
+                content: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (processing) const LinearProgressIndicator(),
+                    if (processing) const Text('Cancelling booking…'),
+                    if (failure.isNotEmpty)
+                      Text(failure, style: const TextStyle(color: Colors.red)),
+                    Text(
+                      paid
+                          ? 'Cancel this booking? Payments are non-refundable by default. No automatic refund or credit is issued.'
+                          : 'Cancel this booking and release the reservation?',
+                    ),
+                  ],
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: processing
+                        ? null
+                        : () => Navigator.pop(context, false),
+                    child: const Text('Back'),
+                  ),
+                  FilledButton(
+                    onPressed: processing
+                        ? null
+                        : () async {
+                            update(() => processing = true);
+                            try {
+                              await call('cancelAmenityBooking', {
+                                'bookingId': widget.bookingId,
+                              });
+                              if (context.mounted) Navigator.pop(context, true);
+                            } catch (e) {
+                              if (context.mounted)
+                                update(() {
+                                  processing = false;
+                                  failure = e is FirebaseFunctionsException
+                                      ? e.message ?? e.code
+                                      : e.toString();
+                                });
+                            }
+                          },
+                    child: Text(
+                      processing ? 'Cancelling…' : 'Confirm cancellation',
+                    ),
+                  ),
+                ],
+              ),
             ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: const Text('Back'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(context, true),
-                child: const Text('Confirm cancellation'),
-              ),
-            ],
           ),
         );
         if (approved != true) return;
-        await call('cancelAmenityBooking', {'bookingId': widget.bookingId});
       }
       if (!mounted) return;
       final message = move

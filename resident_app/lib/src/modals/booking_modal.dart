@@ -1122,21 +1122,24 @@ class _BookingModalState extends State<BookingModal> {
                 }
               : null,
           child: Container(
-            padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 12.h),
+            width: double.infinity,
+            height: 88,
+            alignment: Alignment.centerLeft,
+            padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
               color: !isAvailable
                   ? const Color(0xFFF3F4F6)
                   : isSelected
                   ? const Color(0xFF0E4778)
                   : Colors.white,
-              borderRadius: BorderRadius.circular(10.r),
+              borderRadius: BorderRadius.circular(10),
               border: Border.all(
                 color: !isAvailable
                     ? const Color(0xFFE5E7EB)
                     : isSelected
                     ? const Color(0xFF0E4778)
                     : const Color(0xFFD1D5DB),
-                width: isSelected ? 2 : 1,
+                width: 1,
               ),
             ),
             child: Column(
@@ -1200,13 +1203,25 @@ class _BookingModalState extends State<BookingModal> {
           ),
         ),
         child: _isSubmitting
-            ? SizedBox(
-                width: 20.w,
-                height: 20.h,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-                ),
+            ? Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const Flexible(
+                    child: Text(
+                      'Confirming booking…',
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  SizedBox(
+                    width: 20.w,
+                    height: 20.h,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                    ),
+                  ),
+                ],
               )
             : Text(
                 'confirm_booking'.tr(),

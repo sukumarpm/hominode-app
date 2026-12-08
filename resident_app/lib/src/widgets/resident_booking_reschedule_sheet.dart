@@ -51,10 +51,18 @@ class _ResidentBookingRescheduleSheetState
       key(date!) == originalDay &&
       s == widget.booking['timeSlot'];
   bool available(String s) {
-    if(date==null||loading||availability[s]?['available']!=true||!RegExp(r'^\d').hasMatch(s))return false;
-    final start=residentBookingStart({'bookingDateKey':key(date!),'timeSlot':s},widget.booking['bookingTimeZone'] as String?);
-    return start!=null&&start.isAfter(DateTime.now());
+    if (date == null ||
+        loading ||
+        availability[s]?['available'] != true ||
+        !RegExp(r'^\d').hasMatch(s))
+      return false;
+    final start = residentBookingStart({
+      'bookingDateKey': key(date!),
+      'timeSlot': s,
+    }, widget.booking['bookingTimeZone'] as String?);
+    return start != null && start.isAfter(DateTime.now());
   }
+
   @override
   void initState() {
     super.initState();
@@ -209,9 +217,13 @@ class _ResidentBookingRescheduleSheetState
                                 selected = slot == s;
                             return SizedBox(
                               width: double.infinity,
+                              height: 88,
                               child: OutlinedButton(
                                 style: OutlinedButton.styleFrom(
                                   alignment: Alignment.centerLeft,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
                                   padding: const EdgeInsets.all(16),
                                   foregroundColor: selected
                                       ? Colors.white
@@ -283,7 +295,22 @@ class _ResidentBookingRescheduleSheetState
                       padding: const EdgeInsets.all(16),
                     ),
                     onPressed: saving || loading || slot == null ? null : save,
-                    child: Text(saving ? 'Saving…' : 'Confirm Rescheduling'),
+                    child: saving
+                        ? const Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              ),
+                              SizedBox(width: 12),
+                              Text('Rescheduling booking…'),
+                            ],
+                          )
+                        : const Text('Confirm Rescheduling'),
                   ),
                 ),
               ),
