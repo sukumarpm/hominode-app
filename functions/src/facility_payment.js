@@ -21,7 +21,7 @@ function fields(data, allowed) {
 const reconciliation = () => fail('manual_reconciliation_required: reservation is cancelled or expired. If money was received, Community Admin must reconcile it personally; no financial entry was created.');
 
 async function verifyFacilityPaymentCore({db, auth, data, now = Date.now}) {
-  fields(data, ['bookingId', 'amountMinor', 'paymentMethod', 'paymentReference', 'receivedAtMs', 'paymentReceived', 'idempotencyKey']);
+  fields(data, ['bookingId', 'amountMinor', 'paymentMethod', 'paymentReference', 'receivedAtMs', 'paymentReceived', 'idempotencyKey', 'recordLateReceipt']);
   const bookingId = id(data.bookingId);
   if (data.idempotencyKey != null) id(data.idempotencyKey);
   if (!['cash', 'bank_transfer', 'upi'].includes(data.paymentMethod) || data.paymentReceived !== true ||
@@ -54,13 +54,13 @@ async function verifyFacilityPaymentCore({db, auth, data, now = Date.now}) {
           booking.facilityTransactionId !== existing.transaction?.id || booking.paymentStatus !== 'paid') fail('Facility financial linkage requires reconciliation.');
       return retrySettlement(db, tx, existing, request);
     }
-    if (booking.status !== 'pending' || booking.paymentStatus !== 'awaiting_payment') {
+    const terminal = ['cancelled','canceled','expired','rejected'].includes(booking.status);
+    const late = terminal || data.receivedAtMs>reservation.expiresAt(booking) || reservation.expired(booking, nowMs) || reservation.startOfBooking(booking,booking.bookingTimeZone)<=nowMs;
+    if(data.recordLateReceipt!==undefined&&typeof data.recordLateReceipt!=='boolean')fail('Invalid late receipt confirmation.','invalid-argument');
+    if(late&&data.recordLateReceipt!==true){if(!terminal && (reservation.expired(booking,nowMs)||reservation.startOfBooking(booking,booking.bookingTimeZone)<=nowMs)){tx.update(bookingRef,{status:'expired',updatedAt:FieldValue.serverTimestamp()});return {unavailable:true};}reconciliation();}
+    if (!late && (booking.status !== 'pending' || !['awaiting_payment','payment_reported'].includes(booking.paymentStatus))) {
       if (['cancelled', 'canceled', 'expired', 'rejected'].includes(booking.status)) return {unavailable: true};
       fail('Reservation is not awaiting payment.');
-    }
-    if (reservation.expired(booking, nowMs)) {
-      tx.update(bookingRef, {status: 'expired', paymentStatus: 'expired', updatedAt: FieldValue.serverTimestamp()});
-      return {unavailable: true};
     }
     const resident = (await tx.get(db.collection('users').doc(residentId))).data();
     if (resident?.uid !== residentId || resident.role !== 'resident' || resident.communityId !== communityId ||
@@ -70,6 +70,17 @@ async function verifyFacilityPaymentCore({db, auth, data, now = Date.now}) {
     const flat = (await tx.get(db.collection('flats').doc(id(booking.flatId)))).data();
     const building = (await tx.get(db.collection('buildings').doc(id(booking.buildingId)))).data();
     if (flat?.communityId !== communityId || flat.buildingId !== booking.buildingId || building?.communityId !== communityId) fail('Invalid booking unit scope.');
+    if(!late){
+      const helpers=require('./amenity_booking');
+      const day=helpers.dayBounds(booking.date.toMillis(),booking.bookingTimeZone,null);
+      const slotKey=helpers.bookingSlotKey(helpers.bookingDayKey(communityId,booking.amenityId,day.key),booking.timeSlot);
+      const slotRef=db.collection('amenityBookingSlots').doc(slotKey);await tx.get(slotRef);
+      const amenity=helpers.requireAmenityData(await tx.get(db.collection('amenities').doc(id(booking.amenityId))),resident);
+      const others=(await helpers.scopedBookingQuery(db,resident,booking.amenityId,[day],booking.bookingTimeZone,tx,nowMs)).filter(b=>b.id!==bookingId);
+      if(!helpers.availabilityForSlot(amenity,others,booking.timeSlot,booking.numberOfPeople||1).available)fail('The facility slot is unavailable. No settlement was recorded.');
+      // Sharing the capacity guard serializes settlement with slot mutations.
+      var capacityGuard=slotRef;
+    }
     const history = await historyFor(db, tx, {communityId, residentId, currency: 'INR'});
     const accountBills = await tx.get(db.collection('bills').where('schemaVersion', '==', 2)
       .where('communityId', '==', communityId).where('residentId', '==', residentId).limit(201));
@@ -111,14 +122,15 @@ async function verifyFacilityPaymentCore({db, auth, data, now = Date.now}) {
       sourceId: recordRef.id, sourceState: data.paymentMethod === 'upi' ? 'approved' : 'received', method: data.paymentMethod},
       entries: [{bill, billId, ref: billRef, outstandingAmountMinor: booking.amountMinor}], history, recordRef,
       uid: actor.uid, nowMs, beforeWrites: () => {
-        if (reservation.expired(booking, reservation.trustedNow(now))) reconciliation();
+        if (!late && (reservation.expired(booking, reservation.trustedNow(now)) || reservation.startOfBooking(booking,booking.bookingTimeZone)<=reservation.trustedNow(now))) reconciliation();
       }, newBill: {ref: billRef, data: bill}, facilityVerification,
       ...(data.paymentMethod !== 'cash' ? {bankCreditGuard: {
         ref: db.collection('communityBankCreditGuardsV2').doc(`bank_credit_v2_${hash([communityId, reference])}`),
         bankCreditReference: reference, paymentId: recordRef.id}} : {})});
     tx.set(invoice.counterRef, invoice.counterData);
     tx.create(db.collection(`bills/${billId}/revisions`).doc('revision_1'), {...shared, billId, revisionId: 'revision_1'});
-    tx.update(bookingRef, {status: 'confirmed', paymentStatus: 'paid', facilityBillId: billId,
+    if(capacityGuard)tx.set(capacityGuard,{updatedAt:FieldValue.serverTimestamp()},{merge:true});
+    tx.update(bookingRef, {status: late ? (terminal ? booking.status : 'expired') : 'confirmed', paymentStatus: 'paid', facilityBillId: billId,
       facilityTransactionId: settled.transactionId, facilitySettlementId: recordRef.id,
       paymentMethod: data.paymentMethod, paymentVerifiedBy: actor.uid, paymentVerifiedAt: Timestamp.fromMillis(nowMs),
       updatedAt: FieldValue.serverTimestamp()});
@@ -142,19 +154,20 @@ async function reservationLifecycle({db, auth, data, now = Date.now}, operation)
         await requireOperationalAdmin(db, auth, id(booking.communityId), tx);
       }
     }
-    if (!reservation.managed(booking)) fail('Use the legacy booking lifecycle for this booking.');
+    if (!reservation.managed(booking) && !(operation==='cancel'&&booking.cancellationStatus==='requested')) fail('Use the legacy booking lifecycle for this booking.');
     const timedOut = reservation.expired(booking, reservation.trustedNow(now));
     if (['cancelled', 'expired'].includes(booking.status) || (operation === 'expire' && !timedOut)) {
       return {bookingId, status: booking.status, changed: false};
     }
     if (!['pending', 'confirmed', 'approved'].includes(booking.status)) fail('Booking cannot be cancelled.');
     const status = timedOut ? 'expired' : 'cancelled';
+    if(operation==='cancel')tx.create(db.collection('auditLogs').doc(`facility_cancel_${bookingId}`),require('./audit_log').buildAuditLog({actorUid:uid,actorRole:'admin',communityId:booking.communityId,action:'facility.booking.cancel',targetType:'booking',targetId:bookingId,summary:'Admin confirmed cancellation without refund',metadata:{reason:data.reason||''}}));
     tx.update(ref, {status, ...(booking.paymentStatus === 'awaiting_payment' ? {paymentStatus: status} : {}),
-      ...(operation === 'cancel' ? {cancellationDate: FieldValue.serverTimestamp(), cancellationReason: data.reason || ''} : {}),
+      ...(operation === 'cancel' ? {cancellationDate: FieldValue.serverTimestamp(), cancellationReason: data.reason || booking.cancellationReason || '', cancellationStatus:'confirmed'} : {}),
       updatedAt: FieldValue.serverTimestamp()});
     return {bookingId, status, changed: true};
   });
 }
 const expireAmenityReservationCore = args => reservationLifecycle(args, 'expire');
 const cancelAdminAmenityBookingCore = args => reservationLifecycle(args, 'cancel');
-module.exports = {verifyFacilityPaymentCore, expireAmenityReservationCore, cancelAdminAmenityBookingCore};
+module.exports = {id, fields, verifyFacilityPaymentCore, expireAmenityReservationCore, cancelAdminAmenityBookingCore};

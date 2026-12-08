@@ -28,11 +28,13 @@ class DirectUpiPaymentCard extends StatefulWidget {
     this.onSubmitPreparedProof,
     this.preparePayment,
     this.launchPayment,
+    this.isFacilityPayment = false,
     this.canLaunchPaymentApp,
     this.isIosOverride,
     this.flexibleAmountsEnabled = flexibleResidentV2PaymentAmountsEnabled,
   });
 
+  final bool isFacilityPayment;
   final String billId;
   final SubmitDirectUpiProof onSubmitProof;
   final SubmitPreparedDirectUpiProof? onSubmitPreparedProof;
@@ -291,11 +293,13 @@ class _DirectUpiPaymentCardState extends State<DirectUpiPaymentCard> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                'If payment completed, select I Have Paid to request community '
-                'bank verification. The bill remains unpaid until Admin confirms '
-                'the bank credit. If cancelled or uncertain, check for a '
-                'deduction before retrying.',
+              Text(
+                widget.isFacilityPayment
+                    ? 'Report a completed facility payment for Community Admin verification. A reported payment is not a verified payment. Check for a deduction before retrying.'
+                    : 'If payment completed, select I Have Paid to request community '
+                          'bank verification. The bill remains unpaid until Admin confirms '
+                          'the bank credit. If cancelled or uncertain, check for a '
+                          'deduction before retrying.',
               ),
               if (_returnedStatus != null && _returnedStatus!.isNotEmpty) ...[
                 const SizedBox(height: 12),
@@ -476,12 +480,14 @@ class _DirectUpiPaymentCardState extends State<DirectUpiPaymentCard> {
             const Text('Transaction note / memo'),
             SelectableText(
               preparation.paymentUri.queryParameters['tn'] ??
-                  'Hominode bill ${preparation.billId}',
+                  'Hominode ${widget.isFacilityPayment ? 'facility booking' : 'bill'} ${preparation.billId}',
             ),
             const SizedBox(height: 8),
-            const Text(
-              'Only confirm if you have actually paid. Your bill stays unpaid '
-              'until the Community Admin verifies the bank credit.',
+            Text(
+              widget.isFacilityPayment
+                  ? 'Only report a payment you have completed. Community Admin must verify actual receipt before confirming your reservation.'
+                  : 'Only confirm if you have actually paid. Your bill stays unpaid '
+                        'until the Community Admin verifies the bank credit.',
             ),
           ],
         ),
@@ -536,8 +542,10 @@ class _DirectUpiPaymentCardState extends State<DirectUpiPaymentCard> {
             style: Theme.of(context).textTheme.titleMedium,
           ),
           const SizedBox(height: 8),
-          const Text(
-            'Pay your bill directly to your community using a UPI app.',
+          Text(
+            widget.isFacilityPayment
+                ? 'Pay for this facility reservation directly to your community using a UPI app.'
+                : 'Pay your bill directly to your community using a UPI app.',
           ),
           const SizedBox(height: 6),
           const Text(

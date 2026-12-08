@@ -12,6 +12,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:resident_app/src/services/facility_booking_info.dart';
 import 'package:resident_app/src/widgets/resident_facility_booking_actions.dart';
 import 'package:resident_app/src/widgets/calendar_grid.dart';
+import 'package:resident_app/src/widgets/facility_payment_card.dart';
+import 'package:resident_app/src/widgets/direct_upi_payment_card.dart';
 
 class _Db extends Fake implements FirebaseFirestore {
   _Db(this.booking);
@@ -124,6 +126,55 @@ class _BookingService extends Fake implements BookingFirestoreService {
 void main() {
   setUpAll(initializeTestLocalization);
   testWidgets(
+    'facility UPI preparation and reporting use booking identity and trusted amount',
+    (tester) async {
+      final calls = <String>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: FacilityPaymentCard(
+              bookingId: 'booking',
+              canPay: true,
+              invoke: (name, data) async {
+                calls.add(name);
+                expect(data['bookingId'], 'booking');
+                expect(data.containsKey('billId'), false);
+                if (name == 'prepareFacilityPayment')
+                  return {
+                    'communityId': 'C',
+                    'amountMinor': 25000,
+                    'vpa': 'community@upi',
+                    'payeeName': 'Community',
+                    'paymentUri':
+                        'upi://pay?pa=community%40upi&am=250.00&tr=F-STABLE',
+                  };
+                expect(data['transactionReference'], 'UTR-123');
+                return {'paymentStatus': 'payment_reported'};
+              },
+            ),
+          ),
+        ),
+      );
+      final card = tester.widget<DirectUpiPaymentCard>(
+        find.byType(DirectUpiPaymentCard),
+      );
+      final prepared = await card.preparePayment!('booking', null, false);
+      expect(prepared.amount, 250);
+      expect(prepared.paymentUri.queryParameters['tr'], 'F-STABLE');
+      await tester.tap(find.text('I Have Paid — Report payment'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'UTR-123');
+      await tester.tap(find.widgetWithText(FilledButton, 'Report payment'));
+      await tester.pumpAndSettle();
+      expect(calls, ['prepareFacilityPayment', 'reportFacilityPayment']);
+      expect(find.text('Report completed facility payment'), findsNothing);
+      expect(
+        find.textContaining('Community Admin verification is required'),
+        findsOneWidget,
+      );
+    },
+  );
+  testWidgets(
     'paid creation requires policy review while free creation stays immediate',
     (tester) async {
       tester.view.physicalSize = const Size(390, 1000);
@@ -189,6 +240,8 @@ void main() {
     'same-day slot starts use community timezone for free and legacy bookings',
     () {
       final b = {
+        'status': 'confirmed',
+        'paymentStatus': 'paid',
         'bookingDateKey': '2030-01-15',
         'timeSlot': '10:00 AM - 11:00 AM',
       };
@@ -242,7 +295,7 @@ void main() {
             firestore: _Db(booking()),
             invoke: (name, payload) async {
               calls.add(name);
-              expect(payload, {'bookingId': 'b'});
+              expect(payload, {'bookingId': 'b', 'reason': 'Unable to attend'});
               throw FirebaseFunctionsException(
                 code: 'failed-precondition',
                 message: 'Reservation expired.',
@@ -253,11 +306,12 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.textContaining('awaiting_payment'), findsOneWidget);
+    expect(find.textContaining('Awaiting payment'), findsOneWidget);
     expect(find.textContaining('₹250.00'), findsOneWidget);
-    await tester.tap(find.text('Cancel booking'));
+    await tester.tap(find.text('Cancel Booking'));
     await tester.pumpAndSettle();
     expect(find.textContaining('non-refundable'), findsNothing);
+    await tester.enterText(find.byType(TextField), 'Unable to attend');
     await tester.tap(find.text('Confirm cancellation'));
     await tester.pumpAndSettle();
     expect(calls, ['cancelAmenityBooking']);
@@ -279,6 +333,8 @@ void main() {
                 uid: 'resident',
                 firestore: _Db({
                   ...booking(),
+                  'status': 'confirmed',
+                  'paymentStatus': 'paid',
                   'bookingDateKey': '2030-01-15',
                   'timeSlot': '9:00 AM - 10:00 AM',
                   'numberOfPeople': 3,
@@ -363,7 +419,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Reschedule'), findsNothing);
-      expect(find.text('Cancel booking'), findsNothing);
+      expect(find.text('Cancel Booking'), findsNothing);
     }
     await tester.pumpWidget(const SizedBox());
   });

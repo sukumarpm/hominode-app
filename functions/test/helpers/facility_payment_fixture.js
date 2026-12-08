@@ -32,7 +32,7 @@ async function fixture(database) {
   return {db,C,R,A,F,B,M,now,ref,create,verify,auth,clock:value=> {clock=value;},
     read:async path => (await ref(path).get()).data(),
     availability:()=>getAmenityAvailabilityCore({db,auth:auth(R),now,data:{amenityId:M,startDateMs:dateMs,endDateMs:dateMs}}),
-    cancel:bookingId=>cancelAmenityBookingCore({db,auth:auth(R),now,data:{bookingId}}),
+    cancel:bookingId=>cancelAmenityBookingCore({db,auth:auth(R),now,data:{bookingId,reason:'Resident cancellation'}}),
     adminCancel:bookingId=>cancelAdminAmenityBookingCore({db,auth:auth(A),now,data:{bookingId}}),
     expire:bookingId=>expireAmenityReservationCore({db,auth:auth(R),now,data:{bookingId}})};
 }

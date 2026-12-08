@@ -22,7 +22,11 @@ class FirebaseImageUploadService {
   final ImageCallable? _call;
   final String? Function() _currentUid;
   final Duration timeout;
-  static const supportedFeatures = {'apartment'};
+  static const supportedFeatures = {
+    'facility_payment',
+    'facility_refund',
+    'apartment',
+  };
 
   late final StorageImageUploadClient _client = StorageImageUploadClient(
     currentUid: _currentUid,

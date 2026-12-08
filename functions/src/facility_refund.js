@@ -44,9 +44,9 @@ function refundActivity(refunds,grossReceivedMinor,receiptScope='billing_v2') {
     refundCount:refunds.length,methods,refunds,
     accountingBasis:'gross_receipts_less_external_facility_refunds_not_bank_balance'};
 }
-async function recordFacilityRefundCore({db,auth,data,now=Date.now}) {
+async function recordFacilityRefundCore({db,auth,data,now=Date.now}, cancellation=false) {
   const allowed=['bookingId','transactionId','amountMinor','reason','payoutMethod','payoutAtMs','payoutReference',
-    'fundingSource','communityFundsConfirmed','payoutCompleted','idempotencyKey'];
+    'fundingSource','communityFundsConfirmed','payoutCompleted','idempotencyKey','proofAssetId'];
   if(!data||typeof data!=='object'||Array.isArray(data)||Object.keys(data).some(k=>!allowed.includes(k)))fail('Unexpected refund fields.','invalid-argument');
   const bookingId=identifier(data.bookingId),transactionId=identifier(data.transactionId),key=identifier(data.idempotencyKey);
   const reason=typeof data.reason==='string'?data.reason.trim():'';
@@ -64,6 +64,9 @@ async function recordFacilityRefundCore({db,auth,data,now=Date.now}) {
     const communityId=identifier(booking.communityId);
     const actor=await requireOperationalAdmin(db,auth,communityId,tx);
     if(booking.facilityFinancialVersion!==1||booking.paymentStatus!=='paid'||booking.facilityTransactionId!==transactionId)fail('Only verified facility receipts can be refunded.');
+    if(cancellation && !['pending','confirmed','approved','cancelled','expired'].includes(booking.status))fail('Booking cannot be cancelled.');
+    if(data.proofAssetId){const asset=(await tx.get(db.collection('storageImageUploads').doc(identifier(data.proofAssetId)))).data();if(asset?.state!=='ready'||asset.feature!=='facility_refund'||asset.resourceId!==bookingId||asset.ownerId!==actor.uid||asset.communityId!==communityId)fail('Invalid private refund proof.','permission-denied');}
+    const cancel=()=>{if(cancellation)tx.update(db.collection('bookings').doc(bookingId),{status:booking.status==='expired'?'expired':'cancelled',cancellationStatus:'confirmed',cancellationReason:booking.cancellationReason||data.reason,cancelledBy:actor.uid,cancelledAtMs:nowMs});};
     const scope={communityId,residentId:identifier(booking.userId),currency:'INR'};
     const billId=identifier(booking.facilityBillId),settlementId=identifier(booking.facilitySettlementId);
     const transaction=(await tx.get(db.collection('paymentTransactions').doc(transactionId))).data();
@@ -84,7 +87,7 @@ async function recordFacilityRefundCore({db,auth,data,now=Date.now}) {
     const savedAllocation=history.paymentAllocations.find(a=>a.id===settlement.allocationEvents[0].id);
     if(!savedAllocation)fail('Original allocation is missing.');ledger.assertImmutableRetry(savedAllocation,settlement.allocationEvents[0]);
     const request={bookingId,transactionId,communityId,residentId:scope.residentId,billId,settlementId,amountMinor:data.amountMinor,
-      reason,payoutMethod:data.payoutMethod,payoutAtMs:data.payoutAtMs,payoutReference:reference,fundingSource:'community',communityFundsConfirmed:true,payoutCompleted:true};
+      ...(data.proofAssetId?{proofAssetId:data.proofAssetId}:{}),reason,payoutMethod:data.payoutMethod,payoutAtMs:data.payoutAtMs,payoutReference:reference,fundingSource:'community',communityFundsConfirmed:true,payoutCompleted:true};
     const requestHash=hash(request),refundId=`facility_refund_${hash([communityId,key])}`;
     const ref=db.collection('facilityRefundTransactions').doc(refundId);
     const guardRef=db.collection('facilityRefundPayoutGuards').doc(hash([communityId,data.payoutMethod==='cash'?'cash':'bank',reference]));
@@ -93,7 +96,7 @@ async function recordFacilityRefundCore({db,auth,data,now=Date.now}) {
       validateRefund(saved,saved.id,communityId);
       if(saved.requestHash!==requestHash||Object.keys(request).some(k=>saved[k]!==request[k]))fail('Refund idempotency conflict.','already-exists');
       if(!(await tx.get(db.collection('auditLogs').doc(saved.id))).exists)fail('Refund audit history requires reconciliation.');
-      return {success:true,refundId:saved.id,bookingId,billId,transactionId,amountMinor:saved.amountMinor,alreadyRecorded:true};
+      cancel();return {success:true,refundId:saved.id,bookingId,billId,transactionId,amountMinor:saved.amountMinor,alreadyRecorded:true};
     };
     if(existing){if(guard?.refundId!==existing.id||guard?.requestHash!==existing.requestHash)fail('Refund payout guard requires reconciliation.');return retry(existing);}
     if(guard){const saved=(await tx.get(db.collection('facilityRefundTransactions').doc(guard.refundId))).data();if(!saved)fail('Refund payout guard requires reconciliation.');return retry(saved);}
@@ -109,11 +112,16 @@ async function recordFacilityRefundCore({db,auth,data,now=Date.now}) {
     if(total>transaction.amountMinor)fail('Cumulative refunds cannot exceed the original collected amount.','invalid-argument');
     const value={schemaVersion:1,id:refundId,...request,currency:'INR',requestHash,receiptId:`HOMINODE-V2-${transactionId}`,recordedBy:actor.uid,recordedAtMs:nowMs};
     const audit=buildAuditLog({actorUid:actor.uid,actorRole:'admin',communityId,action:'facility.refund.record',targetType:'facilityRefundTransaction',targetId:refundId,
-      summary:'Exceptional facility refund recorded after external community-funded payout',metadata:{bookingId,billId,transactionId,amountMinor:data.amountMinor,payoutMethod:data.payoutMethod,payoutAtMs:data.payoutAtMs,fundingSource:'community'}});
-    tx.create(ref,value);tx.create(guardRef,{communityId,refundId,requestHash});
+      summary:'Exceptional facility refund recorded after external community-funded payout',metadata:{cancellationConfirmed:cancellation,bookingId,billId,transactionId,amountMinor:data.amountMinor,payoutMethod:data.payoutMethod,payoutAtMs:data.payoutAtMs,fundingSource:'community'}});
+    cancel();tx.create(ref,value);tx.create(guardRef,{communityId,refundId,requestHash});
     tx.set(accountRef,{communityId,residentId:scope.residentId,transactionId,refundedMinor:total,version:(account?.version||0)+1});
     tx.create(db.collection('auditLogs').doc(refundId),audit);
     return {success:true,refundId,bookingId,billId,transactionId,amountMinor:data.amountMinor,alreadyRecorded:false};
   });
 }
-module.exports={recordFacilityRefundCore,readFacilityRefunds,refundActivity,signedTotal};
+async function confirmFacilityCancellationCore(args){
+ const data=args.data;if(!data||Object.keys(data).some(k=>!['bookingId','reason','refund'].includes(k)))fail('Unexpected cancellation fields.','invalid-argument');
+ if(data.refund){if(typeof data.refund!=='object'||Array.isArray(data.refund))fail('Invalid refund.','invalid-argument');return recordFacilityRefundCore({...args,data:{...data.refund,bookingId:data.bookingId}},true);}
+ return require('./facility_payment').cancelAdminAmenityBookingCore({...args,data:{bookingId:data.bookingId,reason:data.reason}});
+}
+module.exports={confirmFacilityCancellationCore,recordFacilityRefundCore,readFacilityRefunds,refundActivity,signedTotal};

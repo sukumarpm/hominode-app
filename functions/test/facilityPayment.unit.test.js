@@ -98,7 +98,7 @@ test('authorization, amount, attestation, bank reference and legacy scope fail c
   await assert.rejects(f.verify(b.bookingId),/Only new paid/); assert.equal(financial(f.db).length,0);
 });
 test('bank reference guards prevent duplicate receipt across bookings',async()=>{
-  const f=await fixture(),b=await f.create(); await f.verify(b.bookingId,{paymentMethod:'upi',paymentReference:'same-ref'}); await f.cancel(b.bookingId);
+  const f=await fixture(),b=await f.create(); await f.verify(b.bookingId,{paymentMethod:'upi',paymentReference:'same-ref'}); await f.adminCancel(b.bookingId);
   const other=await f.create(); await assert.rejects(f.verify(other.bookingId,{paymentMethod:'bank_transfer',paymentReference:'SAME-REF'}),/duplicate_(bank_credit|payment_reference)/);
   assert.equal((await f.read(`bookings/${other.bookingId}`)).paymentStatus,'awaiting_payment');
   assert.equal([...f.db.values.keys()].filter(p=>p.startsWith('paymentTransactions/')).length,1);
@@ -138,7 +138,7 @@ test('a deadline crossed during verification still creates no financial records'
 test('community-wide bank guard blocks a reused reference for a different resident account',async()=>{
   const {createAmenityBookingCore}=require('../src/amenity_booking');
   const f=await fixture(),b=await f.create();
-  await f.verify(b.bookingId,{paymentMethod:'bank_transfer',paymentReference:'shared-bank-credit'}); await f.cancel(b.bookingId);
+  await f.verify(b.bookingId,{paymentMethod:'bank_transfer',paymentReference:'shared-bank-credit'}); await f.adminCancel(b.bookingId);
   const other=`other-${f.R}`;
   await f.ref(`users/${other}`).set({...await f.read(`users/${f.R}`),uid:other});
   const second=await createAmenityBookingCore({db:f.db,auth:auth(other),now:f.now,data:{amenityId:f.M,dateMs:f.now(),timeSlot:'10:00 AM - 11:00 AM'}});

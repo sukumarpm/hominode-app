@@ -23,7 +23,10 @@ Map<String, dynamic>? parseFacilityRefundActivity(dynamic value) {
   if (gross is! int ||
       refunds is! int ||
       net is! int ||
-      gross < 0 || gross > 9007199254740991 || refunds > 9007199254740991 || net.abs() > 9007199254740991 ||
+      gross < 0 ||
+      gross > 9007199254740991 ||
+      refunds > 9007199254740991 ||
+      net.abs() > 9007199254740991 ||
       refunds < 0 ||
       gross - refunds != net) {
     throw const FormatException('Invalid refund report.');
@@ -40,3 +43,22 @@ String facilityReportText(dynamic raw) {
       ? 'Refund reporting unavailable'
       : 'Gross collections: ${facilityMoney(v['grossReceivedMinor'] as int)} · Facility refunds: ${facilityMoney(v['facilityRefundsMinor'] as int)} · Net collections: ${facilityMoney(v['netCollectionsMinor'] as int)}';
 }
+
+String facilityStatus(dynamic value) => switch (value) {
+  'pending' => 'Pending',
+  'confirmed' => 'Confirmed',
+  'approved' => 'Approved',
+  'cancelled' => 'Cancelled',
+  'expired' => 'Expired',
+  'awaiting_payment' => 'Awaiting payment',
+  'payment_reported' => 'Payment reported — awaiting Admin verification',
+  'report_rejected' => 'Payment report rejected',
+  'paid' => 'Payment verified',
+  'not_required' => 'Not required',
+  'requested' => 'Requested',
+  'reported' => 'Reported — awaiting verification',
+  'rejected' => 'Rejected',
+  _ => value?.toString().replaceAll('_', ' ') ?? 'Not recorded',
+};
+String facilityDate(DateTime value) =>
+    '${value.toLocal().day}/${value.toLocal().month}/${value.toLocal().year} ${value.toLocal().hour.toString().padLeft(2, '0')}:${value.toLocal().minute.toString().padLeft(2, '0')}';

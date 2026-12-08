@@ -1483,7 +1483,7 @@ function securityCanAccessCommunity(communityId) {
 
       function hasFacilityFinancialFields(data) {
         return data.keys().hasAny(['facilityFinancialVersion', 'facilityBillId',
-          'facilityTransactionId', 'facilitySettlementId']);
+          'facilityTransactionId', 'facilitySettlementId', 'paymentReport', 'cancellationStatus']);
       }
 
       // New canonical reservations are created exclusively by the callable.

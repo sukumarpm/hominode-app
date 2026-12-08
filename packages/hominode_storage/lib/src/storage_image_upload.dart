@@ -31,6 +31,8 @@ class StorageImageAsset {
     'complaints',
     'marketplace',
     'vehicles',
+    'facility_payment',
+    'facility_refund',
   };
 
   int? get contractVersion => _data['contractVersion'] as int?;

@@ -1293,3 +1293,12 @@ run("vehicles: photo-free registration, upload, preservation and replacement", a
   assert.equal(read.base64, jpeg.toString("base64"));
   await assertFails(updateDoc(doc(context("other").firestore(), "vehicles", vehicleRef.id), {photoUrl: reference}));
 });
+run('facility payment and refund staging enforce distinct resident and Admin uploader roles',async()=>{
+ const payment='resident_images/A/r/facility_payment/'+id+'.jpg';
+ const refund='resident_images/A/a/facility_refund/'+id+'.jpg';
+ await assertSucceeds(uploadBytes(ref(context('r').storage(bucketName),payment),bytes,metadata('facility_payment')));
+ await assertFails(getMetadata(ref(context('other').storage(bucketName),payment)));
+ await assertSucceeds(uploadBytes(ref(context('a').storage(bucketName),refund),bytes,{...metadata('facility_refund'),customMetadata:{...metadata('facility_refund').customMetadata,ownerId:'a'}}));
+ await assertFails(uploadBytes(ref(context('r').storage(bucketName),'resident_images/A/r/facility_refund/'+id+'.jpg'),bytes,metadata('facility_refund')));
+ await assertFails(uploadBytes(ref(context('a').storage(bucketName),'resident_images/A/a/facility_payment/'+id+'.jpg'),bytes,{...metadata('facility_payment'),customMetadata:{...metadata('facility_payment').customMetadata,ownerId:'a'}}));
+});

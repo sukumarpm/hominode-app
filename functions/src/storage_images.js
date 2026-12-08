@@ -19,6 +19,8 @@ const photoOwnership = require("./photo_ownership");
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const UPLOAD_LIFETIME_MS = 15 * 60 * 1000;
 const FEATURES = Object.freeze({
+  facility_payment:{role:"resident",collection:"bookings",owner:"userId"},
+  facility_refund:{role:"admin",collection:"bookings"},
   apartment: { role: "admin", collection: "buildings" },
   vehicles: { role: "resident", collection: "vehicles", owner: "userId" },
   profile: { role: "resident", collection: "users", owner: "uid" },
@@ -673,6 +675,18 @@ async function readStorageImageCore({
     const snapshot = await transaction.get(
       db.collection("storageImageUploads").doc(data.assetId),
     );
+    if (['facility_payment','facility_refund'].includes(snapshot.data()?.feature)) {
+      const asset=validateAssetRecord(snapshot,bucket);
+      if(!hasVerifiedPhoneAuth(auth))fail('unauthenticated','Verified phone authentication required.');
+      const booking=(await transaction.get(db.collection('bookings').doc(asset.resourceId))).data();
+      if(!booking||booking.communityId!==asset.communityId)fail('permission-denied','Proof scope mismatch.');
+      if(auth.uid===booking.userId){
+        const user=(await transaction.get(db.collection('users').doc(auth.uid))).data();
+        const community=(await transaction.get(db.collection('communities').doc(asset.communityId))).data();
+        if(user?.uid!==auth.uid||user.role!=='resident'||user.phoneNumber!==auth.token.phone_number||user.communityId!==asset.communityId||operationalAccessFailure(user,{...community,id:asset.communityId}))fail('permission-denied','Resident proof access unavailable.');
+      }else{await require('./resident_identity').requireOperationalAdmin(db,auth,asset.communityId,transaction);}
+      return asset;
+    }
     if (snapshot.data()?.feature === "apartment" && snapshot.data()?.imageId) {
       return require("./apartment_images").authorizedApartmentRead({
         ...context,

@@ -1187,7 +1187,10 @@ class BookingCard extends StatelessWidget {
 
           SizedBox(height: 16.h),
           if (booking.id != null)
-            ResidentFacilityBookingActions(bookingId: booking.id!),
+            ResidentFacilityBookingActions(
+              bookingId: booking.id!,
+              showAmount: false,
+            ),
           if (booking.id == null)
             SizedBox(
               width: double.infinity,

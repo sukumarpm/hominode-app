@@ -1300,3 +1300,10 @@ exports.submitPublicContactInquiry = inquiryOnRequest(
     },
   })
 );
+
+const facilityReports = require('./facility_payment_report');
+exports.prepareFacilityPayment = appCheckedCallable(facilityReports.prepareFacilityPaymentCore,'Payment preparation failed.');
+exports.reportFacilityPayment = appCheckedCallable(facilityReports.reportFacilityPaymentCore,'Payment reporting failed.');
+exports.rejectFacilityPaymentReport = appCheckedCallable(facilityReports.rejectFacilityPaymentReportCore,'Payment report rejection failed.');
+
+exports.confirmFacilityCancellation = appCheckedCallable(require('./facility_refund').confirmFacilityCancellationCore,'Cancellation confirmation failed.');

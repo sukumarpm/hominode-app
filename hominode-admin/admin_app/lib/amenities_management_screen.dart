@@ -1,3 +1,4 @@
+import 'services/facility_finance.dart';
 import 'widgets/facility_booking_actions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -1017,7 +1018,9 @@ class _AmenitiesManagementScreenState extends State<AmenitiesManagementScreen> {
                             borderRadius: BorderRadius.circular(4.r),
                           ),
                           child: Text(
-                            booking.paymentStatus!.toUpperCase(),
+                            booking.paymentStatus == 'payment_reported'
+                                ? 'Payment reported'
+                                : facilityStatus(booking.paymentStatus),
                             style: TextStyle(
                               fontSize: 10.sp,
                               fontWeight: FontWeight.w600,
@@ -1074,8 +1077,17 @@ class _AmenitiesManagementScreenState extends State<AmenitiesManagementScreen> {
           ],
 
           // Action Buttons
-          if (booking.financialData['facilityFinancialVersion'] == 1) FacilityBookingActions(bookingId: booking.id),
-          if (booking.financialData['facilityFinancialVersion'] != 1 && booking.status == 'pending') ...[
+          if (booking.financialData['cancellationStatus'] == 'requested')
+            Text(
+              'Cancellation requested: ${booking.financialData['cancellationReason'] ?? ''}',
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+          if (booking.financialData['facilityFinancialVersion'] == 1 ||
+              booking.financialData['cancellationStatus'] == 'requested')
+            FacilityBookingActions(bookingId: booking.id),
+          if (booking.financialData['facilityFinancialVersion'] != 1 &&
+              booking.financialData['cancellationStatus'] != 'requested' &&
+              booking.status == 'pending') ...[
             SizedBox(height: 16.h),
             Row(
               children: [
@@ -1125,8 +1137,10 @@ class _AmenitiesManagementScreenState extends State<AmenitiesManagementScreen> {
             ),
           ],
 
-          if (booking.financialData['facilityFinancialVersion'] != 1 && (booking.status == 'approved' ||
-              booking.status == 'confirmed')) ...[
+          if (booking.financialData['facilityFinancialVersion'] != 1 &&
+              booking.financialData['cancellationStatus'] != 'requested' &&
+              (booking.status == 'approved' ||
+                  booking.status == 'confirmed')) ...[
             SizedBox(height: 16.h),
             SizedBox(
               width: double.infinity,
@@ -1799,7 +1813,7 @@ class _BookingsCalendarViewState extends State<_BookingsCalendarView> {
                           borderRadius: BorderRadius.circular(8.r),
                         ),
                         child: Text(
-                          booking.statusDisplay,
+                          booking.financialData['cancellationStatus']=='requested'?'Cancellation requested':booking.statusDisplay,
                           style: TextStyle(
                             fontSize: 11.sp,
                             fontWeight: FontWeight.w600,

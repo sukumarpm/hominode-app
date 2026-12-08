@@ -54,7 +54,10 @@ class _ResidentBookingRescheduleSheetState
     if (date == null ||
         loading ||
         availability[s]?['available'] != true ||
-        !RegExp(r'^\d').hasMatch(s))
+        ((widget.booking['amountMinor'] as num? ??
+                    (widget.booking['price'] as num? ?? 0) * 100) >
+                0 &&
+            !RegExp(r'^\d').hasMatch(s)))
       return false;
     final start = residentBookingStart({
       'bookingDateKey': key(date!),

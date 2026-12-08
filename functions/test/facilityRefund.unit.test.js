@@ -44,7 +44,7 @@ test('rejects personal funding, missing attestation, invalid amounts, missing re
 });
 test('unpaid reservations and mismatched receipt IDs fail closed',async()=>{
  const f=await setup();await assert.rejects(f.refund({transactionId:'wrong'}),/verified facility receipts/);
- await f.cancel(f.b.bookingId);const unpaid=await f.create();await assert.rejects(f.refund({bookingId:unpaid.bookingId}),/verified facility receipts/);
+ await f.adminCancel(f.b.bookingId);const unpaid=await f.create();await assert.rejects(f.refund({bookingId:unpaid.bookingId}),/verified facility receipts/);
 });
 test('monthly and detailed reports preserve gross receipts, separate refunds and calculate net once',async()=>{
  const f=await setup();await f.refund();

@@ -1,3 +1,4 @@
+import '../services/facility_finance.dart';
 import 'facility_booking_actions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -578,7 +579,9 @@ class _ViewAllBookingsModalState extends State<ViewAllBookingsModal> {
                             borderRadius: BorderRadius.circular(6.r),
                           ),
                           child: Text(
-                            booking.paymentStatus!.toUpperCase(),
+                            booking.paymentStatus == 'payment_reported'
+                                ? 'Payment reported'
+                                : facilityStatus(booking.paymentStatus),
                             style: TextStyle(
                               fontSize: 11.sp,
                               fontWeight: FontWeight.w600,
@@ -756,8 +759,17 @@ class _ViewAllBookingsModalState extends State<ViewAllBookingsModal> {
           ],
 
           // Action Buttons
-          if (booking.financialData['facilityFinancialVersion'] == 1) FacilityBookingActions(bookingId: booking.id),
-          if (booking.financialData['facilityFinancialVersion'] != 1 && booking.status == 'pending') ...[
+          if (booking.financialData['cancellationStatus'] == 'requested')
+            Text(
+              'Cancellation requested: ${booking.financialData['cancellationReason'] ?? ''}',
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+          if (booking.financialData['facilityFinancialVersion'] == 1 ||
+              booking.financialData['cancellationStatus'] == 'requested')
+            FacilityBookingActions(bookingId: booking.id),
+          if (booking.financialData['facilityFinancialVersion'] != 1 &&
+              booking.financialData['cancellationStatus'] != 'requested' &&
+              booking.status == 'pending') ...[
             SizedBox(height: 20.h),
             Row(
               children: [
@@ -807,8 +819,10 @@ class _ViewAllBookingsModalState extends State<ViewAllBookingsModal> {
             ),
           ],
 
-          if (booking.financialData['facilityFinancialVersion'] != 1 && (booking.status == 'approved' ||
-              booking.status == 'confirmed')) ...[
+          if (booking.financialData['facilityFinancialVersion'] != 1 &&
+              booking.financialData['cancellationStatus'] != 'requested' &&
+              (booking.status == 'approved' ||
+                  booking.status == 'confirmed')) ...[
             SizedBox(height: 20.h),
             SizedBox(
               width: double.infinity,

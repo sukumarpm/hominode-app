@@ -867,6 +867,7 @@ async function cancelAmenityBookingCore({ db, auth, data, now = Date.now }) {
       );
     }
 
+    if(!input.reason?.trim())throw new RegistrationError('invalid-argument','A cancellation reason is required.');
     const status = clean(booking.status).toLowerCase();
     if (status === "cancelled" || status === "canceled" || (reservation.managed(booking) && status === "expired")) {
       return { bookingId: input.bookingId, status: status === "expired" ? "expired" : "cancelled", idempotent: true };
@@ -883,6 +884,13 @@ async function cancelAmenityBookingCore({ db, auth, data, now = Date.now }) {
     if (!timedOut) {
       const community = (await transaction.get(db.collection('communities').doc(booking.communityId))).data();
       reservation.requireUpcoming(booking, booking.bookingTimeZone || requireCommunityTimeZone(community || {}), reservation.trustedNow(now));
+    }
+    if (booking.cancellationStatus === 'requested') return {bookingId:input.bookingId,status:booking.status,cancellationStatus:'requested',idempotent:true};
+    if (booking.paymentStatus === 'paid' || booking.paymentStatus === 'payment_reported' || booking.paymentReport) {
+      if (!input.reason?.trim()) throw new RegistrationError('invalid-argument','A cancellation reason is required.');
+      transaction.create(db.collection('auditLogs').doc(`facility_cancel_request_${input.bookingId}`),require('./audit_log').buildAuditLog({actorUid:auth.uid,actorRole:'resident',communityId:booking.communityId,action:'facility.booking.cancellation_request',targetType:'booking',targetId:input.bookingId,summary:'Resident requested Admin cancellation',metadata:{reason:input.reason.trim()}}));
+      transaction.update(bookingRef,{cancellationStatus:'requested',cancellationReason:input.reason.trim(),cancellationRequestedAt:FieldValue.serverTimestamp(),updatedAt:FieldValue.serverTimestamp()});
+      return {bookingId:input.bookingId,status:booking.status,cancellationStatus:'requested',idempotent:false};
     }
     const nextStatus = timedOut ? 'expired' : 'cancelled';
     const update = {
@@ -927,6 +935,9 @@ async function rescheduleAmenityBookingCore({db, auth, data, now = Date.now}) {
     if (!subscriptionCanUseFeature(entitlement, 'facilityBooking', nowMs)) {
       throw new RegistrationError('permission-denied', 'Facility booking access is unavailable.');
     }
+    if (booking.cancellationStatus === 'requested' || ((booking.amountMinor ?? (booking.price || 0)*100)>0 && booking.paymentStatus!=='paid')) {
+      throw new RegistrationError('failed-precondition','Paid bookings require verified payment, and cancellation requests must be resolved before rescheduling.');
+    }
     const oldZone = booking.bookingTimeZone || requireCommunityTimeZone(community);
     reservation.requireUpcoming(booking, oldZone, nowMs);
     const zone = requireCommunityTimeZone(community);
@@ -935,7 +946,7 @@ async function rescheduleAmenityBookingCore({db, auth, data, now = Date.now}) {
     const people = positivePeople(booking.numberOfPeople);
     if (people > amenity.maxCapacity) throw new RegistrationError('failed-precondition', 'The group exceeds facility capacity.');
     const day = dayBounds(dateMs, zone, offset);
-    const startMs = reservation.bookingStart(day.key, timeSlot, zone);
+    const startMs = reservation.bookingStart(day.key, ((booking.amountMinor ?? (booking.price||0)*100)===0 && !/^\d/.test(timeSlot))?'00:00 - 00:01':timeSlot, zone);
     if (startMs <= nowMs) throw new RegistrationError('failed-precondition', 'The selected slot has already started.');
     const type = clean(booking.bookingType || 'daily').toLowerCase();
     if (!BOOKING_TYPES.has(type)) throw new RegistrationError('failed-precondition', 'Booking type requires reconciliation.');
@@ -988,6 +999,7 @@ async function rescheduleAmenityBookingCore({db, auth, data, now = Date.now}) {
 }
 
 module.exports = {
+  requireOperationalResident, scopedBookingQuery, bookingSlotKey, bookingDayKey, availabilityForSlot, requireAmenityData,
   // Pure helpers exported for date-contract regression tests.
   requestedDateKey,
   dayBounds,

@@ -402,8 +402,6 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
                     'Booking Type',
                     booking['bookingType'] ?? 'Daily',
                   ),
-                  if (((booking['price'] as num?) ?? 0) > 0)
-                    _buildDetailRow('Price', '₹${booking['price']}'),
                   if ((booking['notes'] as String?)?.isNotEmpty ?? false)
                     _buildDetailRow('Notes', booking['notes'] ?? ''),
                   _buildDetailRow('Booked On', _formatDateTime(created)),

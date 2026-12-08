@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'facility_payment_card.dart';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
@@ -15,9 +16,11 @@ class ResidentFacilityBookingActions extends StatefulWidget {
     this.uid,
     this.onCompleted,
     this.builder,
+    this.showAmount = true,
   });
   final void Function(String message)? onCompleted;
   final Widget Function(BuildContext, Map<String, dynamic>, Widget)? builder;
+  final bool showAmount;
   final String bookingId;
   final FirebaseFirestore? firestore;
   final String? uid;
@@ -93,6 +96,7 @@ class _ResidentFacilityBookingActionsState
             b['paymentStatus'] == 'paid' ||
             b['facilityTransactionId'] != null ||
             (b['paymentStatus'] == null && (b['price'] as num? ?? 0) > 0);
+        final reason = TextEditingController();
         bool processing = false;
         String failure = '';
         final approved = await showDialog<bool>(
@@ -106,6 +110,12 @@ class _ResidentFacilityBookingActionsState
                 content: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    TextField(
+                      controller: reason,
+                      decoration: const InputDecoration(
+                        labelText: 'Cancellation reason',
+                      ),
+                    ),
                     if (processing) const LinearProgressIndicator(),
                     if (processing) const Text('Cancelling booking…'),
                     if (failure.isNotEmpty)
@@ -130,8 +140,13 @@ class _ResidentFacilityBookingActionsState
                         : () async {
                             update(() => processing = true);
                             try {
+                              if (reason.text.trim().isEmpty)
+                                throw const FormatException(
+                                  'Enter a cancellation reason.',
+                                );
                               await call('cancelAmenityBooking', {
                                 'bookingId': widget.bookingId,
+                                'reason': reason.text.trim(),
                               });
                               if (context.mounted) Navigator.pop(context, true);
                             } catch (e) {
@@ -158,7 +173,9 @@ class _ResidentFacilityBookingActionsState
       if (!mounted) return;
       final message = move
           ? 'Booking rescheduled successfully.'
-          : 'Booking cancelled successfully.';
+          : (b['paymentStatus'] == 'paid' || b['paymentReport'] != null
+                ? 'Cancellation request sent to Community Admin.'
+                : 'Booking cancelled successfully.');
       setState(() => error = '');
       if (widget.onCompleted != null) {
         widget.onCompleted!(message);
@@ -191,9 +208,17 @@ class _ResidentFacilityBookingActionsState
       }
       final b = snapshot.data?.data();
       if (b == null) return const Text('Loading booking…');
-      final expiry = (b['reservationExpiresAt'] as Timestamp?)?.toDate();
+      final expiry =
+          ((b['paymentStatus'] == 'payment_reported'
+                      ? b['bookingStartAt']
+                      : b['reservationExpiresAt'])
+                  as Timestamp?)
+              ?.toDate();
       final expired =
-          b['paymentStatus'] == 'awaiting_payment' &&
+          [
+            'awaiting_payment',
+            'payment_reported',
+          ].contains(b['paymentStatus']) &&
           expiry != null &&
           !expiry.isAfter(DateTime.now());
       if (b['bookingTimeZone'] == null && zoneKey != b['communityId']) {
@@ -223,37 +248,71 @@ class _ResidentFacilityBookingActionsState
           !expired &&
           start != null &&
           start.isAfter(DateTime.now()) &&
-          ['pending', 'approved', 'confirmed'].contains(b['status']);
+          ['pending', 'approved', 'confirmed'].contains(b['status']) &&
+          b['cancellationStatus'] != 'requested';
       Widget body(num? refunded) {
         final content = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              '${(b['amountMinor'] as num? ?? (b['price'] as num? ?? 0) * 100) == 0 ? 'Free booking' : 'Paid booking'} · Booking: ${expired ? 'expired' : b['status']} · Payment: ${expired ? 'expired' : b['paymentStatus'] ?? 'Legacy / not recorded'}',
+              '${(b['amountMinor'] as num? ?? (b['price'] as num? ?? 0) * 100) == 0 ? 'Free booking' : 'Paid booking'} · Booking: ${facilityStatus(expired ? 'expired' : b['status'])} · Payment: ${facilityStatus(expired ? 'expired' : b['paymentStatus'])}',
             ),
-            if (expiry != null)
+            if (expiry != null && b['paymentStatus'] == 'awaiting_payment')
               Text(
-                'Reservation expiry: ${expiry.toLocal()} (device local time)',
+                'Reservation expiry: ${facilityDate(expiry)} (device local time)',
               ),
-            Text(
-              'Booking amount: ${facilityMoney(b['amountMinor'] as num? ?? (b['price'] as num? ?? 0) * 100)} · Exceptional refunds: ${refunded == null ? 'Unavailable' : facilityMoney(refunded)}',
-            ),
+            if ((b['amountMinor'] as num? ?? (b['price'] as num? ?? 0) * 100) >
+                    0 &&
+                (widget.showAmount || b['paymentStatus'] == 'paid'))
+              Text(
+                '${widget.showAmount ? 'Booking amount: ${facilityMoney(b['amountMinor'] as num? ?? (b['price'] as num? ?? 0) * 100)}' : ''}${widget.showAmount && b['paymentStatus'] == 'paid' ? ' · ' : ''}${b['paymentStatus'] == 'paid' ? 'Exceptional refunds: ${refunded == null ? 'Unavailable' : facilityMoney(refunded)}' : ''}',
+              ),
             if (b['facilityTransactionId'] != null)
               Text(
-                'Verified receipt: ${b['facilityTransactionId']} · Method: ${b['paymentMethod'] ?? 'Not recorded'}',
+                'Verified receipt: ${b['facilityTransactionId']} · Method: ${facilityStatus(b['paymentMethod'])}',
               ),
             if (eligible)
               Wrap(
                 children: [
-                  TextButton(
+                  FilledButton(
                     onPressed: busy ? null : () => act(b, false),
-                    child: const Text('Cancel booking'),
+                    child: const Text('Cancel Booking'),
                   ),
-                  TextButton(
-                    onPressed: busy ? null : () => act(b, true),
+                  OutlinedButton(
+                    onPressed:
+                        busy ||
+                            ((b['amountMinor'] as num? ??
+                                        (b['price'] as num? ?? 0) * 100) >
+                                    0 &&
+                                b['paymentStatus'] != 'paid')
+                        ? null
+                        : () => act(b, true),
                     child: const Text('Reschedule'),
                   ),
                 ],
+              ),
+            if (b['cancellationStatus'] != null)
+              Text('Cancellation: ${facilityStatus(b['cancellationStatus'])}'),
+            if (b['paymentStatus'] == 'payment_reported')
+              const Text(
+                'Reservation retained pending verification until booking start.',
+              ),
+            if (b['paymentReport'] is Map)
+              Text(
+                'Payment report: ${b['paymentReport']['status']} · ${b['paymentReport']['transactionReference']}',
+              ),
+            if ((widget.uid ?? FirebaseAuth.instance.currentUser?.uid) ==
+                    b['userId'] &&
+                (b['amountMinor'] as num? ?? 0) > 0 &&
+                b['paymentStatus'] != 'paid' &&
+                b['paymentReport'] == null)
+              FacilityPaymentCard(
+                bookingId: widget.bookingId,
+                canPay:
+                    !expired &&
+                    b['status'] == 'pending' &&
+                    b['cancellationStatus'] != 'requested',
+                invoke: call,
               ),
             if (error.isNotEmpty)
               Text(error, style: const TextStyle(color: Colors.red)),

@@ -23,6 +23,8 @@ class FirebaseImageUploadService {
   final String? Function() _currentUid;
   final Duration timeout;
   static const supportedFeatures = {
+    'facility_payment',
+    'facility_refund',
     'profile',
     'community_wall',
     'complaints',

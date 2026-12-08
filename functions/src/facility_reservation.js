@@ -12,7 +12,9 @@ function expiresAt(booking) {
   return value;
 }
 function expired(booking, nowMs) {
-  return managed(booking) && booking.paymentStatus === 'awaiting_payment' && expiresAt(booking) <= nowMs;
+  if (!managed(booking)) return false;
+  if (booking.paymentStatus === 'payment_reported') return startOfBooking(booking, booking.bookingTimeZone) <= nowMs;
+  return booking.paymentStatus === 'awaiting_payment' && expiresAt(booking) <= nowMs;
 }
 function bookingStart(dayKey, slot, timeZone) {
   const match = /^(\d{1,2})(?::(\d{2}))?\s*(AM|PM)?\s*[-–—]/i.exec(slot);

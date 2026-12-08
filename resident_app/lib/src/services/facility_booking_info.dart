@@ -97,3 +97,22 @@ List<Map<String, dynamic>> statementFacilityRefunds(
   }
   return rows.values.toList();
 }
+
+String facilityStatus(dynamic value) => switch (value) {
+  'pending' => 'Pending',
+  'confirmed' => 'Confirmed',
+  'approved' => 'Approved',
+  'cancelled' => 'Cancelled',
+  'expired' => 'Expired',
+  'awaiting_payment' => 'Awaiting payment',
+  'payment_reported' => 'Payment reported — awaiting Admin verification',
+  'report_rejected' => 'Payment report rejected',
+  'paid' => 'Payment verified',
+  'not_required' => 'Not required',
+  'requested' => 'Requested',
+  'reported' => 'Reported — awaiting verification',
+  'rejected' => 'Rejected',
+  _ => value?.toString().replaceAll('_', ' ') ?? 'Not recorded',
+};
+String facilityDate(DateTime value) =>
+    '${value.toLocal().day}/${value.toLocal().month}/${value.toLocal().year} ${value.toLocal().hour.toString().padLeft(2, '0')}:${value.toLocal().minute.toString().padLeft(2, '0')}';
