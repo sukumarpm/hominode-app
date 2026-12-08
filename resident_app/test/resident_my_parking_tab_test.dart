@@ -21,6 +21,26 @@ void main() {
   setUpAll(initializeTestLocalization);
   setUp(resetTestLocalizationPreferences);
 
+  testWidgets('card reuses resolved building name from header', (tester) async {
+    await _pumpTab(tester, slots: const [
+      ResidentParkingSlotModel(
+        id: 'building-name',
+        slotNumber: 'C-12',
+        slotType: 'Car',
+        allocationStatus: 'assigned',
+        status: 'occupied',
+        allocatedFlatId: 'flat-n014',
+        allocatedBuildingId: 'building-a',
+        allocatedUnitLabel: 'N014',
+      ),
+    ]);
+    final card = find.byKey(const Key('resident-parking-slot-building-name'));
+    expect(find.descendant(of: card, matching: find.text('Nova Residency • N014')),
+        findsOneWidget);
+    expect(find.textContaining('building-a'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'renders assigned car and two-wheeler slots with summary counts',
     (tester) async {

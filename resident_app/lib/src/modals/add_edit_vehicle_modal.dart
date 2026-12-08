@@ -34,7 +34,6 @@ class _AddEditVehicleModalState extends State<AddEditVehicleModal>
   late TextEditingController _typeController;
   late TextEditingController _plateController;
   late TextEditingController _brandController;
-  late TextEditingController _parkingSlotController;
 
   bool _isLoading = false;
   String? _typeError;
@@ -55,9 +54,6 @@ class _AddEditVehicleModalState extends State<AddEditVehicleModal>
       text: widget.vehicle?.plateNumber ?? '',
     );
     _brandController = TextEditingController(text: widget.vehicle?.name ?? '');
-    _parkingSlotController = TextEditingController(
-      text: widget.vehicle?.color ?? '',
-    );
     _photoUrl = widget.vehicle?.photoUrl;
 
     _animationController = AnimationController(
@@ -81,7 +77,6 @@ class _AddEditVehicleModalState extends State<AddEditVehicleModal>
     _typeController.dispose();
     _plateController.dispose();
     _brandController.dispose();
-    _parkingSlotController.dispose();
     _animationController.dispose();
     super.dispose();
   }
@@ -116,9 +111,8 @@ class _AddEditVehicleModalState extends State<AddEditVehicleModal>
           : _brandController.text.trim(),
       type: _typeController.text.trim(),
       plateNumber: _plateController.text.trim(),
-      color: _parkingSlotController.text.trim().isEmpty
-          ? 'N/A'
-          : _parkingSlotController.text.trim(),
+      // Preserve the legacy value; parking is managed through My Parking.
+      color: widget.vehicle?.color ?? 'N/A',
       photoUrl: _photoUrl,
     );
 
@@ -269,164 +263,164 @@ class _AddEditVehicleModalState extends State<AddEditVehicleModal>
       opacity: _fadeAnimation,
       child: Material(
         color: Colors.transparent,
-        child: Center(
-          child: ScaleTransition(
-            scale: _scaleAnimation,
-            child: Container(
-              width: modalWidth,
-              constraints: BoxConstraints(
-                maxHeight: MediaQuery.of(context).size.height * 0.8,
-                maxWidth: 720.w,
-              ),
-              margin: EdgeInsets.symmetric(horizontal: 16.w),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(18.r),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.15),
-                    blurRadius: 24,
-                    offset: const Offset(0, 8),
-                  ),
-                ],
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  // Header with close button
-                  Padding(
-                    padding: EdgeInsets.fromLTRB(24.w, 20.h, 12.w, 16.h),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            widget.vehicle == null
-                                ? 'Add Vehicle'
-                                : 'Edit Vehicle',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 22.sp,
-                              fontWeight: FontWeight.w600,
-                              color: Color(0xFF111827),
-                              letterSpacing: -0.3,
-                            ),
-                          ),
-                        ),
-                        IconButton(
-                          onPressed: _isLoading ? null : _handleCancel,
-                          icon: Icon(
-                            Icons.close,
-                            size: 26.w,
-                            color: Color(0xFF9CA3AF),
-                          ),
-                          padding: EdgeInsets.all(10.w),
-                          constraints: BoxConstraints(
-                            minWidth: 44.w,
-                            minHeight: 44.h,
-                          ),
-                          splashRadius: 22,
-                        ),
-                      ],
+        child: Padding(
+          padding:
+              MediaQuery.viewInsetsOf(context) + MediaQuery.paddingOf(context),
+          child: Center(
+            child: ScaleTransition(
+              scale: _scaleAnimation,
+              child: Container(
+                width: modalWidth,
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.of(context).size.height * 0.8,
+                  maxWidth: 720.w,
+                ),
+                margin: EdgeInsets.symmetric(horizontal: 16.w),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(18.r),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withOpacity(0.15),
+                      blurRadius: 24,
+                      offset: const Offset(0, 8),
                     ),
-                  ),
-                  // Content
-                  Flexible(
-                    child: SingleChildScrollView(
-                      padding: EdgeInsets.fromLTRB(24.w, 0, 24.w, 24.h),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                  ],
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // Header with close button
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(24.w, 20.h, 12.w, 16.h),
+                      child: Row(
                         children: [
-                          // Vehicle Type field
-                          _buildTextField(
-                            label: 'Vehicle Type',
-                            controller: _typeController,
-                            error: _typeError,
-                            hint: 'e.g., Car, Bike',
-                          ),
-                          SizedBox(height: 20.h),
-                          // Vehicle Number field
-                          _buildTextField(
-                            label: 'Vehicle Number',
-                            controller: _plateController,
-                            error: _plateError,
-                            hint: 'TN 72 XX XXXX',
-                          ),
-                          SizedBox(height: 20.h),
-                          // Brand/Model field
-                          _buildTextField(
-                            label: 'Brand/Model',
-                            controller: _brandController,
-                            hint: 'e.g., Honda City',
-                          ),
-                          SizedBox(height: 20.h),
-                          // Parking Slot field
-                          _buildTextField(
-                            label: 'Parking Slot',
-                            controller: _parkingSlotController,
-                            hint: 'e.g., A-101',
-                          ),
-                          SizedBox(height: 24.h),
-                          // Photo upload section
-                          Text(
-                            'Attach photo (optional)',
-                            style: TextStyle(
-                              fontSize: 16.sp,
-                              fontWeight: FontWeight.w600,
-                              color: Color(0xFF111827),
-                            ),
-                          ),
-                          SizedBox(height: 12.h),
-                          _buildPhotoUploadButton(),
-                          SizedBox(height: 32.h),
-                          // Add Vehicle button
-                          SizedBox(
-                            width: double.infinity,
-                            height: 54.h,
-                            child: ElevatedButton(
-                              onPressed: (_isLoading || !isFormValid)
-                                  ? null
-                                  : _handleSave,
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: const Color(0xFF0E4778),
-                                disabledBackgroundColor: const Color(
-                                  0xFF0E4778,
-                                ).withOpacity(0.4),
-                                padding: EdgeInsets.symmetric(vertical: 16.h),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12.r),
-                                ),
-                                elevation: 0,
+                          Expanded(
+                            child: Text(
+                              widget.vehicle == null
+                                  ? 'Add Vehicle'
+                                  : 'Edit Vehicle',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 22.sp,
+                                fontWeight: FontWeight.w600,
+                                color: Color(0xFF111827),
+                                letterSpacing: -0.3,
                               ),
-                              child: _isLoading
-                                  ? SizedBox(
-                                      height: 22.h,
-                                      width: 22.w,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2.5,
-                                        valueColor:
-                                            AlwaysStoppedAnimation<Color>(
-                                              Colors.white,
-                                            ),
-                                      ),
-                                    )
-                                  : Text(
-                                      widget.vehicle == null
-                                          ? 'Add Vehicle'
-                                          : 'Update Vehicle',
-                                      style: TextStyle(
-                                        fontSize: 17.sp,
-                                        fontWeight: FontWeight.w600,
-                                        color: Colors.white,
-                                        letterSpacing: -0.2,
-                                      ),
-                                    ),
                             ),
+                          ),
+                          IconButton(
+                            onPressed: _isLoading ? null : _handleCancel,
+                            icon: Icon(
+                              Icons.close,
+                              size: 26.w,
+                              color: Color(0xFF9CA3AF),
+                            ),
+                            padding: EdgeInsets.all(10.w),
+                            constraints: BoxConstraints(
+                              minWidth: 44.w,
+                              minHeight: 44.h,
+                            ),
+                            splashRadius: 22,
                           ),
                         ],
                       ),
                     ),
-                  ),
-                ],
+                    // Content
+                    Flexible(
+                      child: SingleChildScrollView(
+                        keyboardDismissBehavior:
+                            ScrollViewKeyboardDismissBehavior.onDrag,
+                        padding: EdgeInsets.fromLTRB(24.w, 0, 24.w, 24.h),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            // Vehicle Type field
+                            _buildTextField(
+                              label: 'Vehicle Type',
+                              controller: _typeController,
+                              error: _typeError,
+                              hint: 'e.g., Car, Bike',
+                            ),
+                            SizedBox(height: 20.h),
+                            // Vehicle Number field
+                            _buildTextField(
+                              label: 'Vehicle Number',
+                              controller: _plateController,
+                              error: _plateError,
+                              hint: 'TN 72 XX XXXX',
+                            ),
+                            SizedBox(height: 20.h),
+                            // Brand/Model field
+                            _buildTextField(
+                              label: 'Brand/Model',
+                              controller: _brandController,
+                              hint: 'e.g., Honda City',
+                            ),
+
+                            SizedBox(height: 24.h),
+                            // Photo upload section
+                            Text(
+                              'Attach photo (optional)',
+                              style: TextStyle(
+                                fontSize: 16.sp,
+                                fontWeight: FontWeight.w600,
+                                color: Color(0xFF111827),
+                              ),
+                            ),
+                            SizedBox(height: 12.h),
+                            _buildPhotoUploadButton(),
+                            SizedBox(height: 32.h),
+                            // Add Vehicle button
+                            SizedBox(
+                              width: double.infinity,
+                              height: 54.h,
+                              child: ElevatedButton(
+                                onPressed: (_isLoading || !isFormValid)
+                                    ? null
+                                    : _handleSave,
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFF0E4778),
+                                  disabledBackgroundColor: const Color(
+                                    0xFF0E4778,
+                                  ).withOpacity(0.4),
+                                  padding: EdgeInsets.symmetric(vertical: 16.h),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12.r),
+                                  ),
+                                  elevation: 0,
+                                ),
+                                child: _isLoading
+                                    ? SizedBox(
+                                        height: 22.h,
+                                        width: 22.w,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2.5,
+                                          valueColor:
+                                              AlwaysStoppedAnimation<Color>(
+                                                Colors.white,
+                                              ),
+                                        ),
+                                      )
+                                    : Text(
+                                        widget.vehicle == null
+                                            ? 'Add Vehicle'
+                                            : 'Update Vehicle',
+                                        style: TextStyle(
+                                          fontSize: 17.sp,
+                                          fontWeight: FontWeight.w600,
+                                          color: Colors.white,
+                                          letterSpacing: -0.2,
+                                        ),
+                                      ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -458,13 +452,10 @@ class _AddEditVehicleModalState extends State<AddEditVehicleModal>
           controller: controller,
           keyboardType: keyboardType,
           onChanged: (value) {
-            // Clear error on change
-            if (error != null) {
-              setState(() {
-                if (label == 'Vehicle Type') _typeError = null;
-                if (label == 'Vehicle Number') _plateError = null;
-              });
-            }
+            setState(() {
+              if (label == 'Vehicle Type') _typeError = null;
+              if (label == 'Vehicle Number') _plateError = null;
+            });
           },
           decoration: InputDecoration(
             hintText: hint,

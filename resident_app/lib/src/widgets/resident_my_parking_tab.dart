@@ -377,9 +377,7 @@ class _ResidentMyParkingTabState extends State<ResidentMyParkingTab> {
     final flatLabel = slot.allocatedUnitLabel?.trim().isNotEmpty == true
         ? slot.allocatedUnitLabel!.trim()
         : parkingContext.flatLabel;
-    final buildingLabel = slot.allocatedBuildingId?.trim().isNotEmpty == true
-        ? slot.allocatedBuildingId!.trim()
-        : parkingContext.buildingLabel;
+    final buildingLabel = parkingContext.buildingLabel;
     final vehicleNumber = slot.vehicleNumber?.trim().isNotEmpty == true
         ? slot.vehicleNumber!.trim()
         : null;
