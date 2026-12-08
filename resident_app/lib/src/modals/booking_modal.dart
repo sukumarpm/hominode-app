@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'dart:async';
 
 import 'package:easy_localization/easy_localization.dart';
@@ -353,7 +354,7 @@ class _BookingModalState extends State<BookingModal> {
     final packageKey = _getPackageType();
     return AmenityModel.formatPrice(
       amenity.subscriptionPackages?[packageKey],
-      isFree: amenity.isFree,
+      isFree: amenity.subscriptionPackages?[packageKey] == 0,
     );
   }
 
@@ -409,6 +410,56 @@ class _BookingModalState extends State<BookingModal> {
     setState(() => _isSubmitting = true);
 
     try {
+      final amenity = _amenityDetails;
+      final payable = _bookingType == 'daily'
+          ? amenity?.effectivePricePerDay
+          : amenity?.subscriptionPackages?[_getPackageType()];
+      if (payable == null) throw StateError('Facility price unavailable.');
+      if (payable > 0) {
+        String instructions =
+            'Contact Community Admin for payment instructions.';
+        try {
+          final config = await FirebaseFirestore.instance
+              .collection('communityPaymentConfigs')
+              .doc(amenity!.communityId)
+              .get();
+          final upi = config.data()?['directUpi'];
+          if (upi is Map &&
+              upi['enabled'] == true &&
+              upi['vpa'] is String &&
+              upi['payeeName'] is String) {
+            instructions =
+                'Community Direct UPI: ${upi['vpa']} · Payee: ${upi['payeeName']}. Contact Admin for other methods.';
+          }
+        } catch (_) {
+          instructions =
+              'Payment instructions unavailable. Contact Community Admin.';
+        }
+        if (!mounted) return;
+        final agreed = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Paid reservation'),
+            content: Text(
+              'Payable: $_selectedPriceLabel\n$instructions\nCommunity Admin must verify actual payment before confirmation. The reservation expires after 60 minutes or at booking start, whichever is first. Payments are non-refundable by default.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Back'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Reserve awaiting payment'),
+              ),
+            ],
+          ),
+        );
+        if (agreed != true) {
+          if (mounted) setState(() => _isSubmitting = false);
+          return;
+        }
+      }
       // Use flow function to create booking with validation
       final result = await _bookingService.createBooking(
         amenityId: widget.amenity.id,
@@ -427,9 +478,9 @@ class _BookingModalState extends State<BookingModal> {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(
-                'facility_booked_successfully'.tr(
-                  namedArgs: {'name': widget.amenity.name},
-                ),
+                payable > 0
+                    ? 'Reservation awaiting Community Admin payment verification. Check My Bookings for the amount and expiry.'
+                    : 'Free booking confirmed.',
               ),
               backgroundColor: Colors.green,
               duration: const Duration(seconds: 2),

@@ -158,6 +158,10 @@ class _ResidentBillInvoiceScreenState extends State<ResidentBillInvoiceScreen> {
                 ),
               ],
             ),
+          for (final refund in bill.facilityRefunds)
+            pw.Text(
+              'Exceptional refund paid externally: INR ${((refund['amountMinor'] as num) / 100).toStringAsFixed(2)} · ${refund['payoutMethod']} · ${DateTime.fromMillisecondsSinceEpoch(refund['payoutAtMs'] as int).toUtc().toIso8601String()}. Original invoice and paid allocation remain unchanged.',
+            ),
           pw.Divider(color: PdfColors.blue700),
           pw.SizedBox(height: 14),
           _detail('Bill period', bill.billingPeriod),

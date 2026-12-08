@@ -1,3 +1,4 @@
+import '../widgets/resident_facility_booking_actions.dart';
 import 'package:flutter/material.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/services.dart';
@@ -1152,32 +1153,35 @@ class BookingCard extends StatelessWidget {
           ],
 
           SizedBox(height: 16.h),
-          SizedBox(
-            width: double.infinity,
-            height: 44.h,
-            child: OutlinedButton(
-              onPressed: booking.status == 'cancelled' ? null : onCancel,
-              style: OutlinedButton.styleFrom(
-                side: const BorderSide(color: Color(0xFFFF5757), width: 1.5),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8.r),
+          if (booking.id != null)
+            ResidentFacilityBookingActions(bookingId: booking.id!),
+          if (booking.id == null)
+            SizedBox(
+              width: double.infinity,
+              height: 44.h,
+              child: OutlinedButton(
+                onPressed: booking.status == 'cancelled' ? null : onCancel,
+                style: OutlinedButton.styleFrom(
+                  side: const BorderSide(color: Color(0xFFFF5757), width: 1.5),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8.r),
+                  ),
+                  disabledForegroundColor: const Color(0xFF9B9B9B),
                 ),
-                disabledForegroundColor: const Color(0xFF9B9B9B),
-              ),
-              child: Text(
-                booking.status == 'cancelled'
-                    ? 'cancelled'.tr()
-                    : 'cancel_booking'.tr(),
-                style: TextStyle(
-                  fontSize: 15.sp,
-                  fontWeight: FontWeight.w600,
-                  color: booking.status == 'cancelled'
-                      ? const Color(0xFF9B9B9B)
-                      : const Color(0xFFFF5757),
+                child: Text(
+                  booking.status == 'cancelled'
+                      ? 'cancelled'.tr()
+                      : 'cancel_booking'.tr(),
+                  style: TextStyle(
+                    fontSize: 15.sp,
+                    fontWeight: FontWeight.w600,
+                    color: booking.status == 'cancelled'
+                        ? const Color(0xFF9B9B9B)
+                        : const Color(0xFFFF5757),
+                  ),
                 ),
               ),
             ),
-          ),
         ],
       ),
     );

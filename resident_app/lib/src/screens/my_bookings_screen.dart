@@ -1,3 +1,4 @@
+import '../widgets/resident_facility_booking_actions.dart';
 // lib/src/screens/my_bookings_screen.dart
 // My Bookings Screen
 
@@ -366,6 +367,9 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
                 ],
               ),
               SizedBox(height: 24.h),
+              ResidentFacilityBookingActions(
+                bookingId: booking['id'] as String,
+              ),
               // Details
               _buildDetailRow('Date', _formatDate(date)),
               _buildDetailRow(

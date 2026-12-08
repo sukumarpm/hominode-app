@@ -1,3 +1,4 @@
+import 'src/services/facility_booking_info.dart';
 import 'package:flutter/material.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:provider/provider.dart';
@@ -185,6 +186,14 @@ class _ResidentBillingStatementScreenState
         ),
         const SizedBox(height: 16),
         _summaryCard(statement.summary),
+        Text(facilityActivityText(statement.facilityRefundActivity)),
+        for (final refund in statementFacilityRefunds(
+          statement.facilityRefundActivity,
+          statement.bills.expand((b) => b.facilityRefunds),
+        ))
+          Text(
+            'Exceptional refund ${facilityMoney(refund['amountMinor'] as num)} · ${refund['payoutMethod']} · Bill ${refund['billId']}',
+          ),
         const SizedBox(height: 12),
         if (statement.bills.isEmpty)
           Card(

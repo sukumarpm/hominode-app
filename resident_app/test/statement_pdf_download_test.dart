@@ -131,6 +131,15 @@ void main() {
         dueDateKey: octoberBill.dueDateKey,
         chargeLines: octoberBill.chargeLines,
         settlements: octoberBill.settlements,
+        facilityRefunds: const [
+          {
+            'id': 'refund-1',
+            'billId': 'bill-1',
+            'amountMinor': 5000,
+            'payoutMethod': 'cash',
+            'payoutAtMs': 1792368000000,
+          },
+        ],
       );
       final previewBytes = await openStatement(tester, bill: bill);
       // The PDF writer stores page drawing commands in Flate streams.
@@ -145,6 +154,9 @@ void main() {
                 (match) => latin1.decode(zlib.decode(latin1.encode(match[1]!))),
               )
               .join('\n');
+      expect(drawingCommands, contains('(Exceptional)'));
+      expect(drawingCommands, contains('(50.00)'));
+      expect(bill.paidAllocationMinor, octoberBill.paidAllocationMinor);
       expect(drawingCommands, contains('(reference)'));
       expect(drawingCommands, contains('($reference)'));
       expect(drawingCommands, isNot(contains(billId)));

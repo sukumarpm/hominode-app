@@ -73,8 +73,41 @@ void main() {
     await service.getStatement('2026-08');
 
     expect(name, 'getResidentBillingV2Statement');
-    expect(payload, {'billingPeriod': '2026-08', 'includeLegacy': true});
+    expect(payload, {
+      'billingPeriod': '2026-08',
+      'includeLegacy': true,
+      'includeFacilityRefunds': true,
+    });
   });
+
+  test(
+    'facility refunds preserve original allocations, dues and resident credit',
+    () async {
+      final refund = {
+        'id': 'r',
+        'billId': 'bill-1',
+        'amountMinor': 5000,
+        'payoutMethod': 'cash',
+        'payoutAtMs': 1,
+      };
+      final response = _response();
+      response['facilityRefundActivity'] = {
+        'grossReceivedMinor': 0,
+        'facilityRefundsMinor': 5000,
+        'netCollectionsMinor': -5000,
+        'refunds': [refund],
+      };
+      response['bills'][0]['facilityRefunds'] = [refund];
+      final result = await ResidentBillingStatementService(
+        callable: (_, _) async => response,
+      ).getStatement('2026-08');
+      expect(result.facilityRefundActivity?['netCollectionsMinor'], -5000);
+      expect(result.bills.single.facilityRefunds.single['amountMinor'], 5000);
+      expect(result.summary.paidAllocationMinor, 23456);
+      expect(result.summary.outstandingMinor, 90000);
+      expect(result.summary.availableCreditMinor, 500);
+    },
+  );
 
   test(
     'maps the canonical statement while preserving integer minor units',
@@ -158,29 +191,33 @@ void main() {
     }
   });
 
-  test('accepts a paid legacy bill whose recorded payment details are unavailable', () async {
-    final response = _response(
-      paidAllocationMinor: 123456,
-      creditAppliedMinor: 0,
-      outstandingMinor: 0,
-      settlement: null,
-    )
-      ..['bills'][0]['sourceVersion'] = 'legacy_v1'
-      ..['bills'][0]['status'] = 'paid'
-      ..['summary']['statusCounts'] = {
-        'pending': 0,
-        'partially_paid': 0,
-        'paid': 1,
-        'overdue': 0,
-      };
-    final service = ResidentBillingStatementService(
-      callable: (_, _) async => response,
-    );
-    final result = await service.getStatement('2026-08');
-    expect(result.bills.single.sourceVersion, 'legacy_v1');
-    expect(result.bills.single.paidAllocationMinor, 123456);
-    expect(result.bills.single.settlements, isEmpty);
-  });
+  test(
+    'accepts a paid legacy bill whose recorded payment details are unavailable',
+    () async {
+      final response =
+          _response(
+              paidAllocationMinor: 123456,
+              creditAppliedMinor: 0,
+              outstandingMinor: 0,
+              settlement: null,
+            )
+            ..['bills'][0]['sourceVersion'] = 'legacy_v1'
+            ..['bills'][0]['status'] = 'paid'
+            ..['summary']['statusCounts'] = {
+              'pending': 0,
+              'partially_paid': 0,
+              'paid': 1,
+              'overdue': 0,
+            };
+      final service = ResidentBillingStatementService(
+        callable: (_, _) async => response,
+      );
+      final result = await service.getStatement('2026-08');
+      expect(result.bills.single.sourceVersion, 'legacy_v1');
+      expect(result.bills.single.paidAllocationMinor, 123456);
+      expect(result.bills.single.settlements, isEmpty);
+    },
+  );
 
   test('accepts null or absent references without inventing one', () async {
     for (final settlement in [

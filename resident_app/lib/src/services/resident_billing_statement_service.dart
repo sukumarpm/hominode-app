@@ -1,3 +1,4 @@
+import 'facility_booking_info.dart' as facility;
 import 'package:cloud_functions/cloud_functions.dart';
 
 import 'bill_firestore_service.dart';
@@ -43,6 +44,7 @@ class ResidentBillingStatementService {
       final response = await _callable(callableName, {
         'billingPeriod': billingPeriod,
         'includeLegacy': true,
+        'includeFacilityRefunds': true,
       });
       return ResidentBillingStatement.fromResponse(response, billingPeriod);
     } catch (_) {
@@ -124,7 +126,9 @@ class ResidentBillingStatementService {
 }
 
 class ResidentBillingStatement {
+  final Map<String, dynamic>? facilityRefundActivity;
   const ResidentBillingStatement({
+    this.facilityRefundActivity,
     required this.communityId,
     required this.residentId,
     required this.billingPeriod,
@@ -146,16 +150,20 @@ class ResidentBillingStatement {
   ) {
     try {
       final data = ResidentBillingStatementService._map(response, 'response');
-      ResidentBillingStatementService._keys(data, {
-        'success',
-        'schemaVersion',
-        'communityId',
-        'residentId',
-        'billingPeriod',
-        'generatedAtMs',
-        'summary',
-        'bills',
-      });
+      ResidentBillingStatementService._keys(
+        data,
+        {
+          'success',
+          'schemaVersion',
+          'communityId',
+          'residentId',
+          'billingPeriod',
+          'generatedAtMs',
+          'summary',
+          'bills',
+        },
+        optional: {'facilityRefundActivity'},
+      );
       if (data['success'] != true || data['schemaVersion'] != 1) {
         ResidentBillingStatementService._invalid();
       }
@@ -176,6 +184,9 @@ class ResidentBillingStatement {
       }
       summary._validateAgainst(bills);
       return ResidentBillingStatement(
+        facilityRefundActivity: facility.facilityRefundActivity(
+          data['facilityRefundActivity'],
+        ),
         communityId: ResidentBillingStatementService._string(
           data['communityId'],
         ),
@@ -299,7 +310,9 @@ class ResidentBillingStatementSummary {
 }
 
 class ResidentStatementBill {
+  final List<Map<String, dynamic>> facilityRefunds;
   const ResidentStatementBill({
+    this.facilityRefunds = const [],
     required this.billId,
     this.invoiceNumber,
     required this.sourceVersion,
@@ -329,18 +342,22 @@ class ResidentStatementBill {
 
   static ResidentStatementBill _parse(Object? value) {
     final data = ResidentBillingStatementService._map(value, 'bill');
-    ResidentBillingStatementService._keys(data, {
-      'billId',
-      'billingPeriod',
-      'amountMinor',
-      'paidAllocationMinor',
-      'creditAppliedMinor',
-      'outstandingMinor',
-      'status',
-      'dueDateKey',
-      'chargeLines',
-      'settlements',
-    }, optional: {'sourceVersion', 'invoiceNumber'});
+    ResidentBillingStatementService._keys(
+      data,
+      {
+        'billId',
+        'billingPeriod',
+        'amountMinor',
+        'paidAllocationMinor',
+        'creditAppliedMinor',
+        'outstandingMinor',
+        'status',
+        'dueDateKey',
+        'chargeLines',
+        'settlements',
+      },
+      optional: {'sourceVersion', 'invoiceNumber', 'facilityRefunds'},
+    );
     final period = ResidentBillingStatementService._period(
       data['billingPeriod'],
     );
@@ -358,7 +375,8 @@ class ResidentStatementBill {
     );
     final status = ResidentBillingStatementService._string(data['status']);
     final sourceVersion = data['sourceVersion'] ?? 'billing_v2';
-    if (!const {'billing_v2', 'legacy_v1'}.contains(sourceVersion) || !const {
+    if (!const {'billing_v2', 'legacy_v1'}.contains(sourceVersion) ||
+        !const {
           'pending',
           'partially_paid',
           'paid',
@@ -386,15 +404,20 @@ class ResidentStatementBill {
               lines.map((line) => line.amountMinor),
             ) !=
             BigInt.from(amount) ||
-        (sourceVersion == 'billing_v2' && ResidentBillingStatementService._safeSum(
-              settlements.map((item) => item.netAppliedMinor),
-            ) != BigInt.from(paid)) ||
-        (sourceVersion == 'legacy_v1' && ResidentBillingStatementService._safeSum(
-              settlements.map((item) => item.netAppliedMinor),
-            ) > BigInt.from(paid))) {
+        (sourceVersion == 'billing_v2' &&
+            ResidentBillingStatementService._safeSum(
+                  settlements.map((item) => item.netAppliedMinor),
+                ) !=
+                BigInt.from(paid)) ||
+        (sourceVersion == 'legacy_v1' &&
+            ResidentBillingStatementService._safeSum(
+                  settlements.map((item) => item.netAppliedMinor),
+                ) >
+                BigInt.from(paid))) {
       ResidentBillingStatementService._invalid();
     }
     return ResidentStatementBill(
+      facilityRefunds: facility.facilityRefundRows(data['facilityRefunds']),
       billId: ResidentBillingStatementService._string(data['billId']),
       invoiceNumber: data['invoiceNumber'] == null
           ? null
@@ -470,7 +493,14 @@ class ResidentStatementSettlement {
       optional: {'reference'},
     );
     final method = ResidentBillingStatementService._string(data['method']);
-    if (!const {'upi', 'cash', 'bank_transfer', 'cheque', 'manual', 'external'}.contains(method)) {
+    if (!const {
+      'upi',
+      'cash',
+      'bank_transfer',
+      'cheque',
+      'manual',
+      'external',
+    }.contains(method)) {
       ResidentBillingStatementService._invalid();
     }
     final rawReference = data['reference'];
