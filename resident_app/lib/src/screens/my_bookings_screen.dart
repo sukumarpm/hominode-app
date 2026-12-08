@@ -1,12 +1,11 @@
 // lib/src/screens/my_bookings_screen.dart
 // My Bookings Screen
 
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
-import '../services/user_data_service.dart';
+import '../services/my_bookings_reader.dart';
 import '../widgets/skeleton_loader.dart';
 import '../widgets/resident_visitor_page_background.dart';
 
@@ -21,115 +20,22 @@ class MyBookingsScreen extends StatefulWidget {
 }
 
 class _MyBookingsScreenState extends State<MyBookingsScreen> {
-  final _firestore = FirebaseFirestore.instance;
-  final _userDataService = UserDataService();
   late Stream<List<Map<String, dynamic>>> _bookingsStream;
-  String? _userId;
   String _selectedTab = 'upcoming'; // upcoming, completed, cancelled
 
   @override
   void initState() {
     super.initState();
-    _initializeStream();
-  }
-
-  Future<void> _initializeStream() async {
-    print('🔵 MY BOOKINGS SCREEN: Initializing...');
-
-    try {
-      final userData = await _userDataService.getCurrentUserData();
-
-      if (userData == null) {
-        print('❌ No user data found');
-        return;
-      }
-
-      final userId = userData['id'];
-
-      if (userId == null || userId.isEmpty) {
-        print('❌ No user ID found');
-        return;
-      }
-
-      setState(() {
-        _userId = userId;
-        _bookingsStream = _getBookingsStream(userId);
-      });
-
-      print('✅ Stream initialized for user: $userId');
-    } catch (e) {
-      print('❌ Error initializing: $e');
-    }
-  }
-
-  Stream<List<Map<String, dynamic>>> _getBookingsStream(String userId) {
-    print('📡 MY BOOKINGS FLOW: Streaming bookings for user: $userId');
-
-    return _firestore
-        .collection('amenityBookings')
-        .where('userId', isEqualTo: userId)
-        .orderBy('date', descending: true)
-        .snapshots()
-        .map((snapshot) {
-          print('📊 Found ${snapshot.docs.length} bookings');
-
-          return snapshot.docs.map((doc) {
-            final data = doc.data();
-            final date =
-                (data['date'] as Timestamp?)?.toDate() ?? DateTime.now();
-            final status = data['status'] ?? 'pending';
-
-            print('✅ Booking: ${data['amenityName']} - $status');
-
-            return {
-              'id': doc.id,
-              'amenityName': data['amenityName'] ?? 'Amenity',
-              'amenityId': data['amenityId'] ?? '',
-              'date': date,
-              'timeSlot': data['timeSlot'] ?? '',
-              'numberOfPeople': data['numberOfPeople'] ?? 1,
-              'status': status,
-              'bookingType': data['bookingType'] ?? 'daily',
-              'createdAt':
-                  (data['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
-              'updatedAt':
-                  (data['updatedAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
-              'notes': data['notes'] ?? '',
-              'price': data['price'] ?? 0,
-              'userName': data['userName'] ?? 'You',
-            };
-          }).toList();
-        })
-        .handleError((error) {
-          print('❌ Stream error: $error');
-          return [];
-        });
+    _bookingsStream = MyBookingsReader().watch();
   }
 
   List<Map<String, dynamic>> _filterBookings(
     List<Map<String, dynamic>> bookings,
   ) {
     final now = DateTime.now();
-
-    switch (_selectedTab) {
-      case 'upcoming':
-        return bookings.where((b) {
-          final bookingDate = b['date'] as DateTime;
-          return bookingDate.isAfter(now) && b['status'] != 'cancelled';
-        }).toList();
-
-      case 'completed':
-        return bookings.where((b) {
-          final bookingDate = b['date'] as DateTime;
-          return bookingDate.isBefore(now) || b['status'] == 'completed';
-        }).toList();
-
-      case 'cancelled':
-        return bookings.where((b) => b['status'] == 'cancelled').toList();
-
-      default:
-        return bookings;
-    }
+    return bookings
+        .where((booking) => bookingCategory(booking, now) == _selectedTab)
+        .toList();
   }
 
   @override
@@ -149,104 +55,101 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
         ),
       ),
       body: ResidentVisitorPageBackground(
-        child: _userId == null
-            ? const Center(child: Text('Unable to load bookings'))
-            : Column(
+        child: Column(
+          children: [
+            // Tab selector
+            Container(
+              padding: EdgeInsets.all(16.w),
+              child: Row(
                 children: [
-                  // Tab selector
-                  Container(
-                    padding: EdgeInsets.all(16.w),
-                    child: Row(
-                      children: [
-                        _buildTabButton('upcoming'.tr(), 'upcoming'),
-                        SizedBox(width: 8.w),
-                        _buildTabButton('completed'.tr(), 'completed'),
-                        SizedBox(width: 8.w),
-                        _buildTabButton('cancelled'.tr(), 'cancelled'),
-                      ],
-                    ),
-                  ),
-                  // Bookings list
-                  Expanded(
-                    child: StreamBuilder<List<Map<String, dynamic>>>(
-                      stream: _bookingsStream,
-                      builder: (context, snapshot) {
-                        // Loading state
-                        if (snapshot.connectionState ==
-                            ConnectionState.waiting) {
-                          return ListView.builder(
-                            padding: EdgeInsets.all(16.w),
-                            itemCount: 3,
-                            itemBuilder: (context, index) => Padding(
-                              padding: EdgeInsets.only(bottom: 12.h),
-                              child: SkeletonLoader(
-                                width: double.infinity,
-                                height: 140,
-                                borderRadius: BorderRadius.circular(12.0.r),
-                              ),
-                            ),
-                          );
-                        }
-
-                        // Error state
-                        if (snapshot.hasError) {
-                          return Center(
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(
-                                  Icons.error_outline,
-                                  size: 48.w,
-                                  color: Colors.red,
-                                ),
-                                SizedBox(height: 16.h),
-                                Text('Error: ${snapshot.error}'),
-                              ],
-                            ),
-                          );
-                        }
-
-                        final allBookings = snapshot.data ?? [];
-                        final filteredBookings = _filterBookings(allBookings);
-
-                        // Empty state
-                        if (filteredBookings.isEmpty) {
-                          return Center(
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(
-                                  Icons.bookmark_outline,
-                                  size: 64.w,
-                                  color: Colors.grey[300],
-                                ),
-                                SizedBox(height: 16.h),
-                                Text(
-                                  'No $_selectedTab bookings',
-                                  style: TextStyle(
-                                    fontSize: 16.sp,
-                                    color: Colors.grey[600],
-                                  ),
-                                ),
-                              ],
-                            ),
-                          );
-                        }
-
-                        // Bookings list
-                        return ListView.builder(
-                          padding: EdgeInsets.all(16.w),
-                          itemCount: filteredBookings.length,
-                          itemBuilder: (context, index) {
-                            final booking = filteredBookings[index];
-                            return _buildBookingCard(context, booking);
-                          },
-                        );
-                      },
-                    ),
-                  ),
+                  _buildTabButton('upcoming'.tr(), 'upcoming'),
+                  SizedBox(width: 8.w),
+                  _buildTabButton('completed'.tr(), 'completed'),
+                  SizedBox(width: 8.w),
+                  _buildTabButton('cancelled'.tr(), 'cancelled'),
                 ],
               ),
+            ),
+            // Bookings list
+            Expanded(
+              child: StreamBuilder<List<Map<String, dynamic>>>(
+                stream: _bookingsStream,
+                builder: (context, snapshot) {
+                  // Loading state
+                  if (snapshot.connectionState == ConnectionState.waiting) {
+                    return ListView.builder(
+                      padding: EdgeInsets.all(16.w),
+                      itemCount: 3,
+                      itemBuilder: (context, index) => Padding(
+                        padding: EdgeInsets.only(bottom: 12.h),
+                        child: SkeletonLoader(
+                          width: double.infinity,
+                          height: 140,
+                          borderRadius: BorderRadius.circular(12.0.r),
+                        ),
+                      ),
+                    );
+                  }
+
+                  // Error state
+                  if (snapshot.hasError) {
+                    return Center(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.error_outline,
+                            size: 48.w,
+                            color: Colors.red,
+                          ),
+                          SizedBox(height: 16.h),
+                          Text('Error: ${snapshot.error}'),
+                        ],
+                      ),
+                    );
+                  }
+
+                  final allBookings = snapshot.data ?? [];
+                  final filteredBookings = _filterBookings(allBookings);
+
+                  // Empty state
+                  if (filteredBookings.isEmpty) {
+                    return Center(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.bookmark_outline,
+                            size: 64.w,
+                            color: Colors.grey[300],
+                          ),
+                          SizedBox(height: 16.h),
+                          Text(
+                            'No $_selectedTab bookings',
+                            style: TextStyle(
+                              fontSize: 16.sp,
+                              color: Colors.grey[600],
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }
+
+                  // Bookings list
+                  return ListView.builder(
+                    padding: EdgeInsets.all(16.w),
+                    itemCount: filteredBookings.length,
+                    itemBuilder: (context, index) {
+                      final booking = filteredBookings[index];
+                      return _buildBookingCard(context, booking);
+                    },
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
