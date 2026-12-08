@@ -51,6 +51,8 @@ class _AmenitiesManagementScreenState extends State<AmenitiesManagementScreen> {
 
   Future<void> _loadEntitlement() async {
     setState(() {
+      // Loading removes the StreamBuilder, so its single-use stream is spent.
+      _amenitiesStream = null;
       _isEntitlementLoading = true;
       _entitlementFailed = false;
       _facilityBookingAllowed = false;
@@ -94,6 +96,7 @@ class _AmenitiesManagementScreenState extends State<AmenitiesManagementScreen> {
     if (!mounted) return;
 
     setState(() {
+      if (selectedTab != index) _amenitiesStream = null;
       selectedTab = index;
     });
   }

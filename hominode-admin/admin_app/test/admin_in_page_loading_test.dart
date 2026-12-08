@@ -131,6 +131,33 @@ void main() {
     announcementsOnly: announcementsOnly,
   );
 
+  testWidgets('Amenities can subscribe again after switching through Bookings', (tester) async {
+    subscription.load = () async => entitlement(true);
+    var subscriptions = 0;
+    amenities.load = () {
+      subscriptions++;
+      return Stream.value(<AmenityModel>[]);
+    };
+    await mobile(tester, amenityScreen());
+    await tester.pumpAndSettle();
+    expect(find.text('No amenities yet'), findsOneWidget);
+    expect(subscriptions, 1);
+
+    // Rebuilding the same mounted screen must keep its existing subscription.
+    await tester.pumpWidget(app(amenityScreen()));
+    await tester.pumpAndSettle();
+    expect(subscriptions, 1);
+
+    await tester.tap(find.text('Bookings'));
+    await tester.pumpAndSettle();
+    expect(find.text('View All Bookings'), findsOneWidget);
+    await tester.tap(find.text('Amenities'));
+    await tester.pumpAndSettle();
+    expect(find.text('No amenities yet'), findsOneWidget);
+    expect(subscriptions, 2);
+    expect(tester.takeException(), isNull);
+  });
+
   for (final desktop in [false, true]) {
     testWidgets(
       'Amenities shell appears during entitlement loading, desktop=$desktop',
