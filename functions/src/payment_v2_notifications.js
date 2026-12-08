@@ -28,6 +28,7 @@ function presentation(eventType, event) {
         title: 'Payment proof submitted',
         message: `Your claimed payment amount of ${formatInrMinorUnits(event.claimedAmountMinor)} is awaiting Admin verification. This is not confirmation that funds were received.`,
       };
+    case 'facility_payment_verified':
     case 'payment_proof_verified':
       return {
         title: 'Payment verified',
@@ -52,7 +53,7 @@ function presentation(eventType, event) {
 }
 
 function buildPaymentNotification(eventType, sourceId, event, nowMs) {
-  if (!['payment_proof_submitted', 'payment_proof_verified', 'payment_proof_rejected', 'offline_payment_settled'].includes(eventType) ||
+  if (!['payment_proof_submitted', 'payment_proof_verified', 'payment_proof_rejected', 'offline_payment_settled', 'facility_payment_verified'].includes(eventType) ||
       typeof sourceId !== 'string' || !sourceId || typeof event.communityId !== 'string' || !event.communityId ||
       typeof event.recipientUid !== 'string' || !event.recipientUid) {
     throw new TypeError('Invalid Billing V2 notification event.');

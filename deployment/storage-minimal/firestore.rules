@@ -1449,17 +1449,23 @@ function securityCanAccessCommunity(communityId) {
           && adminCanAccessCommunity(resource.data.communityId)
         );
 
-      allow create: if
-        ('communityId' in request.resource.data)
-        && adminCanAccessCommunity(request.resource.data.communityId);
+      function hasFacilityFinancialFields(data) {
+        return data.keys().hasAny(['facilityFinancialVersion', 'facilityBillId',
+          'facilityTransactionId', 'facilitySettlementId']);
+      }
 
-      allow update: if
+      // New canonical reservations are created exclusively by the callable.
+      // Existing unversioned bookings retain their legacy management path.
+      allow create: if false;
+
+      allow update: if !hasFacilityFinancialFields(resource.data)
+        && !hasFacilityFinancialFields(request.resource.data) &&
         ('communityId' in resource.data)
         && adminCanAccessCommunity(resource.data.communityId)
         && request.resource.data.communityId
           == resource.data.communityId;
 
-      allow delete: if (
+      allow delete: if !hasFacilityFinancialFields(resource.data) && (
           ('communityId' in resource.data)
           && adminCanAccessCommunity(resource.data.communityId)
         );

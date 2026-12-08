@@ -109,13 +109,13 @@ function buildResidentFinancialAccount(value) {
     availableCreditMinor: 0, version: 0, createdAt, updatedAt: createdAt});
 }
 
-const PAYMENT_METHODS = Object.freeze({direct_upi_proof: 'upi', admin_cash: 'cash', bank_transfer: 'bank_transfer', cheque: 'cheque'});
+const PAYMENT_METHODS = Object.freeze({admin_verified_upi: 'upi', direct_upi_proof: 'upi', admin_cash: 'cash', bank_transfer: 'bank_transfer', cheque: 'cheque'});
 function buildPaymentTransaction(value) {
   const scope = context(value);
   const [sourceType, sourceId] = source(value);
   if (!Object.hasOwn(PAYMENT_METHODS, sourceType) || PAYMENT_METHODS[sourceType] !== value.method ||
       !['approved', 'received'].includes(value.sourceState) ||
-      (sourceType === 'direct_upi_proof' && value.sourceState !== 'approved')) {
+      (['direct_upi_proof', 'admin_verified_upi'].includes(sourceType) && value.sourceState !== 'approved')) {
     fail('Only recognized approved/received sources can represent a payment transaction.');
   }
   const reference = value.reference == null ? null : value.reference;

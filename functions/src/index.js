@@ -174,6 +174,7 @@ const { createAdminAssistedDeletionRequestCore, verifyAdminAssistedDeletionReque
 const {
   resolveResidentCommunityCore,
 } = require("./resident_community_resolution");
+const {verifyFacilityPaymentCore, expireAmenityReservationCore, cancelAdminAmenityBookingCore} = require('./facility_payment');
 const {
   getAmenityAvailabilityCore,
   createAmenityBookingCore,
@@ -759,6 +760,10 @@ exports.resolveResidentCommunity = appCheckedCallable(
   "Community hostname could not be resolved.",
   { allowUnauthenticated: true }
 );
+
+exports.verifyFacilityPayment = appCheckedCallable(verifyFacilityPaymentCore, 'Facility payment could not be verified.');
+exports.expireAmenityReservation = appCheckedCallable(expireAmenityReservationCore, 'Reservation expiry could not be updated.');
+exports.cancelAdminAmenityBooking = appCheckedCallable(cancelAdminAmenityBookingCore, 'Booking could not be cancelled.');
 
 exports.getAmenityAvailability = appCheckedCallable(
   getAmenityAvailabilityCore,

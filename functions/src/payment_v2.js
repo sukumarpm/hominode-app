@@ -282,7 +282,7 @@ async function retrySettlement(db, tx, existing, request) {
   }
   return {...existing.result, alreadyCompleted: true};
 }
-function audit(uid, scope, transaction, plan, proofVerification) {
+function audit(uid, scope, transaction, plan, proofVerification, facilityVerification) {
   const metadata = proofVerification ? {
     transactionId: transaction.id, residentId: scope.residentId, amountMinor: transaction.amountMinor,
     claimedAmountMinor: proofVerification.claimedAmountMinor,
@@ -297,11 +297,13 @@ function audit(uid, scope, transaction, plan, proofVerification) {
     amountMinor: transaction.amountMinor, allocatedBillIds: plan.allocations.map(a => a.billId),
     allocatedAmountsMinor: plan.allocations.map(a => String(a.amountMinor)), excessCreditMinor: plan.unallocatedAmountMinor,
     paymentMethod: transaction.method, paymentReference: transaction.reference};
+  if (facilityVerification) Object.assign(metadata, {bookingId: facilityVerification.bookingId,
+    facilityBillId: facilityVerification.billId, verificationMode: 'admin_attested_facility'});
   return buildAuditLog({actorUid: uid, actorRole: 'admin', communityId: scope.communityId,
     action: transaction.method === 'upi' ? 'payment_v2.verify' : 'payment_v2.offline', targetType: 'paymentTransaction',
     targetId: transaction.id, summary: 'V2 payment settled', metadata});
 }
-async function settle(db, tx, {scope, request, source, entries, history, recordRef, uid, nowMs, proofRef, evidence, priorityBillId, bankCreditGuard}) {
+async function settle(db, tx, {scope, request, source, entries, history, recordRef, uid, nowMs, proofRef, evidence, priorityBillId, bankCreditGuard, newBill, facilityVerification, beforeWrites}) {
   const plan = ledger.planPaymentAllocations({...scope, amountMinor: request.amountMinor,
     ...(priorityBillId ? {priorityBillId} : {}), liabilities: entries.map(entry => ({
     ...scope, billId: entry.billId, schemaVersion: 2, eligible: true, issued: true, outstandingAmountMinor: entry.outstandingAmountMinor,
@@ -309,7 +311,7 @@ async function settle(db, tx, {scope, request, source, entries, history, recordR
   }))});
   check(plan.allocations.length <= MAX_ALLOCATIONS, `split_payment_required: at most ${MAX_ALLOCATIONS} bill allocations per payment`);
   const transaction = ledger.buildPaymentTransaction({...scope, ...source, amountMinor: request.amountMinor,
-    reference: request.paymentReference, receivedAt: nowMs, createdAt: nowMs});
+    reference: request.paymentReference, receivedAt: facilityVerification ? request.receivedAtMs : nowMs, createdAt: nowMs});
   const allocationEvents = plan.allocations.map(a => ledger.buildAllocationEvent({...scope, ...a, transactionId: transaction.id,
     eventType: 'allocation', sourceType: 'payment_allocation', sourceId: transaction.id, createdAt: nowMs}));
   const creditEntries = plan.unallocatedAmountMinor ? [ledger.buildCreditEntry({...scope, eventType: 'issued', sourceType: 'payment_excess',
@@ -317,9 +319,12 @@ async function settle(db, tx, {scope, request, source, entries, history, recordR
   const next = summarize(scope, [...history.paymentTransactions, transaction], [...history.paymentAllocations, ...allocationEvents],
     [...history.residentCreditEntries, ...creditEntries]);
   const result = {success: true, transactionId: transaction.id, allocations: plan.allocations,
-    excessCreditMinor: plan.unallocatedAmountMinor, alreadyCompleted: false};
+    excessCreditMinor: plan.unallocatedAmountMinor, alreadyCompleted: false,
+    ...(facilityVerification ? {bookingId: facilityVerification.bookingId,
+      billId: facilityVerification.billId, invoiceNumber: newBill.data.invoiceNumber} : {})};
   const record = {schemaVersion: 2, requestHash: hash(request), transaction, allocationEvents, creditEntries, result,
     createdBy: uid, createdAt: Timestamp.fromMillis(nowMs),
+    ...(facilityVerification ? {facilityVerification} : {}),
     ...(proofRef ? {claimedAmountMinor: request.claimedAmountMinor ?? request.amountMinor,
       confirmedAmountMinor: request.amountMinor, amountMismatch: (request.claimedAmountMinor ?? request.amountMinor) !== request.amountMinor,
       amountConfirmationMode: request.amountConfirmationMode || 'legacy_exact_balance_fallback',
@@ -359,8 +364,9 @@ async function settle(db, tx, {scope, request, source, entries, history, recordR
   }
   const auditRef = db.collection('auditLogs').doc(recordRef.id);
   check(!(await tx.get(auditRef)).exists, 'immutable_audit_conflict');
-  const auditEntry = audit(uid, scope, transaction, plan, proofRef ? record : null);
-  const paymentEventType = proofRef ? 'payment_proof_verified' : 'offline_payment_settled';
+  const auditEntry = audit(uid, scope, transaction, plan, proofRef ? record : null, facilityVerification);
+  if (beforeWrites) beforeWrites();
+  const paymentEventType = facilityVerification ? 'facility_payment_verified' : proofRef ? 'payment_proof_verified' : 'offline_payment_settled';
   createPaymentNotificationWrites(tx, db, paymentEventType, transaction.id, {
     communityId: scope.communityId,
     recipientUid: scope.residentId,
@@ -385,7 +391,11 @@ async function settle(db, tx, {scope, request, source, entries, history, recordR
   const account = {...(history.account || ledger.buildResidentFinancialAccount({...scope, createdAt: nowMs})),
     availableCreditMinor: next.credits.availableCreditMinor, version: (history.account?.version || 0) + 1, updatedAt: nowMs};
   if (history.account) tx.update(history.accountRef, account); else tx.create(history.accountRef, account);
-  for (const update of updates) tx.update(update.ref, {...update.value, updatedAt: stamp()});
+  for (const update of updates) {
+    if (newBill && update.ref.path === newBill.ref.path) {
+      tx.create(update.ref, {...newBill.data, ...update.value, paidAt: Timestamp.fromMillis(nowMs), updatedAt: stamp()});
+    } else tx.update(update.ref, {...update.value, updatedAt: stamp()});
+  }
   if (proofRef) tx.update(proofRef, {status: 'completed', transactionId: transaction.id, ...evidence,
     confirmedAmountMinor: record.confirmedAmountMinor,
     amountMismatch: record.amountMismatch,
@@ -568,4 +578,4 @@ async function recordOfflinePaymentV2Core({db, auth, data, now = Date.now}) {
   });
 }
 // Internal reuse by Additional Bill issuance; never registered as callables.
-module.exports = {historyFor, liability, verifyProjection, preparePaymentProofV2Core, reportDirectUpiPaymentV2Core, verifyPaymentProofV2Core, verifyReportedDirectUpiV2Core, rejectPaymentProofV2Core, recordOfflinePaymentV2Core, MAX_ALLOCATIONS};
+module.exports = {normalizedReference, settle, retrySettlement, historyFor, liability, verifyProjection, preparePaymentProofV2Core, reportDirectUpiPaymentV2Core, verifyPaymentProofV2Core, verifyReportedDirectUpiV2Core, rejectPaymentProofV2Core, recordOfflinePaymentV2Core, MAX_ALLOCATIONS};

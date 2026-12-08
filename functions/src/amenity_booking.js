@@ -4,6 +4,7 @@ const { createHash } = require("node:crypto");
 const { operationalAccessFailure, identityVerificationRequired } = require("./resident_identity");
 const { resolveCommunitySubscriptionCore, subscriptionCanUseFeature } = require("./subscription_management");
 
+const reservation = require('./facility_reservation');
 const ACTIVE_BOOKING_STATUSES = new Set(["pending", "confirmed", "approved"]);
 const BOOKING_TYPES = new Set(["daily", "weekly", "monthly", "yearly"]);
 const MILLIS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -271,14 +272,15 @@ function bookingSlotKey(dayKey, timeSlot) {
   return createHash("sha256").update(JSON.stringify([dayKey, timeSlot])).digest("hex");
 }
 
-function activeBookingsFromSnapshot(snapshot, resident, amenityId) {
+function activeBookingsFromSnapshot(snapshot, resident, amenityId, nowMs) {
   return snapshot.docs
     .map((doc) => ({ id: doc.id, ...(doc.data() || {}) }))
     .filter((booking) => {
       return (
         clean(booking.communityId) === resident.communityId &&
         clean(booking.amenityId) === amenityId &&
-        ACTIVE_BOOKING_STATUSES.has(clean(booking.status).toLowerCase())
+        ACTIVE_BOOKING_STATUSES.has(clean(booking.status).toLowerCase()) &&
+        !reservation.expired(booking, nowMs)
       );
     });
 }
@@ -570,7 +572,7 @@ async function bookingQuery(db, amenityId, startMs, endMs, transaction = null) {
   return transaction ? transaction.get(query) : query.get();
 }
 
-async function scopedBookingQuery(db, resident, amenityId, days, timeZone, transaction = null) {
+async function scopedBookingQuery(db, resident, amenityId, days, timeZone, transaction = null, nowMs = Date.now()) {
   const read = query => transaction ? transaction.get(query) : query.get();
   const snapshots = [await bookingQuery(db, amenityId, days[0].startMs, days[days.length - 1].endMs, transaction)];
   // Single-field index, no additional composite index or migration required.
@@ -580,14 +582,14 @@ async function scopedBookingQuery(db, resident, amenityId, days, timeZone, trans
   }
   const byId = new Map();
   const keys = new Set(days.map(day => day.key));
-  for (const snapshot of snapshots) for (const booking of activeBookingsFromSnapshot(snapshot, resident, amenityId)) {
+  for (const snapshot of snapshots) for (const booking of activeBookingsFromSnapshot(snapshot, resident, amenityId, nowMs)) {
     const key = booking.bookingDateKey || (booking.date?.toMillis && localDateKeyFromMillis(booking.date.toMillis(), timeZone));
     if (keys.has(key)) byId.set(booking.id, booking);
   }
   return [...byId.values()];
 }
 
-async function getAmenityAvailabilityCore({ db, auth, data }) {
+async function getAmenityAvailabilityCore({ db, auth, data, now = Date.now }) {
   const input = validateAvailabilityInput(data);
   const {resident, community} = await requireOperationalResident(db, auth);
   const timeZone = requireCommunityTimeZone(community);
@@ -628,7 +630,7 @@ async function getAmenityAvailabilityCore({ db, auth, data }) {
     };
   }
 
-  const bookings = await scopedBookingQuery(db, resident, input.amenityId, days, timeZone);
+  const bookings = await scopedBookingQuery(db, resident, input.amenityId, days, timeZone, null, reservation.trustedNow(now));
 
   return {
     amenityId: input.amenityId,
@@ -644,7 +646,7 @@ async function getAmenityAvailabilityCore({ db, auth, data }) {
   };
 }
 
-async function createAmenityBookingCore({ db, auth, data }) {
+async function createAmenityBookingCore({ db, auth, data, now = Date.now }) {
   if (!auth?.uid) {
     throw new RegistrationError("unauthenticated", "Sign in to continue.");
   }
@@ -653,6 +655,7 @@ async function createAmenityBookingCore({ db, auth, data }) {
   const bookingRef = db.collection("bookings").doc();
 
   return db.runTransaction(async (transaction) => {
+    const nowMs = reservation.trustedNow(now);
     const {resident, community} = await requireOperationalResident(db, auth, transaction);
     const entitlement = await resolveCommunitySubscriptionCore({db, communityId: resident.communityId, transaction});
     if (entitlement?.communityId !== resident.communityId ||
@@ -680,7 +683,7 @@ async function createAmenityBookingCore({ db, auth, data }) {
     }
 
     const selectedDay = dayBounds(input.dateMs, timeZone, input.timezoneOffsetMinutes);
-    if (selectedDay.key < todayKey(timeZone)) {
+    if (selectedDay.key < localDateKeyFromMillis(nowMs, timeZone)) {
       throw new RegistrationError(
         "failed-precondition",
         "Past dates cannot be booked.",
@@ -693,7 +696,7 @@ async function createAmenityBookingCore({ db, auth, data }) {
     // Counts remain derived from bookings, so existing Admin cancellations work.
     const slotRef = db.collection("amenityBookingSlots").doc(slotKey);
     await transaction.get(slotRef);
-    const bookings = await scopedBookingQuery(db, resident, input.amenityId, [selectedDay], timeZone, transaction);
+    const bookings = await scopedBookingQuery(db, resident, input.amenityId, [selectedDay], timeZone, transaction, nowMs);
     const availability = availabilityForSlot(
       amenity,
       bookings,
@@ -712,6 +715,14 @@ async function createAmenityBookingCore({ db, auth, data }) {
 
     const dailyPrice = effectiveDailyPrice(amenity, resident);
     const price = packagePrice(amenity, input.bookingType, dailyPrice);
+    const priceMinor = Math.round(price * 100);
+    if (!Number.isSafeInteger(priceMinor) || Math.abs(price * 100 - priceMinor) > 0.000001) {
+      throw new RegistrationError('failed-precondition', 'Facility price must be an exact supported INR amount.');
+    }
+    const paid = priceMinor > 0;
+    const startMs = paid ? reservation.bookingStart(selectedDay.key, input.timeSlot, timeZone) : null;
+    if (paid && startMs <= nowMs) throw new RegistrationError('failed-precondition', 'This facility slot has already started.');
+    const expiryMs = paid ? Math.min(nowMs + 60 * 60 * 1000, startMs) : null;
     const packageData = packageDates(selectedDay.startMs, input.bookingType);
 
     const flatId = clean(resident.flatId);
@@ -759,7 +770,13 @@ async function createAmenityBookingCore({ db, auth, data }) {
       price,
       pricePerDay: dailyPrice,
 
-      status: "confirmed",
+      facilityFinancialVersion: 1,
+      amountMinor: priceMinor,
+      currency: 'INR',
+      status: paid ? 'pending' : 'confirmed',
+      paymentStatus: paid ? 'awaiting_payment' : 'not_required',
+      ...(paid ? {bookingStartAt: Timestamp.fromMillis(startMs),
+        reservationExpiresAt: Timestamp.fromMillis(expiryMs)} : {}),
       cancellationDate: null,
       cancellationReason: null,
 
@@ -786,7 +803,10 @@ async function createAmenityBookingCore({ db, auth, data }) {
 
     return {
       bookingId: bookingRef.id,
-      status: "confirmed",
+      status: bookingData.status,
+      paymentStatus: bookingData.paymentStatus,
+      amountMinor: priceMinor,
+      reservationExpiresAtMs: expiryMs,
       price,
       pricePerDay: dailyPrice,
       remainingSpotsAfterBooking: amenity.allowMultipleBookings
@@ -814,7 +834,7 @@ function validateCancelInput(data) {
   };
 }
 
-async function cancelAmenityBookingCore({ db, auth, data }) {
+async function cancelAmenityBookingCore({ db, auth, data, now = Date.now }) {
   if (!auth?.uid) {
     throw new RegistrationError("unauthenticated", "Sign in to continue.");
   }
@@ -848,8 +868,8 @@ async function cancelAmenityBookingCore({ db, auth, data }) {
     }
 
     const status = clean(booking.status).toLowerCase();
-    if (status === "cancelled" || status === "canceled") {
-      return { bookingId: input.bookingId, status: "cancelled", idempotent: true };
+    if (status === "cancelled" || status === "canceled" || (reservation.managed(booking) && status === "expired")) {
+      return { bookingId: input.bookingId, status: status === "expired" ? "expired" : "cancelled", idempotent: true };
     }
     if (!ACTIVE_BOOKING_STATUSES.has(status)) {
       throw new RegistrationError(
@@ -858,8 +878,12 @@ async function cancelAmenityBookingCore({ db, auth, data }) {
       );
     }
 
+    const timedOut = reservation.expired(booking, reservation.trustedNow(now));
+    const nextStatus = timedOut ? 'expired' : 'cancelled';
     const update = {
-      status: "cancelled",
+      status: nextStatus,
+      ...(reservation.managed(booking) && booking.paymentStatus === 'awaiting_payment'
+        ? {paymentStatus: timedOut ? 'expired' : 'cancelled'} : {}),
       cancellationDate: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),
     };
@@ -869,7 +893,7 @@ async function cancelAmenityBookingCore({ db, auth, data }) {
 
     return {
       bookingId: input.bookingId,
-      status: "cancelled",
+      status: nextStatus,
       idempotent: false,
     };
   });

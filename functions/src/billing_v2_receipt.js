@@ -178,6 +178,23 @@ async function getResidentBillingV2ReceiptCore({db, auth, data}) {
         proof.confirmedAmountMinor === settlement.confirmedAmountMinor &&
         proof.amountMismatch === settlement.amountMismatch, 'proof_not_settled');
     }
+  } else if (transaction.sourceType === 'admin_verified_upi') {
+    const verification = settlement.facilityVerification;
+    check(transaction.method === 'upi' && transaction.sourceState === 'approved' &&
+      transaction.sourceId === settlementDoc.id && validId(settlement.createdBy) &&
+      verification?.paymentReceived === true && verification.paymentMethod === 'upi' &&
+      verification.verifiedBy === settlement.createdBy && validId(verification.bookingId) && validId(verification.billId) &&
+      verification.verifiedAtMs === timestampMillis(settlement.createdAt) &&
+      verification.receivedAtMs === transaction.receivedAt && typeof transaction.reference === 'string' && !!transaction.reference,
+    'invalid_settlement');
+    const booking = (await db.collection('bookings').doc(verification.bookingId).get()).data();
+    check(booking?.facilityFinancialVersion === 1 && booking.communityId === scope.communityId &&
+      booking.userId === scope.residentId && booking.paymentStatus === 'paid' &&
+      booking.facilityBillId === verification.billId && booking.facilitySettlementId === settlementDoc.id &&
+      booking.facilityTransactionId === transaction.id && booking.amountMinor === transaction.amountMinor,
+    'invalid_settlement');
+    check(settlement.allocationEvents?.length === 1 && settlement.allocationEvents[0].billId === verification.billId &&
+      settlement.allocationEvents[0].amountMinor === transaction.amountMinor, 'invalid_settlement');
   } else {
     check(['admin_cash', 'bank_transfer', 'cheque'].includes(transaction.sourceType), 'invalid_settlement');
   }

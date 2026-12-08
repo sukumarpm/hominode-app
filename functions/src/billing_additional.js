@@ -69,6 +69,16 @@ function localDay(nowMs, timeZone) {
   return `${fields.year.padStart(4, '0')}-${fields.month}-${fields.day}`;
 }
 
+// Shared immutable V2 ad_hoc terms; callers validate trusted scope and pricing.
+function buildAdditionalBillTerms({amountMinor, billingPeriod, timeZone, dueDateKey, chargeLines}) {
+  const charges = validateChargeLines(chargeLines);
+  if (charges.amountMinor !== amountMinor || amountMinor <= 0) invalid('Invalid additional bill amount.');
+  return {schemaVersion: 2, currency: 'INR', billingKind: 'ad_hoc', billingPeriod,
+    amountMinor, paidAmountMinor: 0, creditAppliedMinor: 0, outstandingAmountMinor: amountMinor,
+    currentRevisionId: 'revision_1', revisionNo: 1, timeZone, dueDateKey,
+    chargeLines: charges.chargeLines};
+}
+
 async function createAdditionalBillCore({db, auth, data, now = Date.now}) {
   const input = validateRequest(data);
   const billId = additionalBillId(input.communityId, input.idempotencyKey);
@@ -220,14 +230,9 @@ async function createAdditionalBillCore({db, auth, data, now = Date.now}) {
       throw new RegistrationError('failed-precondition',
         error?.message || 'Official invoice number could not be reserved.');
     }
-    const shared = {
-      schemaVersion: 2, currency: 'INR', billingKind: 'ad_hoc',
-      billingPeriod: input.billingPeriod, amountMinor: input.amountMinor,
-      paidAmountMinor: 0, creditAppliedMinor: 0, outstandingAmountMinor: input.amountMinor,
-      currentRevisionId: revisionId, revisionNo: 1,
-      timeZone: communityZone, dueDateKey: input.dueDate,
-      chargeLines: input.chargeLines,
-    };
+    const shared = buildAdditionalBillTerms({amountMinor: input.amountMinor,
+      billingPeriod: input.billingPeriod, timeZone: communityZone,
+      dueDateKey: input.dueDate, chargeLines: input.chargeLines});
     const billData = {
       ...shared, ...newBillProjection,
       invoiceNumber: invoiceReservation.number,
@@ -275,4 +280,4 @@ async function createAdditionalBillCore({db, auth, data, now = Date.now}) {
   });
 }
 
-module.exports = {createAdditionalBillCore, additionalBillId};
+module.exports = {createAdditionalBillCore, additionalBillId, buildAdditionalBillTerms};
