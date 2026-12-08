@@ -1,3 +1,5 @@
+const {readFacilityRefunds,refundActivity,signedTotal} = require('./facility_refund');
+const {localBillingPeriodFromMillis} = require('./billing_batch');
 const {Timestamp} = require('firebase-admin/firestore');
 const {RegistrationError, verifiedPhoneAuth} = require('./register_resident');
 const {validateChargeLines, monthlyBillIdV2} = require('./billing_batch');
@@ -23,12 +25,13 @@ function validId(value) {
 function parseInput(auth, data) {
   const identity = verifiedPhoneAuth(auth);
   if (!data || typeof data !== 'object' || Array.isArray(data) ||
-      Object.keys(data).some(key => !['billingPeriod', 'includeLegacy'].includes(key)) ||
+      Object.keys(data).some(key => !['billingPeriod', 'includeLegacy', 'includeFacilityRefunds'].includes(key)) ||
       (data.includeLegacy != null && typeof data.includeLegacy !== 'boolean') ||
+      (data.includeFacilityRefunds != null && typeof data.includeFacilityRefunds !== 'boolean') ||
       typeof data.billingPeriod !== 'string' || !PERIOD_PATTERN.test(data.billingPeriod)) {
     fail('invalid_request', 'invalid-argument');
   }
-  return {residentId: identity.uid, billingPeriod: data.billingPeriod, includeLegacy: data.includeLegacy === true};
+  return {residentId: identity.uid, billingPeriod: data.billingPeriod, includeLegacy: data.includeLegacy === true,includeFacilityRefunds:data.includeFacilityRefunds===true};
 }
 
 function rootDocs(snapshot, name) {
@@ -389,6 +392,7 @@ async function getResidentBillingV2StatementCore({db, auth, data, now = Date.now
   const summary = {billsCount: 0, billedMinor: 0n, paidAllocationMinor: 0n, creditAppliedMinor: 0n,
     outstandingMinor: 0n, availableCreditMinor,
     statusCounts: {pending: 0, partially_paid: 0, paid: 0, overdue: 0}};
+  const facilityRefunds=input.includeFacilityRefunds ? await readFacilityRefunds(db,communityId,input.residentId) : [];
   const bills = statementBills.map(({bill, billId, projection, chargeLines, sourceVersion}) => {
     summary.billsCount++;
     summary.billedMinor += BigInt(projection.amountMinor);
@@ -396,7 +400,7 @@ async function getResidentBillingV2StatementCore({db, auth, data, now = Date.now
     summary.creditAppliedMinor += BigInt(projection.creditAppliedMinor);
     summary.outstandingMinor += BigInt(projection.outstandingAmountMinor);
     summary.statusCounts[projection.status]++;
-    return {billId, ...(sourceVersion ? {sourceVersion} : {}),
+    return {billId, ...(input.includeFacilityRefunds ? {facilityRefunds:facilityRefunds.filter(r=>r.billId===billId)} : {}), ...(sourceVersion ? {sourceVersion} : {}),
       ...(typeof bill.invoiceNumber === 'string' && bill.invoiceNumber.trim() ? {invoiceNumber: bill.invoiceNumber} : {}),
       billingPeriod: bill.billingPeriod, amountMinor: projection.amountMinor,
       paidAllocationMinor: projection.paidAmountMinor, creditAppliedMinor: projection.creditAppliedMinor,
@@ -411,7 +415,10 @@ async function getResidentBillingV2StatementCore({db, auth, data, now = Date.now
   }
 
   return {success: true, schemaVersion: 1, communityId, residentId: input.residentId,
-    billingPeriod: input.billingPeriod, generatedAtMs: nowMs, summary, bills};
+    billingPeriod: input.billingPeriod, generatedAtMs: nowMs, summary, bills,
+    ...(input.includeFacilityRefunds ? {facilityRefundActivity:refundActivity(
+      facilityRefunds.filter(r=>localBillingPeriodFromMillis(r.payoutAtMs,community)===input.billingPeriod),
+      signedTotal(transactions.filter(t=>localBillingPeriodFromMillis(t.receivedAt,community)===input.billingPeriod).map(t=>t.amountMinor)))} : {})};
 }
 
 module.exports = {getResidentBillingV2StatementCore, MAX_ACCOUNT_BILLS, MAX_HISTORY_DOCUMENTS};

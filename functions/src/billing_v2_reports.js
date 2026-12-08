@@ -1,3 +1,4 @@
+const {readFacilityRefunds,refundActivity,signedTotal} = require('./facility_refund');
 const {Timestamp} = require('firebase-admin/firestore');
 const {RegistrationError} = require('./register_resident');
 const {requireOperationalAdmin} = require('./resident_identity');
@@ -26,15 +27,15 @@ function validId(value) {
 }
 
 function parseInput(data) {
-  const allowed = ['communityId', 'billingPeriod'];
+  const allowed = ['communityId', 'billingPeriod', 'includeFacilityRefunds'];
   if (!data || typeof data !== 'object' || Array.isArray(data) ||
       Object.keys(data).some(key => !allowed.includes(key))) {
     fail('invalid_request', 'invalid-argument');
   }
-  if (!validId(data.communityId) || typeof data.billingPeriod !== 'string' || !PERIOD_PATTERN.test(data.billingPeriod)) {
+  if ((data.includeFacilityRefunds != null && typeof data.includeFacilityRefunds !== 'boolean') || !validId(data.communityId) || typeof data.billingPeriod !== 'string' || !PERIOD_PATTERN.test(data.billingPeriod)) {
     fail('invalid_request', 'invalid-argument');
   }
-  return {communityId: data.communityId, billingPeriod: data.billingPeriod};
+  return {communityId: data.communityId, billingPeriod: data.billingPeriod, includeFacilityRefunds:data.includeFacilityRefunds===true};
 }
 
 function money(value, reason) {
@@ -275,12 +276,16 @@ async function getBillingV2FinancialReportCore({db, auth, data, now = Date.now, 
     if (account.availableCreditMinor > 0) residentsWithCreditCount++;
   }
 
+  const facilityRefundActivity = input.includeFacilityRefunds ? refundActivity(
+    (await readFacilityRefunds(db,input.communityId)).filter(r=>localBillingPeriodFromMillis(r.payoutAtMs,community)===input.billingPeriod),
+    safeMoney(totalReceivedMinor,'overflow')) : null;
   return {
     success: true,
     schemaVersion: 1,
     communityId: input.communityId,
     billingPeriod: input.billingPeriod,
     generatedAtMs: Math.trunc(nowMs),
+    ...(facilityRefundActivity ? {facilityRefundActivity} : {}),
     liabilitySummary: {
       billsCount: bills.length,
       billedMinor: safeMoney(billedMinor, 'overflow'),
@@ -314,7 +319,7 @@ async function getBillingV2FinancialReportCore({db, auth, data, now = Date.now, 
 // Detailed Community Admin report. This reads only the selected community and
 // joins deleted-resident identity from the request-time deletion snapshot.
 async function getBillingV2DetailedReportCore({db, auth, data, now = Date.now, requireAuthority = requireOperationalAdmin}) {
-  const allowed = ['communityId', 'fromMs', 'toMs', 'residentId', 'listResidents'];
+  const allowed = ['communityId', 'fromMs', 'toMs', 'residentId', 'listResidents', 'includeFacilityRefunds'];
   if (!data || typeof data !== 'object' || Array.isArray(data) ||
       Object.keys(data).some(key => !allowed.includes(key)) || !validId(data.communityId) ||
       !Number.isSafeInteger(data.fromMs) || !Number.isSafeInteger(data.toMs) ||
@@ -322,6 +327,7 @@ async function getBillingV2DetailedReportCore({db, auth, data, now = Date.now, r
       data.fromMs > 8640000000000000 || data.toMs > 8640000000000000 ||
       (data.residentId != null && !validId(data.residentId)) ||
       (data.listResidents != null && typeof data.listResidents !== 'boolean') ||
+      (data.includeFacilityRefunds != null && typeof data.includeFacilityRefunds !== 'boolean') ||
       (data.listResidents && data.residentId)) {
     fail('invalid_detailed_request', 'invalid-argument');
   }
@@ -441,6 +447,7 @@ async function getBillingV2DetailedReportCore({db, auth, data, now = Date.now, r
     return {success: true, schemaVersion: 1, communityId: data.communityId, residents};
   }
 
+  const facilityRefunds = data.includeFacilityRefunds ? await readFacilityRefunds(db,data.communityId,data.residentId) : [];
   const billsByResident = new Map();
   for (const doc of billsRaw) {
     const value = doc.data();
@@ -539,6 +546,9 @@ async function getBillingV2DetailedReportCore({db, auth, data, now = Date.now, r
     transactionRows.push(...legacyReceipts.filter(tx => inRange(tx.receivedAtMs)));
     rows.push({residentId, identity: identityByResident.get(residentId) || {name: '', phone: '', unit: '', residentType: '', deleted: false},
       bills: reportBills, payments: transactionRows,
+      ...(data.includeFacilityRefunds ? {facilityRefundActivity:refundActivity(
+        facilityRefunds.filter(r=>r.residentId===residentId&&inRange(r.payoutAtMs)),
+        signedTotal(transactionRows.map(p=>p.receivedAmountMinor)),'verified_v1_and_v2')} : {}),
       billedMinor: safeMoney(billedMinor, 'overflow'), paidMinor: safeMoney(paidMinor, 'overflow'),
       creditAppliedMinor: safeMoney(creditAppliedMinor, 'overflow'),
       availableCreditMinor: creditSummary.availableCreditMinor,
@@ -552,6 +562,9 @@ async function getBillingV2DetailedReportCore({db, auth, data, now = Date.now, r
   return {success: true, schemaVersion: 1, communityId: data.communityId,
     reportingPeriod: {fromMs: data.fromMs, toMs: data.toMs, from: fromDate.toISOString(), to: toDate.toISOString()},
     generatedAtMs: Math.trunc(nowMs), reportType: data.residentId ? 'individual' : 'all', rows, coverageWarnings: [...warnings],
+    ...(data.includeFacilityRefunds ? {facilityRefundActivity:refundActivity(
+      facilityRefunds.filter(r=>r.payoutAtMs>=data.fromMs&&r.payoutAtMs<=data.toMs),
+      signedTotal(rows.flatMap(r=>r.payments).map(p=>p.receivedAmountMinor)),'verified_v1_and_v2')} : {}),
     totals: {residentsCount: rows.length, billedMinor: safeMoney(totals.billedMinor, 'overflow'),
       paidMinor: safeMoney(totals.paidMinor, 'overflow'), creditAppliedMinor: safeMoney(totals.creditAppliedMinor, 'overflow'),
       availableCreditMinor: safeMoney(totals.availableCreditMinor, 'overflow'), outstandingMinor: safeMoney(totals.outstandingMinor, 'overflow')}};

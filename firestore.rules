@@ -1218,7 +1218,7 @@ function securityCanAccessCommunity(communityId) {
     match /{billingV2Collection}/{recordId} {
       allow read: if billingV2Collection in [
         'paymentProofsV2', 'paymentTransactions', 'paymentAllocations',
-        'residentCreditEntries', 'residentFinancialAccounts'
+        'residentCreditEntries', 'residentFinancialAccounts', 'facilityRefundTransactions'
       ] && (
         adminCanAccessCommunity(resource.data.communityId)
         || (

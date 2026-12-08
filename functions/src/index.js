@@ -174,6 +174,7 @@ const { createAdminAssistedDeletionRequestCore, verifyAdminAssistedDeletionReque
 const {
   resolveResidentCommunityCore,
 } = require("./resident_community_resolution");
+const {recordFacilityRefundCore} = require('./facility_refund');
 const {verifyFacilityPaymentCore, expireAmenityReservationCore, cancelAdminAmenityBookingCore} = require('./facility_payment');
 const {
   getAmenityAvailabilityCore,
@@ -762,6 +763,7 @@ exports.resolveResidentCommunity = appCheckedCallable(
   { allowUnauthenticated: true }
 );
 
+exports.recordFacilityRefund = appCheckedCallable(recordFacilityRefundCore, 'Exceptional facility refund could not be recorded.');
 exports.verifyFacilityPayment = appCheckedCallable(verifyFacilityPaymentCore, 'Facility payment could not be verified.');
 exports.expireAmenityReservation = appCheckedCallable(expireAmenityReservationCore, 'Reservation expiry could not be updated.');
 exports.cancelAdminAmenityBooking = appCheckedCallable(cancelAdminAmenityBookingCore, 'Booking could not be cancelled.');
