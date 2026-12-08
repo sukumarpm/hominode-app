@@ -27,6 +27,7 @@ class FirebaseImageUploadService {
     'community_wall',
     'complaints',
     'marketplace',
+    'vehicles',
   };
 
   late final StorageImageUploadClient _client = StorageImageUploadClient(

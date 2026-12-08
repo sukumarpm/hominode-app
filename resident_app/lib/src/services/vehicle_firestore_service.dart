@@ -31,7 +31,8 @@ class VehicleFirestoreService {
         return null;
       }
 
-      final docRef = await _firestore.collection(collectionName).add({
+      final docRef = _firestore.collection(collectionName).doc(vehicle.id);
+      await docRef.set({
         'userId': _userId,
         'communityId': communityId,
         'name': vehicle.name,

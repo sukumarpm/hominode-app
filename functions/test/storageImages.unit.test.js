@@ -103,7 +103,7 @@ test("client role, community, owner, paths and URL inputs are rejected", async (
       }),
       "invalid-argument",
     );
-    assert.equal(s.db.values.size, 10);
+    assert.equal(s.db.values.size, 11);
   }
 });
 
@@ -402,4 +402,32 @@ test("decodable PNG pixels do not excuse a missing or truncated IEND trailer", a
       (error) => error.code === "invalid-argument",
     );
   }
+});
+
+
+test("vehicle draft upload is verified before registration and remains readable after save", async () => {
+  const s = setup();
+  s.db.values.delete("vehicles/v");
+  const pending = await s.reserve("vehicles");
+  s.upload(pending);
+  const ready = await s.finish(pending);
+  assert.equal(s.db.values.has("vehicles/v"), false);
+  s.db.values.set("vehicles/v", { userId: "r", communityId: "A", photoUrl: `hominode-image:${ready.assetId}` });
+  const result = await readImage({ ...s.context, auth: auth("r"), data: { assetId: ready.assetId } });
+  assert.equal(result.base64, jpeg.toString("base64"));
+});
+
+test("vehicle upload and reads reject foreign ownership, community and revoked access", async () => {
+  for (const data of [ {userId: "other", communityId: "A"}, {userId: "r", communityId: "B"} ]) {
+    const s = setup();
+    s.db.values.set("vehicles/v", data);
+    await denied(s.reserve("vehicles"));
+  }
+  const s = setup();
+  const asset = await s.reserve("vehicles");
+  s.upload(asset);
+  const ready = await s.finish(asset);
+  await denied(readImage({ ...s.context, auth: auth("other"), data: {assetId: ready.assetId} }));
+  s.db.values.get("users/r").isActive = false;
+  await denied(readImage({ ...s.context, auth: auth("r"), data: {assetId: ready.assetId} }));
 });

@@ -2,26 +2,44 @@ import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:image_picker/image_picker.dart';
 import 'dart:io';
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+import '../services/firebase_image_upload_service.dart';
 import '../models/vehicle.dart';
 
 class AddEditVehicleModal extends StatefulWidget {
   final Vehicle? vehicle;
-  final Function(Vehicle) onSave;
+  final FirebaseImageUploadService? imageUploads;
+  final ImagePicker? imagePicker;
+  final FutureOr<void> Function(Vehicle) onSave;
 
-  const AddEditVehicleModal({super.key, this.vehicle, required this.onSave});
+  const AddEditVehicleModal({
+    super.key,
+    this.vehicle,
+    required this.onSave,
+    this.imageUploads,
+    this.imagePicker,
+  });
 
   /// Static helper to show the modal
   static Future<void> show(
     BuildContext context, {
     Vehicle? vehicle,
-    required Function(Vehicle) onSave,
+    required FutureOr<void> Function(Vehicle) onSave,
+    FirebaseImageUploadService? imageUploads,
+    ImagePicker? imagePicker,
   }) {
     return showDialog(
       context: context,
       barrierDismissible: false,
       barrierColor: Colors.black.withOpacity(0.35),
-      builder: (context) =>
-          AddEditVehicleModal(vehicle: vehicle, onSave: onSave),
+      builder: (context) => AddEditVehicleModal(
+        vehicle: vehicle,
+        onSave: onSave,
+        imageUploads: imageUploads,
+        imagePicker: imagePicker,
+      ),
     );
   }
 
@@ -39,6 +57,8 @@ class _AddEditVehicleModalState extends State<AddEditVehicleModal>
   String? _typeError;
   String? _plateError;
   String? _photoUrl;
+  late final String _vehicleId;
+  Future<Uint8List>? _storedPhoto;
   File? _photoFile;
   final ImagePicker _picker = ImagePicker();
 
@@ -55,6 +75,12 @@ class _AddEditVehicleModalState extends State<AddEditVehicleModal>
     );
     _brandController = TextEditingController(text: widget.vehicle?.name ?? '');
     _photoUrl = widget.vehicle?.photoUrl;
+    _vehicleId =
+        widget.vehicle?.id ?? DateTime.now().microsecondsSinceEpoch.toString();
+
+    if (_photoUrl?.startsWith('hominode-image:') == true) {
+      _storedPhoto = _readStoredPhoto(_photoUrl!);
+    }
 
     _animationController = AnimationController(
       vsync: this,
@@ -94,33 +120,80 @@ class _AddEditVehicleModalState extends State<AddEditVehicleModal>
     return _typeError == null && _plateError == null;
   }
 
+  Future<Uint8List> _readStoredPhoto(String reference) async {
+    final result = await (widget.imageUploads ?? FirebaseImageUploadService()).call(
+      'readStorageImage', {'assetId': reference.substring('hominode-image:'.length)},
+    );
+    final encoded = result['base64'];
+    if (encoded is! String || encoded.length > 4 * ((10 * 1024 * 1024 + 2) ~/ 3)) {
+      throw const FormatException('Invalid vehicle photo.');
+    }
+    final bytes = base64Decode(encoded);
+    if (bytes.length != result['size']) throw const FormatException('Invalid vehicle photo.');
+    return bytes;
+  }
+
   Future<void> _handleSave() async {
-    if (!_validate()) return;
+    if (_isLoading || !_validate()) return;
 
     setState(() => _isLoading = true);
 
-    // Simulate API call
-    await Future.delayed(const Duration(milliseconds: 800));
+    try {
+      if (_photoFile != null) {
+        final file = XFile(_photoFile!.path);
+        final extension = file.name.split('.').last.toLowerCase();
+        final contentType =
+            file.mimeType ??
+            {
+              'jpg': 'image/jpeg',
+              'jpeg': 'image/jpeg',
+              'png': 'image/png',
+              'webp': 'image/webp',
+            }[extension];
+        if (contentType == null) {
+          throw ArgumentError('Choose a JPEG, PNG or WebP photo.');
+        }
+        if (await file.length() > 10 * 1024 * 1024) {
+          throw ArgumentError('Choose a photo no larger than 10 MB.');
+        }
+        final bytes = await file.readAsBytes();
+        final asset =
+            await (widget.imageUploads ?? FirebaseImageUploadService()).upload(
+              feature: 'vehicles',
+              resourceId: _vehicleId,
+              contentType: contentType,
+              bytes: bytes,
+            );
+        _photoUrl = 'hominode-image:${asset.assetId}';
+        _storedPhoto = Future.value(bytes);
+        _photoFile = null;
+      }
 
-    final vehicle = Vehicle(
-      id:
-          widget.vehicle?.id ??
-          DateTime.now().millisecondsSinceEpoch.toString(),
-      name: _brandController.text.trim().isEmpty
-          ? 'Vehicle'
-          : _brandController.text.trim(),
-      type: _typeController.text.trim(),
-      plateNumber: _plateController.text.trim(),
-      // Preserve the legacy value; parking is managed through My Parking.
-      color: widget.vehicle?.color ?? 'N/A',
-      photoUrl: _photoUrl,
-    );
+      final vehicle = Vehicle(
+        id: _vehicleId,
+        name: _brandController.text.trim().isEmpty
+            ? 'Vehicle'
+            : _brandController.text.trim(),
+        type: _typeController.text.trim(),
+        plateNumber: _plateController.text.trim(),
+        // Preserve the legacy value; parking is managed through My Parking.
+        color: widget.vehicle?.color ?? 'N/A',
+        photoUrl: _photoUrl,
+      );
 
-    widget.onSave(vehicle);
+      await widget.onSave(vehicle);
 
-    if (mounted) {
-      await _animationController.reverse();
-      Navigator.of(context).pop();
+      if (mounted) {
+        await _animationController.reverse();
+        Navigator.of(context).pop();
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _isLoading = false);
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Unable to save vehicle: $e')));
+      }
     }
   }
 
@@ -221,23 +294,17 @@ class _AddEditVehicleModalState extends State<AddEditVehicleModal>
       if (source == null) return;
 
       // Pick image from selected source
-      final XFile? image = await _picker.pickImage(
+      final XFile? image = await (widget.imagePicker ?? _picker).pickImage(
         source: source,
         maxWidth: 800,
         maxHeight: 800,
         imageQuality: 85,
       );
 
-      if (image != null) {
+      if (image != null && mounted) {
         setState(() {
           _photoFile = File(image.path);
-          _photoUrl = image.path;
         });
-
-        // TODO: Upload to server
-        // Example:
-        // final uploadedUrl = await uploadImageToServer(image.path);
-        // setState(() => _photoUrl = uploadedUrl);
       }
     } catch (e) {
       if (mounted) {
@@ -450,6 +517,7 @@ class _AddEditVehicleModalState extends State<AddEditVehicleModal>
         SizedBox(height: 10.h),
         TextField(
           controller: controller,
+          enabled: !_isLoading,
           keyboardType: keyboardType,
           onChanged: (value) {
             setState(() {
@@ -500,7 +568,7 @@ class _AddEditVehicleModalState extends State<AddEditVehicleModal>
   }
 
   Widget _buildPhotoUploadButton() {
-    if (_photoUrl != null) {
+    if (_photoUrl != null || _photoFile != null) {
       // Show thumbnail with change option
       return Container(
         padding: EdgeInsets.all(16.w),
@@ -525,6 +593,14 @@ class _AddEditVehicleModalState extends State<AddEditVehicleModal>
                         fit: BoxFit.cover,
                         width: 48,
                         height: 48,
+                      )
+                    : _photoUrl?.startsWith('hominode-image:') == true
+                    ? FutureBuilder<Uint8List>(
+                        future: _storedPhoto,
+                        builder: (context, snapshot) => snapshot.hasData
+                          ? Image.memory(snapshot.data!, fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) => const Icon(Icons.photo))
+                          : const Icon(Icons.photo, color: Color(0xFF0E4778)),
                       )
                     : _photoUrl!.startsWith('http')
                     ? Image.network(
@@ -570,7 +646,7 @@ class _AddEditVehicleModalState extends State<AddEditVehicleModal>
                   ),
                   SizedBox(height: 2.h),
                   GestureDetector(
-                    onTap: _pickPhoto,
+                    onTap: _isLoading ? null : _pickPhoto,
                     child: Text(
                       'Change photo',
                       style: TextStyle(
@@ -584,12 +660,14 @@ class _AddEditVehicleModalState extends State<AddEditVehicleModal>
               ),
             ),
             IconButton(
-              onPressed: () {
-                setState(() {
-                  _photoUrl = null;
-                  _photoFile = null;
-                });
-              },
+              onPressed: _isLoading
+                  ? null
+                  : () {
+                      setState(() {
+                        _photoUrl = null;
+                        _photoFile = null;
+                      });
+                    },
               icon: Icon(Icons.close, size: 20.w, color: Color(0xFF9CA3AF)),
               padding: EdgeInsets.all(8.w),
               constraints: BoxConstraints(minWidth: 36.w, minHeight: 36.h),
@@ -601,7 +679,7 @@ class _AddEditVehicleModalState extends State<AddEditVehicleModal>
 
     // Show upload button
     return InkWell(
-      onTap: _pickPhoto,
+      onTap: _isLoading ? null : _pickPhoto,
       borderRadius: BorderRadius.circular(12.r),
       child: Container(
         width: double.infinity,

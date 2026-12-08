@@ -20,6 +20,7 @@ const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const UPLOAD_LIFETIME_MS = 15 * 60 * 1000;
 const FEATURES = Object.freeze({
   apartment: { role: "admin", collection: "buildings" },
+  vehicles: { role: "resident", collection: "vehicles", owner: "userId" },
   profile: { role: "resident", collection: "users", owner: "uid" },
   community_wall: {
     role: "resident",
@@ -169,8 +170,13 @@ async function authority({
   const targetSnapshot = await read(
     db.collection(policy.collection).doc(documentId(resourceId)),
   );
-  const target = targetSnapshot.data();
-  if (!targetSnapshot.exists) {
+  // A new vehicle uses a client-reserved document ID; no vehicle is created
+  // until its optional image has been verified. Existing IDs still require ownership.
+  const vehicleDraft = feature === "vehicles" && !targetSnapshot.exists;
+  const target = vehicleDraft
+    ? { userId: auth.uid, communityId: profile.communityId }
+    : targetSnapshot.data();
+  if (!targetSnapshot.exists && !vehicleDraft) {
     if (["community_wall", "marketplace"].includes(feature))
       return require("./resident_images").draftAuthority({
         db,

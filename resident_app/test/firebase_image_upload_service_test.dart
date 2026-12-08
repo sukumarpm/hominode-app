@@ -65,7 +65,13 @@ class _Storage extends Fake implements FirebaseStorage {
 
 void main() {
   const id = 'a1111111-1111-4111-8111-111111111111';
-  const allowed = {'profile', 'community_wall', 'complaints', 'marketplace'};
+  const allowed = {
+    'profile',
+    'community_wall',
+    'complaints',
+    'marketplace',
+    'vehicles',
+  };
   const owner = 'r';
   final bytes = Uint8List.fromList([255, 216, 255, 217]);
   late _Storage storage;

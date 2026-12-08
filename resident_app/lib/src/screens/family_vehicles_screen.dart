@@ -306,6 +306,7 @@ class _FamilyVehiclesScreenState extends State<FamilyVehiclesScreen> {
         context,
         onSave: (vehicle) async {
           final id = await _vehicleService.addVehicle(vehicle);
+          if (id == null) throw StateError('Vehicle registration failed.');
           if (id != null) {
             await _loadData();
             if (mounted) {
@@ -383,6 +384,7 @@ class _FamilyVehiclesScreenState extends State<FamilyVehiclesScreen> {
       vehicle: vehicle,
       onSave: (updated) async {
         final success = await _vehicleService.updateVehicle(updated);
+        if (!success) throw StateError('Vehicle update failed.');
         if (success) {
           await _loadData();
           if (mounted) {

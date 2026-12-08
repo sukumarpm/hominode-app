@@ -253,10 +253,10 @@ function adminMayManageEventImage(communityId, eventId) {
 
     match /resident_images/{communityId}/{uid}/{feature}/{fileName} {
       allow get: if signedIn() && request.auth.uid == uid
-        && feature in ['profile', 'community_wall', 'complaints', 'marketplace']
+        && feature in ['profile', 'community_wall', 'complaints', 'marketplace', 'vehicles']
         && imageUploader(communityId, uid, 'resident');
       allow create: if signedIn() && request.auth.uid == uid
-        && feature in ['profile', 'community_wall', 'complaints', 'marketplace']
+        && feature in ['profile', 'community_wall', 'complaints', 'marketplace', 'vehicles']
         && imageUploader(communityId, uid, 'resident')
         && imageStagingCreate(communityId, uid, feature, fileName);
       allow list, update, delete: if false;

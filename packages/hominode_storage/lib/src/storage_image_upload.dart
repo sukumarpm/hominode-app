@@ -30,6 +30,7 @@ class StorageImageAsset {
     'community_wall',
     'complaints',
     'marketplace',
+    'vehicles',
   };
 
   int? get contractVersion => _data['contractVersion'] as int?;

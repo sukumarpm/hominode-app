@@ -18,6 +18,7 @@ const jpeg = Buffer.from(
   "base64",
 );
 const targets = {
+  vehicles: ["r", "v"],
   apartment: ["a", "b"],
   profile: ["r", "r"],
   community_wall: ["r", "p"],
@@ -54,6 +55,7 @@ function setup() {
     },
     "users/r": resident,
     "users/other": { ...resident, uid: "other" },
+    "vehicles/v": { userId: "r", communityId: "A" },
     "buildings/b": { communityId: "A" },
     "posts/p": { communityId: "A", authorId: "r", status: "active" },
     "complaints/c": {

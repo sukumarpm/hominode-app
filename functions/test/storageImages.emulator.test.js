@@ -43,6 +43,7 @@ const features = [
   "community_wall",
   "complaints",
   "marketplace",
+  "vehicles",
 ];
 let env, app, db, bucket;
 const run = (name, action) => test(name, { skip: !enabled }, action);
@@ -1259,4 +1260,36 @@ run("notice unread receipt checks distinguish missing/read while denying foreign
   await db.doc("notices/notice").update({communityId:"A"});
   await db.doc("users/r").update({isActive:false});
   await assertFails(getDoc(receipt));
+});
+
+
+run("vehicles: photo-free registration, upload, preservation and replacement", async () => {
+  const clientDb = context("r").firestore();
+  const vehicleRef = doc(clientDb, "vehicles", "vehicle-photo-test");
+  await assertSucceeds(setDoc(vehicleRef, {
+    userId: "r", communityId: "A", name: "Car", type: "Car",
+    plateNumber: "TEST123", color: "N/A", photoUrl: null,
+  }));
+  assert.equal((await getDoc(vehicleRef)).data().photoUrl, null);
+  const upload = async () => {
+    const pending = await prepare({db, bucket, auth: {uid: "r", token: claims}, data: {
+      feature: "vehicles", resourceId: vehicleRef.id, contentType: "image/jpeg", size: bytes.length,
+    }});
+    await assertSucceeds(uploadBytes(ref(context("r").storage(bucketName), pending.storagePath), bytes, {
+      contentType: pending.contentType, cacheControl: "private, no-store",
+      customMetadata: Object.fromEntries(["assetId", "communityId", "ownerId", "feature", "resourceId"].map(k => [k, pending[k]])),
+    }));
+    return complete({db, bucket, auth: {uid: "r", token: claims}, data: {assetId: pending.assetId}});
+  };
+  const original = await upload();
+  const reference = `hominode-image:${original.assetId}`;
+  await assertSucceeds(updateDoc(vehicleRef, {photoUrl: reference}));
+  await assertSucceeds(updateDoc(vehicleRef, {name: "Updated car"}));
+  assert.equal((await getDoc(vehicleRef)).data().photoUrl, reference);
+  const replacement = await upload();
+  assert.notEqual(replacement.assetId, original.assetId);
+  await assertSucceeds(updateDoc(vehicleRef, {photoUrl: `hominode-image:${replacement.assetId}`}));
+  const read = await readImage({db, bucket, auth: {uid: "r", token: claims}, data: {assetId: replacement.assetId}});
+  assert.equal(read.base64, jpeg.toString("base64"));
+  await assertFails(updateDoc(doc(context("other").firestore(), "vehicles", vehicleRef.id), {photoUrl: reference}));
 });
