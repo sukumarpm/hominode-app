@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../services/facility_booking_info.dart';
+import 'resident_booking_reschedule_sheet.dart';
 
 class ResidentFacilityBookingActions extends StatefulWidget {
   const ResidentFacilityBookingActions({
@@ -12,7 +13,11 @@ class ResidentFacilityBookingActions extends StatefulWidget {
     this.firestore,
     this.invoke,
     this.uid,
+    this.onCompleted,
+    this.builder,
   });
+  final void Function(String message)? onCompleted;
+  final Widget Function(BuildContext, Map<String, dynamic>, Widget)? builder;
   final String bookingId;
   final FirebaseFirestore? firestore;
   final String? uid;
@@ -58,9 +63,6 @@ class _ResidentFacilityBookingActionsState
   Future<void> act(Map<String, dynamic> b, bool move) async {
     if (busy) return;
     setState(() => busy = true);
-    DateTime? date;
-    String? slot;
-    List<String> slots = [];
     try {
       if (move) {
         final amenity = await db
@@ -70,88 +72,63 @@ class _ResidentFacilityBookingActionsState
         if (amenity.data()?['communityId'] != b['communityId']) {
           throw StateError('Facility unavailable.');
         }
-        slots = (amenity.data()?['timeSlots'] as List? ?? [])
-            .whereType<String>()
-            .toList();
-      }
-      if (!mounted) return;
-      final approved = await showDialog<bool>(
-        context: context,
-        builder: (context) => StatefulBuilder(
-          builder: (context, update) => AlertDialog(
-            title: Text(move ? 'Reschedule booking' : 'Cancel booking'),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    move
-                        ? 'Same facility and total price only. The original payment deadline and package validity cannot be extended.'
-                        : 'Payments are non-refundable by default. Cancellation does not automatically refund money or issue credit.',
-                  ),
-                  if (move) ...[
-                    TextButton(
-                      onPressed: () async {
-                        final d = await showDatePicker(
-                          context: context,
-                          initialDate: DateTime.now(),
-                          firstDate: DateTime.now().subtract(
-                            const Duration(days: 1),
-                          ),
-                          lastDate: DateTime.now().add(
-                            const Duration(days: 366),
-                          ),
-                        );
-                        if (d != null) update(() => date = d);
-                      },
-                      child: Text(
-                        date == null
-                            ? 'Choose date (community calendar)'
-                            : '${date!.year}-${date!.month}-${date!.day}',
-                      ),
-                    ),
-                    DropdownButtonFormField<String>(
-                      items: slots
-                          .map(
-                            (s) => DropdownMenuItem(value: s, child: Text(s)),
-                          )
-                          .toList(),
-                      onChanged: (v) => update(() => slot = v),
-                      decoration: const InputDecoration(labelText: 'Time slot'),
-                    ),
-                  ],
-                ],
-              ),
+        if (!mounted) return;
+        final saved = await showModalBottomSheet<bool>(
+          context: context,
+          isScrollControlled: true,
+          useSafeArea: true,
+          builder: (context) => ResidentBookingRescheduleSheet(
+            bookingId: widget.bookingId,
+            booking: {
+              ...b,
+              'bookingTimeZone': b['bookingTimeZone'] ?? communityZone,
+            },
+            amenity: amenity.data()!,
+            invoke: call,
+          ),
+        );
+        if (saved != true) return;
+      } else {
+        final paid =
+            b['paymentStatus'] == 'paid' ||
+            b['facilityTransactionId'] != null ||
+            (b['paymentStatus'] == null && (b['price'] as num? ?? 0) > 0);
+        final approved = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Cancel booking'),
+            content: Text(
+              paid
+                  ? 'Cancel this booking? Payments are non-refundable by default. No automatic refund or credit is issued.'
+                  : 'Cancel this booking and release the reservation?',
             ),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(context, false),
                 child: const Text('Back'),
               ),
-              TextButton(
-                onPressed: move && (date == null || slot == null)
-                    ? null
-                    : () => Navigator.pop(context, true),
-                child: const Text('Confirm'),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Confirm cancellation'),
               ),
             ],
           ),
-        ),
-      );
-      if (approved != true) return;
-      await call(move ? 'rescheduleAmenityBooking' : 'cancelAmenityBooking', {
-        'bookingId': widget.bookingId,
-        if (move) ...{
-          'dateMs': DateTime.utc(
-            date!.year,
-            date!.month,
-            date!.day,
-          ).millisecondsSinceEpoch,
-          'timezoneOffsetMinutes': 0,
-          'timeSlot': slot,
-        },
-      });
-      if (mounted) setState(() => error = '');
+        );
+        if (approved != true) return;
+        await call('cancelAmenityBooking', {'bookingId': widget.bookingId});
+      }
+      if (!mounted) return;
+      final message = move
+          ? 'Booking rescheduled successfully.'
+          : 'Booking cancelled successfully.';
+      setState(() => error = '');
+      if (widget.onCompleted != null) {
+        widget.onCompleted!(message);
+      } else {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(message)));
+      }
     } catch (e) {
       if (mounted) {
         setState(
@@ -209,38 +186,44 @@ class _ResidentFacilityBookingActionsState
           start != null &&
           start.isAfter(DateTime.now()) &&
           ['pending', 'approved', 'confirmed'].contains(b['status']);
-      Widget body(num? refunded) => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            '${(b['amountMinor'] as num? ?? (b['price'] as num? ?? 0) * 100) == 0 ? 'Free booking' : 'Paid booking'} · Booking: ${expired ? 'expired' : b['status']} · Payment: ${expired ? 'expired' : b['paymentStatus'] ?? 'Legacy / not recorded'}',
-          ),
-          if (expiry != null)
-            Text('Reservation expiry: ${expiry.toLocal()} (device local time)'),
-          Text(
-            'Booking amount: ${facilityMoney(b['amountMinor'] as num? ?? (b['price'] as num? ?? 0) * 100)} · Exceptional refunds: ${refunded == null ? 'Unavailable' : facilityMoney(refunded)}',
-          ),
-          if (b['facilityTransactionId'] != null)
+      Widget body(num? refunded) {
+        final content = Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
             Text(
-              'Verified receipt: ${b['facilityTransactionId']} · Method: ${b['paymentMethod'] ?? 'Not recorded'}',
+              '${(b['amountMinor'] as num? ?? (b['price'] as num? ?? 0) * 100) == 0 ? 'Free booking' : 'Paid booking'} · Booking: ${expired ? 'expired' : b['status']} · Payment: ${expired ? 'expired' : b['paymentStatus'] ?? 'Legacy / not recorded'}',
             ),
-          if (eligible)
-            Wrap(
-              children: [
-                TextButton(
-                  onPressed: busy ? null : () => act(b, false),
-                  child: const Text('Cancel booking'),
-                ),
-                TextButton(
-                  onPressed: busy ? null : () => act(b, true),
-                  child: const Text('Reschedule'),
-                ),
-              ],
+            if (expiry != null)
+              Text(
+                'Reservation expiry: ${expiry.toLocal()} (device local time)',
+              ),
+            Text(
+              'Booking amount: ${facilityMoney(b['amountMinor'] as num? ?? (b['price'] as num? ?? 0) * 100)} · Exceptional refunds: ${refunded == null ? 'Unavailable' : facilityMoney(refunded)}',
             ),
-          if (error.isNotEmpty)
-            Text(error, style: const TextStyle(color: Colors.red)),
-        ],
-      );
+            if (b['facilityTransactionId'] != null)
+              Text(
+                'Verified receipt: ${b['facilityTransactionId']} · Method: ${b['paymentMethod'] ?? 'Not recorded'}',
+              ),
+            if (eligible)
+              Wrap(
+                children: [
+                  TextButton(
+                    onPressed: busy ? null : () => act(b, false),
+                    child: const Text('Cancel booking'),
+                  ),
+                  TextButton(
+                    onPressed: busy ? null : () => act(b, true),
+                    child: const Text('Reschedule'),
+                  ),
+                ],
+              ),
+            if (error.isNotEmpty)
+              Text(error, style: const TextStyle(color: Colors.red)),
+          ],
+        );
+        return widget.builder?.call(context, b, content) ?? content;
+      }
+
       if (b['facilityTransactionId'] == null) return body(0);
       final key = '${b['communityId']}/${b['facilityTransactionId']}';
       if (refundKey != key) {

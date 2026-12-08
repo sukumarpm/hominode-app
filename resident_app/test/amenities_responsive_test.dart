@@ -1,4 +1,10 @@
 import 'dart:io';
+import 'package:firebase_core/firebase_core.dart';
+// ignore: depend_on_referenced_packages
+import 'package:firebase_core_platform_interface/test.dart';
+// ignore: depend_on_referenced_packages
+import 'package:firebase_auth_platform_interface/firebase_auth_platform_interface.dart';
+import 'package:resident_app/src/screens/my_bookings_screen.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -61,9 +67,24 @@ class _Bookings extends Fake implements BookingFirestoreService {
   Stream<List<BookingModel>> streamMyBookingsRealtime() => Stream.value([]);
 }
 
+class _AuthPlatform extends FirebaseAuthPlatform {
+  @override
+  FirebaseAuthPlatform delegateFor({required FirebaseApp app}) => this;
+  @override
+  FirebaseAuthPlatform setInitialValues({
+    dynamic currentUser,
+    String? languageCode,
+  }) => this;
+  @override
+  UserPlatform? get currentUser => null;
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() async {
+    setupFirebaseCoreMocks();
+    await Firebase.initializeApp();
+    FirebaseAuthPlatform.instance = _AuthPlatform();
     await initializeTestLocalization();
     // Exercise mobile typography rather than the square Ahem test glyphs.
     var directory = File(Platform.resolvedExecutable).parent;
@@ -118,6 +139,22 @@ void main() {
     of: card(index),
     matching: find.text('View details & book'),
   );
+
+  testWidgets('compact top shortcut opens the existing My Bookings screen', (
+    tester,
+  ) async {
+    await mount(tester, const Size(393, 852));
+    final shortcut = find.widgetWithText(ListTile, 'My Bookings');
+    expect(shortcut, findsOneWidget);
+    expect(find.text('View and manage your reservations'), findsOneWidget);
+    expect(
+      tester.getTopLeft(shortcut).dy,
+      lessThan(tester.getTopLeft(find.text('Available Amenities')).dy),
+    );
+    await tester.tap(shortcut);
+    await tester.pumpAndSettle();
+    expect(find.byType(MyBookingsScreen), findsOneWidget);
+  });
 
   for (final size in [
     const Size(393, 852),

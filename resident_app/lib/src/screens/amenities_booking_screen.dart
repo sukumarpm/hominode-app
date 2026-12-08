@@ -1,4 +1,5 @@
 import '../widgets/resident_facility_booking_actions.dart';
+import 'my_bookings_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/services.dart';
@@ -132,6 +133,38 @@ class _AmenitiesBookingScreenState extends State<AmenitiesBookingScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          Padding(
+                            padding: EdgeInsets.fromLTRB(
+                              pagePadding,
+                              12,
+                              pagePadding,
+                              16,
+                            ),
+                            child: Card(
+                              color: Colors.white,
+                              child: ListTile(
+                                leading: const Icon(
+                                  Icons.book_online_outlined,
+                                  color: Color(0xFF0E4778),
+                                ),
+                                title: Text(
+                                  'my_bookings'.tr(),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                subtitle: const Text(
+                                  'View and manage your reservations',
+                                ),
+                                trailing: const Icon(Icons.chevron_right),
+                                onTap: () => Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => const MyBookingsScreen(),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
                           // Available Amenities Section
                           SizedBox(height: 8.h),
                           Padding(

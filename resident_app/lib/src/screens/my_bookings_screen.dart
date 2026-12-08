@@ -299,120 +299,137 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
   }
 
   void _showBookingDetails(BuildContext context, Map<String, dynamic> booking) {
-    final date = booking['date'] as DateTime;
+    final original = booking;
 
     showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20.r)),
       ),
-      builder: (context) => SingleChildScrollView(
-        child: Padding(
-          padding: EdgeInsets.all(20.w),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Header
-              Row(
+      builder: (sheetContext) => ResidentFacilityBookingActions(
+        bookingId: original['id'] as String,
+        onCompleted: (message) {
+          Navigator.pop(sheetContext);
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text(message)));
+        },
+        builder: (context, current, actions) {
+          final booking = {...original, ...current};
+          final date =
+              bookingInstant(current['date']) ?? original['date'] as DateTime;
+          final created =
+              bookingInstant(current['createdAt']) ??
+              original['createdAt'] as DateTime;
+          return SingleChildScrollView(
+            child: Padding(
+              padding: EdgeInsets.all(20.w),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    width: 56.w,
-                    height: 56.h,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFE8FDEB),
-                      borderRadius: BorderRadius.circular(12.r),
-                    ),
-                    child: Icon(
-                      Icons.bookmark_outline,
-                      color: Color(0xFF10B981),
-                      size: 28.w,
-                    ),
-                  ),
-                  SizedBox(width: 16.w),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          booking['amenityName'] ?? 'Amenity',
-                          style: TextStyle(
-                            fontSize: 18.sp,
-                            fontWeight: FontWeight.w600,
-                          ),
+                  // Header
+                  Row(
+                    children: [
+                      Container(
+                        width: 56.w,
+                        height: 56.h,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFE8FDEB),
+                          borderRadius: BorderRadius.circular(12.r),
                         ),
-                        Container(
-                          margin: EdgeInsets.only(top: 4.h),
-                          padding: EdgeInsets.symmetric(
-                            horizontal: 8.w,
-                            vertical: 2.h,
-                          ),
-                          decoration: BoxDecoration(
-                            color: _getStatusColor(
-                              booking['status'],
-                            ).withOpacity(0.1),
-                            borderRadius: BorderRadius.circular(4.r),
-                          ),
-                          child: Text(
-                            (booking['status'] as String).toUpperCase(),
-                            style: TextStyle(
-                              fontSize: 11.sp,
-                              fontWeight: FontWeight.w600,
-                              color: _getStatusColor(booking['status']),
+                        child: Icon(
+                          Icons.bookmark_outline,
+                          color: Color(0xFF10B981),
+                          size: 28.w,
+                        ),
+                      ),
+                      SizedBox(width: 16.w),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              booking['amenityName'] ?? 'Amenity',
+                              style: TextStyle(
+                                fontSize: 18.sp,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
-                          ),
+                            Container(
+                              margin: EdgeInsets.only(top: 4.h),
+                              padding: EdgeInsets.symmetric(
+                                horizontal: 8.w,
+                                vertical: 2.h,
+                              ),
+                              decoration: BoxDecoration(
+                                color: _getStatusColor(
+                                  booking['status'],
+                                ).withOpacity(0.1),
+                                borderRadius: BorderRadius.circular(4.r),
+                              ),
+                              child: Text(
+                                (booking['status'] as String).toUpperCase(),
+                                style: TextStyle(
+                                  fontSize: 11.sp,
+                                  fontWeight: FontWeight.w600,
+                                  color: _getStatusColor(booking['status']),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
+                      ),
+                    ],
+                  ),
+                  SizedBox(height: 24.h),
+                  actions,
+                  // Details
+                  _buildDetailRow(
+                    'Date',
+                    booking['bookingDateKey'] as String? ?? _formatDate(date),
+                  ),
+                  _buildDetailRow(
+                    'Time Slot',
+                    booking['timeSlot'] ?? 'Not specified',
+                  ),
+                  _buildDetailRow(
+                    'Number of People',
+                    '${booking['numberOfPeople']} people',
+                  ),
+                  _buildDetailRow(
+                    'Booking Type',
+                    booking['bookingType'] ?? 'Daily',
+                  ),
+                  if (((booking['price'] as num?) ?? 0) > 0)
+                    _buildDetailRow('Price', '₹${booking['price']}'),
+                  if ((booking['notes'] as String?)?.isNotEmpty ?? false)
+                    _buildDetailRow('Notes', booking['notes'] ?? ''),
+                  _buildDetailRow('Booked On', _formatDateTime(created)),
+                  SizedBox(height: 20.h),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton(
+                      onPressed: () => Navigator.pop(context),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF0E4778),
+                        padding: EdgeInsets.symmetric(vertical: 12.h),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8.r),
+                        ),
+                      ),
+                      child: const Text(
+                        'Close',
+                        style: TextStyle(color: Colors.white),
+                      ),
                     ),
                   ),
                 ],
               ),
-              SizedBox(height: 24.h),
-              ResidentFacilityBookingActions(
-                bookingId: booking['id'] as String,
-              ),
-              // Details
-              _buildDetailRow('Date', _formatDate(date)),
-              _buildDetailRow(
-                'Time Slot',
-                booking['timeSlot'] ?? 'Not specified',
-              ),
-              _buildDetailRow(
-                'Number of People',
-                '${booking['numberOfPeople']} people',
-              ),
-              _buildDetailRow(
-                'Booking Type',
-                booking['bookingType'] ?? 'Daily',
-              ),
-              if (((booking['price'] as num?) ?? 0) > 0)
-                _buildDetailRow('Price', '₹${booking['price']}'),
-              if ((booking['notes'] as String?)?.isNotEmpty ?? false)
-                _buildDetailRow('Notes', booking['notes'] ?? ''),
-              _buildDetailRow(
-                'Booked On',
-                _formatDateTime(booking['createdAt'] as DateTime),
-              ),
-              SizedBox(height: 20.h),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  onPressed: () => Navigator.pop(context),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF0E4778),
-                    padding: EdgeInsets.symmetric(vertical: 12.h),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8.r),
-                    ),
-                  ),
-                  child: const Text(
-                    'Close',
-                    style: TextStyle(color: Colors.white),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
+            ),
+          );
+        },
       ),
     );
   }

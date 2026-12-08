@@ -11,6 +11,7 @@ import 'localization_test_app.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:resident_app/src/services/facility_booking_info.dart';
 import 'package:resident_app/src/widgets/resident_facility_booking_actions.dart';
+import 'package:resident_app/src/widgets/calendar_grid.dart';
 
 class _Db extends Fake implements FirebaseFirestore {
   _Db(this.booking);
@@ -256,55 +257,88 @@ void main() {
     expect(find.textContaining('₹250.00'), findsOneWidget);
     await tester.tap(find.text('Cancel booking'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('non-refundable'), findsOneWidget);
-    await tester.tap(find.text('Confirm'));
+    expect(find.textContaining('non-refundable'), findsNothing);
+    await tester.tap(find.text('Confirm cancellation'));
     await tester.pumpAndSettle();
     expect(calls, ['cancelAmenityBooking']);
     expect(find.text('Reservation expired.'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
-  testWidgets('reschedules original ID without sending financial fields', (
-    tester,
-  ) async {
-    Map<String, dynamic>? sent;
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: ResidentFacilityBookingActions(
-            bookingId: 'b',
-            uid: 'resident',
-            firestore: _Db(booking()),
-            invoke: (name, payload) async {
-              expect(name, 'rescheduleAmenityBooking');
-              sent = payload;
-            },
+  testWidgets(
+    'rescheduling loads original group availability and requires explicit confirmation',
+    (tester) async {
+      Map<String, dynamic>? sent;
+      final calls = <String>[];
+      await tester.pumpWidget(
+        ScreenUtilInit(
+          designSize: const Size(800, 600),
+          builder: (_, child) => MaterialApp(
+            home: Scaffold(
+              body: ResidentFacilityBookingActions(
+                bookingId: 'b',
+                uid: 'resident',
+                firestore: _Db({
+                  ...booking(),
+                  'bookingDateKey': '2030-01-15',
+                  'timeSlot': '9:00 AM - 10:00 AM',
+                  'numberOfPeople': 3,
+                }),
+                invoke: (name, payload) async {
+                  calls.add(name);
+                  if (name == 'getAmenityAvailability') {
+                    expect(payload['numberOfPeople'], 3);
+                    final key = DateTime.fromMillisecondsSinceEpoch(
+                      payload['startDateMs'] as int,
+                      isUtc: true,
+                    ).toIso8601String().substring(0, 10);
+                    return {
+                      'dates': {
+                        key: {
+                          'slots': {
+                            '10:00 AM - 11:00 AM': {'available': true},
+                          },
+                        },
+                      },
+                    };
+                  }
+                  sent = payload;
+                },
+              ),
+            ),
           ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Reschedule'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Choose date (community calendar)'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('OK'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byType(DropdownButtonFormField<String>));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('10:00 AM - 11:00 AM').last);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Confirm'));
-    await tester.pumpAndSettle();
-    expect(sent?.keys.toSet(), {
-      'bookingId',
-      'dateMs',
-      'timezoneOffsetMinutes',
-      'timeSlot',
-    });
-    expect(sent?['bookingId'], 'b');
-    expect(sent?['timezoneOffsetMinutes'], 0);
-    await tester.pumpWidget(const SizedBox());
-  });
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Reschedule'));
+      await tester.pumpAndSettle();
+      expect(calls, ['getAmenityAvailability']);
+      final confirm = find.widgetWithText(FilledButton, 'Confirm Rescheduling');
+      expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
+      tester
+          .widget<CalendarGrid>(find.byType(CalendarGrid))
+          .onDateSelected(DateTime(2030, 1, 16));
+      await tester.pumpAndSettle();
+      final slot = find.textContaining('10:00 AM - 11:00 AM · Available');
+      await tester.ensureVisible(slot);
+      await tester.tap(slot);
+      await tester.pumpAndSettle();
+      expect(sent, isNull);
+      expect(find.textContaining('Proposed: 2030-01-16'), findsOneWidget);
+      await tester.tap(confirm);
+      await tester.pumpAndSettle();
+      expect(sent?.keys.toSet(), {
+        'bookingId',
+        'dateMs',
+        'timezoneOffsetMinutes',
+        'timeSlot',
+      });
+      expect(sent?['bookingId'], 'b');
+      expect(sent?['timezoneOffsetMinutes'], 0);
+      expect(find.byType(CalendarGrid), findsNothing);
+      expect(find.text('Booking rescheduled successfully.'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
   testWidgets('expired and foreign bookings have no modification controls', (
     tester,
   ) async {

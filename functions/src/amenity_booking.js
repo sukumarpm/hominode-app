@@ -932,7 +932,7 @@ async function rescheduleAmenityBookingCore({db, auth, data, now = Date.now}) {
     const zone = requireCommunityTimeZone(community);
     const amenity = requireAmenityData(await tx.get(db.collection('amenities').doc(requireDocumentId(booking.amenityId, 'Amenity'))), resident);
     if (!amenity.timeSlots.includes(timeSlot)) throw new RegistrationError('failed-precondition', 'The selected slot is unavailable.');
-    const people = positivePeople(booking);
+    const people = positivePeople(booking.numberOfPeople);
     if (people > amenity.maxCapacity) throw new RegistrationError('failed-precondition', 'The group exceeds facility capacity.');
     const day = dayBounds(dateMs, zone, offset);
     const startMs = reservation.bookingStart(day.key, timeSlot, zone);

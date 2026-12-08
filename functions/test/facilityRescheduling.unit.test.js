@@ -60,3 +60,17 @@ test('legacy future-day bookings can move or cancel without adding financial lin
   await f.move(b.bookingId);assert.equal((await f.read(`bookings/${b.bookingId}`)).facilityFinancialVersion,undefined);
   await f.cancel(b.bookingId);assert.equal(finances(f).length,0);
 });
+
+test('rescheduling checks the entire original group against remaining target capacity',async()=>{
+  const f=await setup();await f.ref(`amenities/${f.M}`).update({allowMultipleBookings:true,maxCapacity:5});
+  const group=await f.create({numberOfPeople:4});
+  const other=await f.create({timeSlot:'11:00 AM - 12:00 PM',numberOfPeople:2});
+  const original=await f.read(`bookings/${group.bookingId}`),before=finances(f);
+  await assert.rejects(f.move(group.bookingId),/capacity/i);
+  assert.deepEqual(await f.read(`bookings/${group.bookingId}`),original);
+  assert.deepEqual(finances(f),before);
+  await f.cancel(other.bookingId);await f.move(group.bookingId);
+  assert.equal((await f.read(`bookings/${group.bookingId}`)).numberOfPeople,4);
+  const slots=(await f.availability()).dates['2030-01-15'].slots;
+  assert.equal(slots['11:00 AM - 12:00 PM'].totalPersonsBooked,4);
+});

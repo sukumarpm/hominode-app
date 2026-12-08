@@ -23,7 +23,7 @@ class _CalendarGridState extends State<CalendarGrid> {
   @override
   void initState() {
     super.initState();
-    _currentMonth = DateTime.now();
+    _currentMonth = widget.selectedDate ?? DateTime.now();
   }
 
   void _previousMonth() {
@@ -97,12 +97,15 @@ class _CalendarGridState extends State<CalendarGrid> {
           padding: EdgeInsets.zero,
           constraints: BoxConstraints(minWidth: 40.w, minHeight: 40.h),
         ),
-        Text(
-          '${monthNames[_currentMonth.month - 1]} ${_currentMonth.year}',
-          style: TextStyle(
-            fontSize: 16.sp,
-            fontWeight: FontWeight.w600,
-            color: Colors.black,
+        Expanded(
+          child: Text(
+            '${monthNames[_currentMonth.month - 1]} ${_currentMonth.year}',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 16.sp,
+              fontWeight: FontWeight.w600,
+              color: Colors.black,
+            ),
           ),
         ),
         IconButton(
@@ -120,8 +123,7 @@ class _CalendarGridState extends State<CalendarGrid> {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceAround,
       children: weekdays.map((day) {
-        return SizedBox(
-          width: 40.w,
+        return Expanded(
           child: Center(
             child: Text(
               day,
