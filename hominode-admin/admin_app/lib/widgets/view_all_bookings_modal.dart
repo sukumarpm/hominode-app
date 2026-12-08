@@ -1,3 +1,4 @@
+import 'facility_booking_actions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../services/amenity_service.dart';
@@ -755,7 +756,8 @@ class _ViewAllBookingsModalState extends State<ViewAllBookingsModal> {
           ],
 
           // Action Buttons
-          if (booking.status == 'pending') ...[
+          if (booking.financialData['facilityFinancialVersion'] == 1) FacilityBookingActions(bookingId: booking.id),
+          if (booking.financialData['facilityFinancialVersion'] != 1 && booking.status == 'pending') ...[
             SizedBox(height: 20.h),
             Row(
               children: [
@@ -805,8 +807,8 @@ class _ViewAllBookingsModalState extends State<ViewAllBookingsModal> {
             ),
           ],
 
-          if (booking.status == 'approved' ||
-              booking.status == 'confirmed') ...[
+          if (booking.financialData['facilityFinancialVersion'] != 1 && (booking.status == 'approved' ||
+              booking.status == 'confirmed')) ...[
             SizedBox(height: 20.h),
             SizedBox(
               width: double.infinity,

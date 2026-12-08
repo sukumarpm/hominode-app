@@ -59,6 +59,7 @@ void main() {
       expect(capturedPayload, {
         'communityId': 'community-1',
         'billingPeriod': '2030-01',
+        'includeFacilityRefunds': true,
       });
 
       expect(summary.totalBills, 12);

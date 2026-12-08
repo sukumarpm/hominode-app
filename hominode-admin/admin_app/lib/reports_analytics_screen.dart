@@ -1,3 +1,4 @@
+import 'services/facility_finance.dart';
 import 'dart:io';
 import 'package:excel/excel.dart' as xls;
 import 'package:flutter/material.dart';
@@ -243,6 +244,10 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen> {
           pw.Text(
             'Period: ${_detailRange == null ? 'All history' : '${_detailRange!.start.toIso8601String().substring(0, 10)} – ${_detailRange!.end.toIso8601String().substring(0, 10)}'}',
           ),
+          for(final row in rows) ...[
+            pw.Text(facilityReportText(row['facilityRefundActivity'])),
+            for(final refund in (row['facilityRefundActivity'] as Map?)?['refunds'] as List? ?? []) pw.Text('Facility refund ${refund['id']}: ${facilityMoney(refund['amountMinor'] as int)}; ${refund['payoutMethod']}; payout ${DateTime.fromMillisecondsSinceEpoch(refund['payoutAtMs'] as int).toUtc().toIso8601String()}'),
+          ],
           pw.SizedBox(height: 12),
           pw.TableHelper.fromTextArray(
             headers: const [
@@ -393,6 +398,10 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen> {
         'Created at',
       ].map(_excelValue).toList(),
     );
+    final activitySheet = book['Collection Activity'];
+    activitySheet.appendRow(['Resident', 'Gross collections minor', 'Facility refunds minor', 'Net collections minor'].map(_excelValue).toList());
+    for(final row in rows){final a=parseFacilityRefundActivity(row['facilityRefundActivity']); activitySheet.appendRow([(row['identity'] as Map?)?['name'], a?['grossReceivedMinor'],a?['facilityRefundsMinor'],a?['netCollectionsMinor']].map(_excelValue).toList());
+      for(final refund in a?['refunds'] as List? ?? []) {activitySheet.appendRow(['Facility refund',refund['id'],refund['amountMinor'],refund['payoutMethod'],refund['payoutAtMs'],refund['billId']].map(_excelValue).toList());}}
     final sheet = book['Financial Report'];
     sheet.appendRow(
       [
@@ -1144,9 +1153,11 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen> {
           SizedBox(height: 10.h),
           row('Total billed', formatValue((s) => s.formattedTotalBilled)),
           row(
-            'Collections received',
+            'Gross collections',
             formatValue((s) => s.formattedCollectionsReceived),
           ),
+          row('Facility refunds', summary?.facilityRefundActivity == null ? 'Unavailable' : facilityMoney(summary!.facilityRefundActivity!['facilityRefundsMinor'] as int)),
+          row('Net collections', summary?.facilityRefundActivity == null ? 'Unavailable' : facilityMoney(summary!.facilityRefundActivity!['netCollectionsMinor'] as int)),
           row('Outstanding', formatValue((s) => s.formattedOutstanding)),
           row(
             'Overdue outstanding',
@@ -1347,6 +1358,7 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen> {
                 ),
               ],
             ),
+            for(final activityRow in _visibleDetailedRows) ...[Text(facilityReportText(activityRow['facilityRefundActivity'])), for(final refund in (activityRow['facilityRefundActivity'] as Map?)?['refunds'] as List? ?? []) Text('Facility refund ${facilityMoney(refund['amountMinor'] as int)} · ${refund['payoutMethod']} · Bill ${refund['billId']} · ${DateTime.fromMillisecondsSinceEpoch(refund['payoutAtMs'] as int).toUtc().toIso8601String()}')],
             if (_detailMode == 'all') ...[
               SizedBox(height: 12.h),
               Builder(

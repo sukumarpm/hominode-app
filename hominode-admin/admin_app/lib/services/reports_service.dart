@@ -1,3 +1,4 @@
+import 'facility_finance.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'admin_service.dart';
@@ -157,6 +158,7 @@ class ReportsService {
     try {
       final payload = {
         'communityId': communityId,
+        'includeFacilityRefunds': true,
         'fromMs': fromMs,
         'toMs': toMs,
         if (residentId != null) 'residentId': residentId,
@@ -183,6 +185,8 @@ class ReportsService {
           response['totals'] is! Map) {
         throw const FormatException('Detailed financial report is invalid.');
       }
+      parseFacilityRefundActivity(response['facilityRefundActivity']);
+      for(final row in response['rows'] as List){parseFacilityRefundActivity((row as Map)['facilityRefundActivity']);}
       return response;
     } on FirebaseFunctionsException catch (error) {
       throw ReportsServiceException(
@@ -270,6 +274,7 @@ class ReportsService {
       final report = await _callBillingV2FinancialReport({
         'communityId': _requireCurrentCommunityId(),
         'billingPeriod': billingPeriod,
+        'includeFacilityRefunds': true,
       });
 
       if (report['success'] != true) {
@@ -337,6 +342,7 @@ class ReportsService {
       );
 
       return FinancialSummary(
+        facilityRefundActivity: parseFacilityRefundActivity(report['facilityRefundActivity']),
         totalRevenue: collectionsReceivedMinor / 100,
         maintenanceRevenue: 0,
         utilitiesRevenue: 0,
@@ -779,6 +785,7 @@ class ReportsService {
 // ============================================================================
 
 class FinancialSummary {
+  final Map<String,dynamic>? facilityRefundActivity;
   final double totalRevenue;
   final double maintenanceRevenue;
   final double utilitiesRevenue;
@@ -806,6 +813,7 @@ class FinancialSummary {
   final int year;
 
   FinancialSummary({
+    this.facilityRefundActivity,
     required this.totalRevenue,
     required this.maintenanceRevenue,
     required this.utilitiesRevenue,

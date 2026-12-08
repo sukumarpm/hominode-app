@@ -1,3 +1,4 @@
+import 'widgets/facility_booking_actions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:table_calendar/table_calendar.dart';
@@ -1073,7 +1074,8 @@ class _AmenitiesManagementScreenState extends State<AmenitiesManagementScreen> {
           ],
 
           // Action Buttons
-          if (booking.status == 'pending') ...[
+          if (booking.financialData['facilityFinancialVersion'] == 1) FacilityBookingActions(bookingId: booking.id),
+          if (booking.financialData['facilityFinancialVersion'] != 1 && booking.status == 'pending') ...[
             SizedBox(height: 16.h),
             Row(
               children: [
@@ -1123,8 +1125,8 @@ class _AmenitiesManagementScreenState extends State<AmenitiesManagementScreen> {
             ),
           ],
 
-          if (booking.status == 'approved' ||
-              booking.status == 'confirmed') ...[
+          if (booking.financialData['facilityFinancialVersion'] != 1 && (booking.status == 'approved' ||
+              booking.status == 'confirmed')) ...[
             SizedBox(height: 16.h),
             SizedBox(
               width: double.infinity,

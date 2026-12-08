@@ -1488,6 +1488,7 @@ class AmenityModel {
 
 // Amenity Booking Model
 class AmenityBookingModel {
+  final Map<String,dynamic> financialData;
   final String id;
   final String amenityId;
   final String amenityName;
@@ -1537,6 +1538,7 @@ class AmenityBookingModel {
   final DateTime? cancelledAt;
 
   AmenityBookingModel({
+    this.financialData = const {},
     required this.id,
     required this.amenityId,
     required this.amenityName,
@@ -1678,6 +1680,7 @@ class AmenityBookingModel {
       timeSlot: timeSlot,
       startTime: startTime,
       endTime: endTime,
+      financialData: data,
       status: data['status'] ?? 'pending',
       amount: number(data['amount'] ?? data['price']),
       rejectionReason: data['rejectionReason'],
