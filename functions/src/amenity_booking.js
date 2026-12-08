@@ -878,7 +878,12 @@ async function cancelAmenityBookingCore({ db, auth, data, now = Date.now }) {
       );
     }
 
-    const timedOut = reservation.expired(booking, reservation.trustedNow(now));
+    const nowMs = reservation.trustedNow(now);
+    const timedOut = reservation.expired(booking, nowMs);
+    if (!timedOut) {
+      const community = (await transaction.get(db.collection('communities').doc(booking.communityId))).data();
+      reservation.requireUpcoming(booking, booking.bookingTimeZone || requireCommunityTimeZone(community || {}), reservation.trustedNow(now));
+    }
     const nextStatus = timedOut ? 'expired' : 'cancelled';
     const update = {
       status: nextStatus,
@@ -899,6 +904,89 @@ async function cancelAmenityBookingCore({ db, auth, data, now = Date.now }) {
   });
 }
 
+async function rescheduleAmenityBookingCore({db, auth, data, now = Date.now}) {
+  if (!auth?.uid) throw new RegistrationError('unauthenticated', 'Sign in to continue.');
+  const raw = requireObject(data);
+  requireAllowedKeys(raw, new Set(['bookingId', 'dateMs', 'timeSlot', 'timezoneOffsetMinutes']));
+  const bookingId = requireDocumentId(raw.bookingId, 'Booking');
+  const dateMs = requireMillis(raw.dateMs, 'dateMs');
+  const timeSlot = requireTimeSlot(raw.timeSlot);
+  const offset = raw.timezoneOffsetMinutes == null ? null : requireTimezoneOffset(raw.timezoneOffsetMinutes);
+  return db.runTransaction(async tx => {
+    const nowMs = reservation.trustedNow(now);
+    const {resident, community} = await requireOperationalResident(db, auth, tx);
+    const ref = db.collection('bookings').doc(bookingId), snapshot = await tx.get(ref), booking = snapshot.data();
+    if (!snapshot.exists) throw new RegistrationError('not-found', 'Booking not found.');
+    if (booking.userId !== auth.uid || booking.communityId !== resident.communityId) {
+      throw new RegistrationError('permission-denied', 'Only the booking owner can reschedule this booking.');
+    }
+    if (!ACTIVE_BOOKING_STATUSES.has(clean(booking.status).toLowerCase()) || reservation.expired(booking, nowMs)) {
+      throw new RegistrationError('failed-precondition', 'This reservation is no longer eligible for rescheduling.');
+    }
+    const entitlement = await resolveCommunitySubscriptionCore({db, communityId:resident.communityId, transaction:tx});
+    if (!subscriptionCanUseFeature(entitlement, 'facilityBooking', nowMs)) {
+      throw new RegistrationError('permission-denied', 'Facility booking access is unavailable.');
+    }
+    const oldZone = booking.bookingTimeZone || requireCommunityTimeZone(community);
+    reservation.requireUpcoming(booking, oldZone, nowMs);
+    const zone = requireCommunityTimeZone(community);
+    const amenity = requireAmenityData(await tx.get(db.collection('amenities').doc(requireDocumentId(booking.amenityId, 'Amenity'))), resident);
+    if (!amenity.timeSlots.includes(timeSlot)) throw new RegistrationError('failed-precondition', 'The selected slot is unavailable.');
+    const people = positivePeople(booking);
+    if (people > amenity.maxCapacity) throw new RegistrationError('failed-precondition', 'The group exceeds facility capacity.');
+    const day = dayBounds(dateMs, zone, offset);
+    const startMs = reservation.bookingStart(day.key, timeSlot, zone);
+    if (startMs <= nowMs) throw new RegistrationError('failed-precondition', 'The selected slot has already started.');
+    const type = clean(booking.bookingType || 'daily').toLowerCase();
+    if (!BOOKING_TYPES.has(type)) throw new RegistrationError('failed-precondition', 'Booking type requires reconciliation.');
+    if (type !== 'daily') {
+      const from = booking.subscriptionStartDate?.toMillis?.(), until = booking.subscriptionEndDate?.toMillis?.();
+      if (!Number.isSafeInteger(from) || !Number.isSafeInteger(until) || startMs < from || startMs >= until) {
+        throw new RegistrationError('failed-precondition', 'The new slot must remain within the original package validity.');
+      }
+    }
+    const price = packagePrice(amenity, type, effectiveDailyPrice(amenity, resident));
+    const minor = Math.round(price * 100);
+    if (booking.amountMinor == null && (typeof booking.price !== 'number' || !Number.isFinite(booking.price) || Math.abs(booking.price * 100 - Math.round(booking.price * 100)) > 0.000001)) {
+      throw new RegistrationError('failed-precondition', 'Original booking price requires reconciliation.');
+    }
+    const originalMinor = booking.amountMinor ?? (typeof booking.price === 'number' ? Math.round(booking.price * 100) : null);
+    if (!Number.isSafeInteger(originalMinor) || Math.abs(price * 100 - minor) > 0.000001 || minor !== originalMinor) {
+      throw new RegistrationError('failed-precondition', 'Rescheduling requires the same total booking price.');
+    }
+    const dayKey = bookingDayKey(resident.communityId, booking.amenityId, day.key);
+    const newSlotKey = bookingSlotKey(dayKey, timeSlot);
+    const oldDay = booking.bookingDateKey || localDateKeyFromMillis(booking.date.toMillis(), oldZone);
+    const oldDayKey = booking.bookingDayKey || bookingDayKey(resident.communityId, booking.amenityId, oldDay);
+    const oldSlotKey = booking.bookingSlotKey || bookingSlotKey(oldDayKey, booking.timeSlot);
+    const guards = [...new Set([oldSlotKey,newSlotKey])].map(key => db.collection('amenityBookingSlots').doc(key));
+    for (const guard of guards) await tx.get(guard);
+    const otherBookings = (await scopedBookingQuery(db, resident, booking.amenityId, [day], zone, tx, nowMs)).filter(b => b.id !== bookingId);
+    const available = availabilityForSlot(amenity, otherBookings, timeSlot, people);
+    if (!available.available) throw new RegistrationError('failed-precondition', available.reason || 'Slot unavailable.');
+    // Recheck deadlines after all reads, before publishing any reservation move.
+    reservation.requireUpcoming(booking, oldZone, reservation.trustedNow(now));
+    if (startMs <= reservation.trustedNow(now) || reservation.expired(booking, reservation.trustedNow(now))) {
+      throw new RegistrationError('failed-precondition', 'Reservation eligibility changed. Refresh availability.');
+    }
+    const patch = {date:Timestamp.fromMillis(day.startMs),bookingDateKey:day.key,bookingDayKey:dayKey,
+      bookingSlotKey:newSlotKey,bookingTimeZone:zone,bookingStartAt:Timestamp.fromMillis(startMs),timeSlot,
+      updatedAt:FieldValue.serverTimestamp()};
+    if (type === 'daily') {
+      patch.subscriptionStartDate = Timestamp.fromMillis(day.startMs);
+      patch.subscriptionEndDate = Timestamp.fromMillis(day.startMs);
+    }
+    if (reservation.managed(booking) && booking.paymentStatus === 'awaiting_payment') {
+      patch.reservationExpiresAt = Timestamp.fromMillis(Math.min(reservation.expiresAt(booking),startMs));
+    }
+    for (const guard of guards) tx.set(guard,{communityId:resident.communityId,amenityId:booking.amenityId,updatedAt:FieldValue.serverTimestamp()},{merge:true});
+    tx.update(ref,patch);
+    return {bookingId,status:booking.status,paymentStatus:booking.paymentStatus || null,
+      bookingDateKey:day.key,timeSlot,bookingStartAtMs:startMs,
+      reservationExpiresAtMs:patch.reservationExpiresAt?.toMillis() ?? booking.reservationExpiresAt?.toMillis?.() ?? null};
+  });
+}
+
 module.exports = {
   // Pure helpers exported for date-contract regression tests.
   requestedDateKey,
@@ -908,4 +996,5 @@ module.exports = {
   getAmenityAvailabilityCore,
   createAmenityBookingCore,
   cancelAmenityBookingCore,
+  rescheduleAmenityBookingCore,
 };

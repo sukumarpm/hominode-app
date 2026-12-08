@@ -85,3 +85,37 @@ for(const rules of ['firestore.rules','deployment/storage-minimal/firestore.rule
     }
   } finally {await env.cleanup();}
 });
+run('F2 concurrent move and booking preserve target capacity and original reservation on failure',async()=>{
+  const {rescheduleAmenityBookingCore}=require('../src/amenity_booking');
+  const f=await fixture(db);await f.ref(`amenities/${f.M}`).update({timeSlots:['10:00 AM - 11:00 AM','11:00 AM - 12:00 PM']});
+  const b=await f.create();
+  const moving=()=>rescheduleAmenityBookingCore({db,auth:auth(f.R),now:f.now,data:{bookingId:b.bookingId,dateMs:f.now(),timeSlot:'11:00 AM - 12:00 PM'}});
+  const outcomes=await Promise.allSettled([moving(),f.create({timeSlot:'11:00 AM - 12:00 PM'})]);
+  assert.equal(outcomes.filter(r=>r.status==='fulfilled').length,1);
+  const bookings=await db.collection('bookings').where('communityId','==',f.C).get();
+  assert.equal(bookings.docs.filter(d=>d.data().timeSlot==='11:00 AM - 12:00 PM').length,1);
+  if(outcomes[0].status==='rejected')assert.equal((await f.read(`bookings/${b.bookingId}`)).timeSlot,'10:00 AM - 11:00 AM');
+});
+run('F2 concurrent move and cancellation cannot resurrect a cancelled booking',async()=>{
+  const {rescheduleAmenityBookingCore}=require('../src/amenity_booking');
+  const f=await fixture(db);await f.ref(`amenities/${f.M}`).update({timeSlots:['10:00 AM - 11:00 AM','11:00 AM - 12:00 PM']});const b=await f.create();
+  const outcomes=await Promise.allSettled([rescheduleAmenityBookingCore({db,auth:auth(f.R),now:f.now,data:{bookingId:b.bookingId,dateMs:f.now(),timeSlot:'11:00 AM - 12:00 PM'}}),f.cancel(b.bookingId)]);
+  assert.equal(outcomes[1].status,'fulfilled');assert.equal((await f.read(`bookings/${b.bookingId}`)).status,'cancelled');
+  assert.equal((await db.collection('paymentTransactions').where('communityId','==',f.C).get()).size,0);
+});
+run('F2 concurrent move and payment preserve exactly one settlement and original deadline',async()=>{
+  const {rescheduleAmenityBookingCore}=require('../src/amenity_booking');
+  const f=await fixture(db);await f.ref(`amenities/${f.M}`).update({timeSlots:['10:00 AM - 11:00 AM','11:00 AM - 12:00 PM']});const b=await f.create();
+  await Promise.all([rescheduleAmenityBookingCore({db,auth:auth(f.R),now:f.now,data:{bookingId:b.bookingId,dateMs:f.now(),timeSlot:'11:00 AM - 12:00 PM'}}),f.verify(b.bookingId)]);
+  const saved=await f.read(`bookings/${b.bookingId}`);assert.equal(saved.paymentStatus,'paid');assert.equal(saved.status,'confirmed');
+  assert.equal(saved.timeSlot,'11:00 AM - 12:00 PM');assert.equal(saved.reservationExpiresAt.toMillis(),b.reservationExpiresAtMs);
+  assert.equal((await db.collection('paymentTransactions').where('communityId','==',f.C).get()).size,1);
+  assert.equal((await db.collection('paymentAllocations').where('communityId','==',f.C).get()).size,1);
+});
+run('F2 expiry rejects a concurrent move without changing the reservation target',async()=>{
+  const {rescheduleAmenityBookingCore}=require('../src/amenity_booking');
+  const f=await fixture(db);await f.ref(`amenities/${f.M}`).update({timeSlots:['10:00 AM - 11:00 AM','11:00 AM - 12:00 PM']});const b=await f.create();f.clock(b.reservationExpiresAtMs);
+  const outcomes=await Promise.allSettled([rescheduleAmenityBookingCore({db,auth:auth(f.R),now:f.now,data:{bookingId:b.bookingId,dateMs:f.now(),timeSlot:'11:00 AM - 12:00 PM'}}),f.expire(b.bookingId)]);
+  assert.equal(outcomes[0].status,'rejected');assert.equal(outcomes[1].status,'fulfilled');
+  const saved=await f.read(`bookings/${b.bookingId}`);assert.equal(saved.timeSlot,'10:00 AM - 11:00 AM');assert.equal(saved.status,'expired');
+});

@@ -179,6 +179,7 @@ const {
   getAmenityAvailabilityCore,
   createAmenityBookingCore,
   cancelAmenityBookingCore,
+  rescheduleAmenityBookingCore,
 } = require("./amenity_booking");
 const { resolveVisitorQrCore, transitionVisitorFromQrCore } = require("./visitor_gate");
 const { createVisitorInvitationCore, getVisitorCredentialsCore } = require("./visitor_credentials");
@@ -774,6 +775,8 @@ exports.createAmenityBooking = appCheckedCallable(
   createAmenityBookingCore,
   "The facility booking could not be created."
 );
+
+exports.rescheduleAmenityBooking = appCheckedCallable(rescheduleAmenityBookingCore, 'The booking could not be rescheduled.');
 
 exports.cancelAmenityBooking = appCheckedCallable(
   cancelAmenityBookingCore,

@@ -40,4 +40,21 @@ function bookingStart(dayKey, slot, timeZone) {
   if (matches.length !== 1) throw new RegistrationError('failed-precondition', 'Facility start time is ambiguous or skipped by daylight saving.');
   return matches[0];
 }
-module.exports = {managed, expired, expiresAt, bookingStart, trustedNow};
+function startOfBooking(booking, timeZone) {
+  if (booking.bookingStartAt?.toMillis) return booking.bookingStartAt.toMillis();
+  const date = booking.date?.toDate?.();
+  if (!date) throw new RegistrationError('failed-precondition', 'Booking date requires reconciliation.');
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {timeZone,
+    year: 'numeric', month: '2-digit', day: '2-digit'}).formatToParts(date).map(p => [p.type, p.value]));
+  const key = booking.bookingDateKey || `${parts.year}-${parts.month}-${parts.day}`;
+  // Historical named slots have no trustworthy clock start. Use the earliest
+  // instant of their day; future-day changes remain supported, same-day ones fail closed.
+  const slot = /^\d/.test(booking.timeSlot || '') ? booking.timeSlot : '00:00 - 00:01';
+  return bookingStart(key, slot, timeZone);
+}
+function requireUpcoming(booking, timeZone, nowMs) {
+  if (startOfBooking(booking, timeZone) <= nowMs) {
+    throw new RegistrationError('failed-precondition', 'Only upcoming bookings before their start time can be changed.');
+  }
+}
+module.exports = {startOfBooking, requireUpcoming, managed, expired, expiresAt, bookingStart, trustedNow};
