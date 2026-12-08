@@ -488,7 +488,7 @@ class _ResidentMyParkingTabState extends State<ResidentMyParkingTab> {
                       TextButton(
                         onPressed: _associationBusy
                             ? null
-                            : () => _saveAssociation(slot.id, null),
+                            : () => _confirmRemoveAssociation(slot.id),
                         child: const Text('Remove Association'),
                       ),
                   ],
@@ -502,6 +502,32 @@ class _ResidentMyParkingTabState extends State<ResidentMyParkingTab> {
   }
 
   bool _associationBusy = false;
+  Future<void> _confirmRemoveAssociation(String slotId) async {
+    if (_associationBusy) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Remove vehicle association?'),
+        content: const Text(
+          'This will remove the vehicle association from this parking slot. '
+          'The parking slot will remain allocated to your flat.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+    await _saveAssociation(slotId, null);
+  }
+
   Future<void> _saveAssociation(String slotId, String? vehicleId) async {
     if (_associationBusy) return;
     setState(() => _associationBusy = true);
