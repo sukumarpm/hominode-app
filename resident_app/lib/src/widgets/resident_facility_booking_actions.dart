@@ -267,10 +267,8 @@ class _ResidentFacilityBookingActionsState
               Text(
                 '${widget.showAmount ? 'Booking amount: ${facilityMoney(b['amountMinor'] as num? ?? (b['price'] as num? ?? 0) * 100)}' : ''}${widget.showAmount && b['paymentStatus'] == 'paid' ? ' · ' : ''}${b['paymentStatus'] == 'paid' ? 'Exceptional refunds: ${refunded == null ? 'Unavailable' : facilityMoney(refunded)}' : ''}',
               ),
-            if (b['facilityTransactionId'] != null)
-              Text(
-                'Verified receipt: ${b['facilityTransactionId']} · Method: ${facilityStatus(b['paymentMethod'])}',
-              ),
+            if (b['paymentStatus'] == 'paid' && b['paymentMethod'] != null)
+              Text('Payment method: ${facilityStatus(b['paymentMethod'])}'),
             if (eligible)
               Row(
                 children: [
@@ -311,9 +309,15 @@ class _ResidentFacilityBookingActionsState
                 'Reservation retained pending verification until booking start.',
               ),
             if (b['paymentReport'] is Map)
-              Text(
-                'Payment report: ${facilityStatus(b['paymentReport']['status'])} · ${b['paymentReport']['transactionReference']}',
-              ),
+              if (b['paymentStatus'] == 'paid') ...[
+                if (b['paymentReport']['transactionReference'] != null)
+                  Text(
+                    'Reported transaction reference: ${b['paymentReport']['transactionReference']}',
+                  ),
+              ] else
+                Text(
+                  'Payment report: ${facilityStatus(b['paymentReport']['status'])} · ${b['paymentReport']['transactionReference']}',
+                ),
             if ((widget.uid ?? FirebaseAuth.instance.currentUser?.uid) ==
                     b['userId'] &&
                 (b['amountMinor'] as num? ?? 0) > 0 &&
