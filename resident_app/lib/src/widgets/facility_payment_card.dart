@@ -179,10 +179,11 @@ class _FacilityPaymentCardState extends State<FacilityPaymentCard> {
             );
           },
         ),
-      TextButton(
-        onPressed: () => report(),
-        child: const Text('I Have Paid — Report payment'),
-      ),
+      if (!widget.canPay)
+        TextButton(
+          onPressed: () => report(),
+          child: const Text('I Have Paid — Report payment'),
+        ),
     ],
   );
 }
