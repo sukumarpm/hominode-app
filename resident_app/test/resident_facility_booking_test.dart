@@ -379,7 +379,7 @@ void main() {
       await tester.tap(slot);
       await tester.pumpAndSettle();
       expect(sent, isNull);
-      expect(find.textContaining('Proposed: 2030-01-16'), findsOneWidget);
+      expect(find.textContaining('Proposed: 16/01/2030'), findsOneWidget);
       await tester.tap(confirm);
       await tester.pumpAndSettle();
       expect(sent?.keys.toSet(), {
