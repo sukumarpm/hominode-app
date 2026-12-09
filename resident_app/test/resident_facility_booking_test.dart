@@ -282,6 +282,37 @@ void main() {
       expect(() => facilityRefundRows([r, r]), throwsFormatException);
     },
   );
+  testWidgets('verified payment takes precedence over historical report status', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ResidentFacilityBookingActions(
+            bookingId: 'b',
+            uid: 'resident',
+            firestore: _Db({
+              ...booking(),
+              'status': 'confirmed',
+              'paymentStatus': 'paid',
+              'paymentMethod': 'upi',
+              'paymentReport': {
+                'status': 'reported',
+                'transactionReference': 'bank-reference',
+              },
+            }),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Payment: Payment verified'), findsOneWidget);
+    expect(find.textContaining('awaiting verification'), findsNothing);
+    expect(find.text('Payment method: UPI'), findsOneWidget);
+    expect(find.text('Reported transaction reference: bank-reference'), findsOneWidget);
+    expect(find.byType(FacilityPaymentCard), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
   testWidgets('shows payment statuses and trusted cancellation errors', (
     tester,
   ) async {
