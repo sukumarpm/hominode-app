@@ -51,14 +51,14 @@ for (const [label, path, patch] of [
   const f = fixture(); f.patch(path, patch); const result = await f.run(); assert.equal(result.created, 1);
   assert.equal(f.db.values.has(`bills/${recurringBillId('C', 'f1', 'maintenance', '2030-01')}`), false);
 });
-test('legacy recurring numbering is sequential, retry-stable and fail closed', async () => {
+test('legacy recurring numbering is sequential, retry-stable and registry independent', async () => {
   const f = fixture();
   const first = await f.run();
   assert.equal(first.created, 2);
   const bill1 = f.db.values.get(`bills/${recurringBillId('C', 'f1', 'maintenance', '2030-01')}`);
   const bill2 = f.db.values.get(`bills/${recurringBillId('C', 'f2', 'maintenance', '2030-01')}`);
-  assert.equal(bill1.invoiceNumber, 'HN-HOM-2030-000001');
-  assert.equal(bill2.invoiceNumber, 'HN-HOM-2030-000002');
+  assert.equal(bill1.invoiceNumber, 'HN-C-2030-000001');
+  assert.equal(bill2.invoiceNumber, 'HN-C-2030-000002');
 
   const retry = await f.run();
   assert.equal(retry.created, 0);
@@ -66,11 +66,16 @@ test('legacy recurring numbering is sequential, retry-stable and fail closed', a
 
   const missing = fixture();
   missing.patch('communities/C', {communityCode: null});
-  await assert.rejects(missing.run(), {code: 'failed-precondition'});
-  assert.equal([...missing.db.values.keys()].filter(path => /^bills\//.test(path)).length, 0);
+  missing.db.values.delete('communityInvoiceCodes/HOM');
+  assert.equal((await missing.run()).created, 2);
+  assert.equal(missing.db.values.get(`bills/${recurringBillId('C', 'f1', 'maintenance', '2030-01')}`).invoiceNumber, 'HN-C-2030-000001');
+  assert.equal(missing.db.values.has('communityInvoiceCodes/HOM'), false);
 
   const inconsistent = fixture();
-  inconsistent.patch('communityInvoiceCodes/HOM', {communityId: 'OTHER'});
+  const {invoiceCounterId} = require('../src/invoice_numbering');
+  inconsistent.set(`invoiceCounters/${invoiceCounterId('C', 2030)}`, {
+    communityId: 'OTHER', year: 2030, lastSequence: 1,
+  });
   await assert.rejects(inconsistent.run(), {code: 'failed-precondition'});
   assert.equal([...inconsistent.db.values.keys()].filter(path => /^bills\//.test(path)).length, 0);
 });
