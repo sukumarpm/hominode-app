@@ -211,14 +211,14 @@ test('generated bill and immutable revisions contain coherent independent terms 
   assert.deepEqual(batchRevision.lineApplicability.map(item => item.lineId).sort(), ['lift', 'maintenance-base', 'parking']);
 });
 
-test('Monthly V2 numbering is sequential, retry-stable and missing-code fail closed', async () => {
+test('Monthly V2 numbering is sequential, retry-stable and independent of invoice-code registration', async () => {
   const f = fixture(2);
   const first = await f.run();
   assert.equal(first.created, 2);
   const bill1 = f.bill(1);
   const bill2 = f.bill(2);
-  assert.equal(bill1.invoiceNumber, 'HN-HOM-2030-000001');
-  assert.equal(bill2.invoiceNumber, 'HN-HOM-2030-000002');
+  assert.equal(bill1.invoiceNumber, 'HN-C-2030-000001');
+  assert.equal(bill2.invoiceNumber, 'HN-C-2030-000002');
 
   const retry = await f.run();
   assert.equal(retry.created, 0);
@@ -228,11 +228,15 @@ test('Monthly V2 numbering is sequential, retry-stable and missing-code fail clo
 
   const missing = fixture(1);
   missing.patch('communities/C', {communityCode: null});
-  await assert.rejects(missing.run(), {code: 'failed-precondition'});
-  assert.equal(missing.docs('bills').length, 0);
+  missing.db.values.delete('communityInvoiceCodes/HOM');
+  assert.equal((await missing.run()).created, 1);
+  assert.equal(missing.bill(1).invoiceNumber, 'HN-C-2030-000001');
+  assert.equal(missing.db.values.has('communityInvoiceCodes/HOM'), false);
 
   const inconsistent = fixture(1);
-  inconsistent.patch('communityInvoiceCodes/HOM', {communityId: 'OTHER'});
+  inconsistent.db.values.set(`invoiceCounters/${invoiceCounterId('C', 2030)}`, {
+    communityId: 'OTHER', year: 2030, lastSequence: 1,
+  });
   await assert.rejects(inconsistent.run(), {code: 'failed-precondition'});
   assert.equal(inconsistent.docs('bills').length, 0);
 });
