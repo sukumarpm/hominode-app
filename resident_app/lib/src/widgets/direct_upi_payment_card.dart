@@ -580,7 +580,11 @@ class _DirectUpiPaymentCardState extends State<DirectUpiPaymentCard> {
           Center(
             child: TextButton(
               onPressed: _isBusy ? null : widget.onSubmitProof,
-              child: Text('already_paid_submit_proof'.tr()),
+              child: Text(
+                widget.isFacilityPayment
+                    ? 'I Have Paid — Report payment'
+                    : 'already_paid_submit_proof'.tr(),
+              ),
             ),
           ),
         ],
