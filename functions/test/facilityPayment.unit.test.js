@@ -29,7 +29,7 @@ for(const method of ['cash','bank_transfer','upi']) test(`${method}: atomic paid
   const booking=await f.read(`bookings/${b.bookingId}`), bill=await f.read(`bills/${result.billId}`);
   assert.equal(booking.status,'confirmed'); assert.equal(booking.paymentStatus,'paid');
   assert.equal(bill.paidAmountMinor,25000); assert.equal(bill.creditAppliedMinor,0); assert.equal(bill.outstandingAmountMinor,0);
-  assert.equal(bill.status,'paid'); assert.equal(bill.billingKind,'ad_hoc'); assert.match(bill.invoiceNumber,/^HN-FC-/);
+  assert.equal(bill.status,'paid'); assert.equal(bill.billingKind,'ad_hoc'); assert.equal(bill.invoiceNumber,`HN-${f.C}-2030-000001`);
   assert.equal([...f.db.values.keys()].filter(p=>p.startsWith('paymentAllocations/')).length,1);
   assert.equal([...f.db.values.keys()].filter(p=>p.startsWith('paymentProofsV2/')).length,0);
   assert.equal([...f.db.values.keys()].filter(p=>p.startsWith('auditLogs/')).length,1);
@@ -104,8 +104,10 @@ test('bank reference guards prevent duplicate receipt across bookings',async()=>
   assert.equal([...f.db.values.keys()].filter(p=>p.startsWith('paymentTransactions/')).length,1);
 });
 test('invoice failure rolls back every financial and booking write',async()=>{
-  const f=await fixture(),b=await f.create(); await f.ref(`communities/${f.C}`).update({communityCode:'MISSING'});
-  await assert.rejects(f.verify(b.bookingId)); assert.equal(financial(f.db).length,0);
+  const f=await fixture(),b=await f.create();
+  const {invoiceCounterId}=require('../src/invoice_numbering');
+  await f.ref(`invoiceCounters/${invoiceCounterId(f.C,2030)}`).set({communityId:f.C,year:2030,lastSequence:999999});
+  await assert.rejects(f.verify(b.bookingId),/Invoice sequence exhausted or invalid/); assert.equal(financial(f.db).length,1);
   assert.equal((await f.read(`bookings/${b.bookingId}`)).paymentStatus,'awaiting_payment');
 });
 test('paid slot clock handling rejects gaps, folds and unconfigured starts',()=>{
@@ -150,4 +152,17 @@ test('unrelated inconsistent bills fail closed without financial writes',async()
   await f.ref('bills/corrupt-existing').set({schemaVersion:2,communityId:f.C,residentId:f.R,billingKind:'ad_hoc'});
   await assert.rejects(f.verify(b.bookingId),/additional_bill_identity_mismatch/);
   assert.equal([...f.db.values.keys()].filter(p=>p.startsWith('paymentTransactions/')).length,0);
+});
+
+test('facility settlement issues a document ID invoice without any community code or registry',async()=>{
+  const f=await fixture();
+  const community=await f.read(`communities/${f.C}`);
+  await f.ref(`communityInvoiceCodes/${community.communityCode}`).delete();
+  delete community.communityCode;
+  await f.ref(`communities/${f.C}`).set(community);
+  const b=await f.create(), result=await f.verify(b.bookingId);
+  assert.equal(result.invoiceNumber,`HN-${f.C}-2030-000001`);
+  assert.equal((await f.read(`bookings/${b.bookingId}`)).paymentStatus,'paid');
+  assert.equal(Object.hasOwn(await f.read(`communities/${f.C}`),'communityCode'),false);
+  assert.equal([...f.db.values.keys()].some(path=>path.startsWith('communityInvoiceCodes/')),false);
 });
