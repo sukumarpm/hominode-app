@@ -290,7 +290,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
                   Icon(Icons.access_time, size: 16.w, color: Colors.grey),
                   SizedBox(width: 8.w),
                   Text(
-                    booking['timeSlot'] ?? 'Not specified',
+                    facilityTimeSlot(booking['timeSlot']?.toString() ?? 'Not specified'),
                     style: TextStyle(fontSize: 13.sp),
                   ),
                 ],
@@ -396,7 +396,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
                   ),
                   _buildDetailRow(
                     'Time Slot',
-                    booking['timeSlot'] ?? 'Not specified',
+                    facilityTimeSlot(booking['timeSlot']?.toString() ?? 'Not specified'),
                   ),
                   _buildDetailRow(
                     'Number of People',
