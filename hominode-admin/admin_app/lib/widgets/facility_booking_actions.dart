@@ -1,14 +1,17 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:image_picker/image_picker.dart';
+import '../services/firebase_image_upload_service.dart';
 import 'dart:math';
-
+import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
-import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
 
 import '../services/facility_finance.dart';
-import '../services/firebase_image_upload_service.dart';
+
+const _primary = Color(0xFF0E4778);
+const _danger = Color(0xFFDC2626);
+const _methods = ['cash', 'bank_transfer', 'upi'];
 
 class FacilityBookingActions extends StatefulWidget {
   const FacilityBookingActions({
@@ -22,6 +25,57 @@ class FacilityBookingActions extends StatefulWidget {
   final Future<dynamic> Function(String, Map<String, dynamic>)? invoke;
   @override
   State<FacilityBookingActions> createState() => _FacilityBookingActionsState();
+}
+
+/// A tappable date-and-time control. The value is a local wall-clock instant
+/// converted to epoch milliseconds by the caller; no ISO text is typed.
+class _DateTimeField extends StatelessWidget {
+  const _DateTimeField({
+    required this.label,
+    required this.value,
+    required this.onChanged,
+    required this.enabled,
+  });
+  final String label;
+  final DateTime? value;
+  final ValueChanged<DateTime> onChanged;
+  final bool enabled;
+
+  Future<void> _pick(BuildContext context) async {
+    final now = DateTime.now();
+    final date = await showDatePicker(
+      context: context,
+      initialDate: value ?? now,
+      firstDate: DateTime(now.year - 2),
+      lastDate: now,
+    );
+    if (date == null || !context.mounted) return;
+    final time = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(value ?? now),
+    );
+    if (time == null) return;
+    onChanged(DateTime(date.year, date.month, date.day, time.hour, time.minute));
+  }
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+    onTap: enabled ? () => _pick(context) : null,
+    borderRadius: BorderRadius.circular(10),
+    child: InputDecorator(
+      decoration: InputDecoration(
+        labelText: label,
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+        suffixIcon: const Icon(Icons.event_outlined, size: 20),
+      ),
+      child: Text(
+        value == null ? 'Select date & time' : facilityDate(value!),
+        style: TextStyle(
+          color: value == null ? const Color(0xFF64748B) : null,
+        ),
+      ),
+    ),
+  );
 }
 
 class _FacilityBookingActionsState extends State<FacilityBookingActions> {
@@ -49,101 +103,72 @@ class _FacilityBookingActionsState extends State<FacilityBookingActions> {
     super.dispose();
   }
 
-  String _normalizedText(dynamic value, {String fallback = 'Not recorded'}) {
-    final text = value?.toString().trim() ?? '';
-    if (text.isEmpty) return fallback;
-    return text
-        .replaceAll(RegExp(r'[_-]+'), ' ')
-        .split(' ')
-        .where((part) => part.trim().isNotEmpty)
-        .map(
-          (part) =>
-              '${part.substring(0, 1).toUpperCase()}${part.substring(1).toLowerCase()}',
-        )
-        .join(' ');
-  }
+  DateTime? _millis(dynamic value) => value is int
+      ? DateTime.fromMillisecondsSinceEpoch(value)
+      : value is Timestamp
+      ? value.toDate()
+      : null;
 
-  String _paymentMethodLabel(dynamic value) {
-    final method = (value?.toString().trim().toLowerCase() ?? '');
-    return switch (method) {
-      '' => 'Not recorded',
-      'upi' => 'UPI',
-      'bank_transfer' => 'Bank transfer',
-      'cash' => 'Cash',
-      _ => _normalizedText(method),
-    };
-  }
-
-  DateTime? _dateTime(dynamic value) {
-    if (value is Timestamp) return value.toDate();
-    if (value is String) return DateTime.tryParse(value);
-    return null;
-  }
-
-  Widget _statusTile(
-    BuildContext context, {
-    required String label,
-    required String value,
-  }) {
-    final colors = Theme.of(context).colorScheme;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-        color: Colors.white,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
+  Widget _kv(String label, String value) => Padding(
+    padding: const EdgeInsets.only(top: 6),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: 120,
+          child: Text(
             label,
-            style: const TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w500,
-              color: Color(0xFF64748B),
-            ),
+            style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
           ),
-          const SizedBox(height: 4),
-          Text(
+        ),
+        Expanded(
+          child: Text(
             value,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
+            style: const TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.w600,
-              color: colors.primary,
+              color: Color(0xFF0F172A),
             ),
           ),
-        ],
-      ),
-    );
-  }
+        ),
+      ],
+    ),
+  );
 
   Future<void> run(String mode, Map<String, dynamic> b, int? remaining) async {
     if (busy) return;
-    final amount = TextEditingController(
-      text: mode.endsWith('verify')
-          ? ((b['amountMinor'] as num) / 100).toStringAsFixed(2)
-          : '',
+    final isVerify = mode.endsWith('verify');
+    final isRefund = mode.endsWith('refund');
+    final report = b['paymentReport'] is Map
+        ? Map<String, dynamic>.from(b['paymentReport'] as Map)
+        : null;
+    final reportedMethod = _methods.contains(report?['paymentMethod'])
+        ? report!['paymentMethod'] as String
+        : null;
+    final reportedReference =
+        (report?['transactionReference']?.toString() ?? '').trim();
+    // A live resident report already carries the method and reference; the
+    // Admin only confirms them. Anything else stays editable.
+    final reuseReport =
+        isVerify &&
+        report?['status'] == 'reported' &&
+        reportedMethod != null &&
+        reportedReference.isNotEmpty;
+    final amountMinor = (b['amountMinor'] as num?)?.toInt() ?? 0;
+    final amount = TextEditingController();
+    final reference = TextEditingController(
+      text: isVerify ? reportedReference : '',
     );
-    final reference = TextEditingController(),
-        reason = TextEditingController(),
-        when = TextEditingController(
-          text: mode.endsWith('verify') && b['paymentReport'] != null
-              ? ''
-              : '${DateTime.now().toUtc().toIso8601String().substring(0, 16)}Z',
-        );
+    final reason = TextEditingController();
     final key = List.generate(
       24,
       (_) => Random.secure().nextInt(256).toRadixString(16).padLeft(2, '0'),
     ).join();
-    String method =
-            mode.endsWith('verify') &&
-                b['paymentReport']?['paymentMethod'] is String
-            ? b['paymentReport']['paymentMethod'] as String
-            : 'cash',
-        message = '';
+    String method = isVerify && reportedMethod != null
+        ? reportedMethod
+        : 'cash';
+    String message = '';
+    DateTime? receivedAt;
     bool confirmed = false, saving = false;
     String? proof;
     final route = DialogRoute<void>(
@@ -162,19 +187,22 @@ class _FacilityBookingActionsState extends State<FacilityBookingActions> {
             ),
             titlePadding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
             contentPadding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
-            actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            actionsPadding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
             title: Text(
               mode == 'reject'
                   ? 'Reject payment report'
-                  : mode.endsWith('refund')
-                  ? 'Record exceptional refund'
-                  : mode.endsWith('verify')
+                  : isRefund
+                  ? mode == 'cancel_refund'
+                        ? 'Cancel booking with refund'
+                        : 'Record exceptional refund'
+                  : isVerify
                   ? 'Verify payment'
                   : 'Cancel booking',
             ),
             content: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   if (mode == 'reject')
                     TextField(
@@ -189,52 +217,126 @@ class _FacilityBookingActionsState extends State<FacilityBookingActions> {
                     )
                   else ...[
                     Text(
-                      mode.endsWith('refund')
+                      isRefund
                           ? 'Payments are non-refundable by default. Record only a completed external payout from community funds.'
                           : 'Confirm the exact payment actually received.',
                     ),
-                    TextField(
-                      controller: amount,
-                      enabled: !saving,
-                      decoration: const InputDecoration(
-                        labelText: 'Amount (INR)',
-                      ),
-                    ),
-                    DropdownButtonFormField<String>(
-                      initialValue: method,
-                      items: ['cash', 'bank_transfer', 'upi']
-                          .map(
-                            (v) => DropdownMenuItem(
-                              value: v,
-                              child: Text(_paymentMethodLabel(v)),
+                    const SizedBox(height: 12),
+                    if (isVerify)
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF8FAFC),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: const Color(0xFFE2E8F0)),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Booking amount',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: Color(0xFF64748B),
+                              ),
                             ),
-                          )
-                          .toList(),
-                      onChanged: saving
-                          ? null
-                          : (v) => update(() => method = v!),
-                    ),
-                    TextField(
-                      controller: when,
-                      enabled: !saving,
-                      decoration: const InputDecoration(
-                        labelText: 'Actual timestamp (ISO with timezone)',
+                            Text(
+                              facilityMoney(amountMinor),
+                              style: const TextStyle(
+                                fontSize: 24,
+                                fontWeight: FontWeight.w700,
+                                color: _primary,
+                              ),
+                            ),
+                            if (reuseReport) ...[
+                              _kv(
+                                'Reported method',
+                                facilityPaymentMethod(reportedMethod),
+                              ),
+                              _kv('Transaction reference', reportedReference),
+                              if (_millis(report?['reportedAtMs']) != null)
+                                _kv(
+                                  'Reported on',
+                                  facilityDate(_millis(report?['reportedAtMs'])!),
+                                ),
+                            ],
+                          ],
+                        ),
+                      )
+                    else
+                      TextField(
+                        controller: amount,
+                        enabled: !saving,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        decoration: InputDecoration(
+                          labelText: 'Refund amount (INR)',
+                          helperText: remaining == null
+                              ? null
+                              : 'Remaining refundable: ${facilityMoney(remaining)}',
+                        ),
                       ),
-                    ),
-                    TextField(
-                      controller: reference,
-                      enabled: !saving,
-                      decoration: const InputDecoration(
-                        labelText: 'Transaction reference / cash voucher',
+                    if (!reuseReport) ...[
+                      const SizedBox(height: 12),
+                      DropdownButtonFormField<String>(
+                        initialValue: method,
+                        isExpanded: true,
+                        items: _methods
+                            .map(
+                              (v) => DropdownMenuItem(
+                                value: v,
+                                child: Text(facilityPaymentMethod(v)),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: saving
+                            ? null
+                            : (v) => update(() => method = v!),
+                        decoration: InputDecoration(
+                          labelText: isRefund
+                              ? 'Payout method'
+                              : 'Payment method',
+                        ),
                       ),
-                    ),
-                    if (mode.endsWith('refund'))
+                      TextField(
+                        controller: reference,
+                        enabled: !saving,
+                        decoration: InputDecoration(
+                          labelText: isRefund
+                              ? 'Payout reference'
+                              : 'Transaction reference / cash voucher',
+                        ),
+                      ),
+                    ],
+                    if (isRefund)
                       TextField(
                         controller: reason,
                         enabled: !saving,
                         decoration: const InputDecoration(labelText: 'Reason'),
                       ),
-                    if (mode.endsWith('refund'))
+                    const SizedBox(height: 14),
+                    _DateTimeField(
+                      label: isRefund
+                          ? 'Actual payout date & time'
+                          : 'Actual payment received (date & time)',
+                      value: receivedAt,
+                      enabled: !saving,
+                      onChanged: (v) => update(() => receivedAt = v),
+                    ),
+                    if (isVerify)
+                      const Padding(
+                        padding: EdgeInsets.only(top: 6),
+                        child: Text(
+                          'Verification time is recorded automatically by the server.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Color(0xFF64748B),
+                          ),
+                        ),
+                      ),
+                    if (isRefund)
                       OutlinedButton(
                         onPressed: saving
                             ? null
@@ -263,8 +365,9 @@ class _FacilityBookingActionsState extends State<FacilityBookingActions> {
                                 } catch (e) {
                                   message = e.toString();
                                 }
-                                if (context.mounted)
+                                if (context.mounted) {
                                   update(() => saving = false);
+                                }
                               },
                         child: Text(
                           proof == null
@@ -273,12 +376,14 @@ class _FacilityBookingActionsState extends State<FacilityBookingActions> {
                         ),
                       ),
                     CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      controlAffinity: ListTileControlAffinity.leading,
                       value: confirmed,
                       onChanged: saving
                           ? null
                           : (v) => update(() => confirmed = v!),
                       title: Text(
-                        mode.endsWith('refund')
+                        isRefund
                             ? 'Payout is complete using community funds, not personal funds.'
                             : 'Exact payment received and verified.',
                       ),
@@ -315,32 +420,33 @@ class _FacilityBookingActionsState extends State<FacilityBookingActions> {
                             callable = 'rejectFacilityPaymentReport';
                             payload['reason'] = reason.text.trim();
                           } else if (mode != 'cancel') {
-                            final n = facilityAmount(amount.text);
+                            final n = isVerify
+                                ? amountMinor
+                                : facilityAmount(amount.text);
                             if (!confirmed) {
                               throw const FormatException(
                                 'Confirm the completed payment.',
                               );
                             }
-                            if (!RegExp(
-                              r'(Z|[+-]\d\d:\d\d)$',
-                            ).hasMatch(when.text)) {
-                              throw const FormatException(
-                                'Timestamp must include a timezone.',
+                            final picked = receivedAt;
+                            if (picked == null) {
+                              throw FormatException(
+                                isRefund
+                                    ? 'Select the actual payout date and time.'
+                                    : 'Select when the payment was actually received.',
                               );
                             }
-                            final at = DateTime.parse(
-                              when.text,
-                            ).millisecondsSinceEpoch;
+                            final at = picked.millisecondsSinceEpoch;
                             if (at > DateTime.now().millisecondsSinceEpoch) {
                               throw const FormatException(
-                                'Actual date cannot be in the future.',
+                                'Actual date and time cannot be in the future.',
                               );
                             }
                             payload.addAll({
                               'amountMinor': n,
                               'idempotencyKey': key,
                             });
-                            if (mode.endsWith('verify')) {
+                            if (isVerify) {
                               if (n != b['amountMinor']) {
                                 throw const FormatException(
                                   'Exact booking amount required.',
@@ -424,8 +530,8 @@ class _FacilityBookingActionsState extends State<FacilityBookingActions> {
                       mode == 'reject' ||
                           mode == 'cancel' ||
                           mode == 'cancel_refund'
-                      ? const Color(0xFFDC2626)
-                      : const Color(0xFF0E4778),
+                      ? _danger
+                      : _primary,
                   foregroundColor: Colors.white,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(10),
@@ -443,7 +549,117 @@ class _FacilityBookingActionsState extends State<FacilityBookingActions> {
     amount.dispose();
     reference.dispose();
     reason.dispose();
-    when.dispose();
+  }
+
+  Widget _statusTile(String label, String value, Color color) => Expanded(
+    child: Container(
+      constraints: const BoxConstraints(minHeight: 64),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+        color: Colors.white,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w500,
+              color: Color(0xFF64748B),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: color,
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  Color _tone(dynamic status) => switch (status) {
+    'paid' || 'confirmed' => const Color(0xFF047857),
+    'payment_reported' || 'reported' || 'requested' => const Color(0xFFB45309),
+    'report_rejected' || 'expired' || 'cancelled' || 'rejected' => _danger,
+    _ => _primary,
+  };
+
+  /// Two equal-width buttons per row; an odd final button spans the full row.
+  Widget _actionGrid(List<Widget> buttons) {
+    final rows = <Widget>[];
+    for (var i = 0; i < buttons.length; i += 2) {
+      final pair = buttons.skip(i).take(2).toList();
+      rows.add(
+        Row(
+          children: [
+            for (var j = 0; j < pair.length; j++) ...[
+              if (j > 0) const SizedBox(width: 10),
+              Expanded(child: pair[j]),
+            ],
+          ],
+        ),
+      );
+    }
+    return Column(
+      children: [
+        for (var i = 0; i < rows.length; i++) ...[
+          if (i > 0) const SizedBox(height: 10),
+          rows[i],
+        ],
+      ],
+    );
+  }
+
+  Widget _action(
+    String label,
+    VoidCallback? onPressed, {
+    bool primary = false,
+    bool destructive = false,
+  }) {
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(10),
+    );
+    final text = Text(
+      label,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      textAlign: TextAlign.center,
+      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+    );
+    return SizedBox(
+      height: 44,
+      width: double.infinity,
+      child: primary
+          ? ElevatedButton(
+              onPressed: onPressed,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: _primary,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: shape,
+              ),
+              child: text,
+            )
+          : OutlinedButton(
+              onPressed: onPressed,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: destructive ? _danger : _primary,
+                side: BorderSide(
+                  color: destructive ? _danger : _primary.withOpacity(0.4),
+                ),
+                shape: shape,
+              ),
+              child: text,
+            ),
+    );
   }
 
   @override
@@ -458,8 +674,9 @@ class _FacilityBookingActionsState extends State<FacilityBookingActions> {
       final b = snapshot.data?.data();
       if (b == null) return const Text('Loading payment…');
       if (b['facilityFinancialVersion'] != 1 &&
-          b['cancellationStatus'] != 'requested')
+          b['cancellationStatus'] != 'requested') {
         return const SizedBox.shrink();
+      }
       final expiry =
           ((b['paymentStatus'] == 'payment_reported'
                       ? b['bookingStartAt']
@@ -477,330 +694,155 @@ class _FacilityBookingActionsState extends State<FacilityBookingActions> {
         final remaining = refunded == null
             ? null
             : (b['amountMinor'] as int? ?? 0) - refunded;
-        final paymentReport = b['paymentReport'] is Map
+        final report = b['paymentReport'] is Map
             ? Map<String, dynamic>.from(b['paymentReport'] as Map)
             : null;
-        final bookingStatus = facilityStatus(expired ? 'expired' : b['status']);
-        final paymentStatus = facilityStatus(
-          expired ? 'expired' : b['paymentStatus'],
-        );
-        final cancellationStatus = facilityStatus(
-          b['cancellationStatus'] ?? 'Not requested',
-        );
-        final bookingDate =
-            _dateTime(b['bookingStartAt']) ??
-            _dateTime(b['date']) ??
-            _dateTime(b['createdAt']);
-        final updatedAt = _dateTime(b['updatedAt']);
-
-        Widget detailTile(String label, String value) => Expanded(
-          child: Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFFE2E8F0)),
+        final paymentKey = expired ? 'expired' : b['paymentStatus'];
+        final reportedAt = _millis(report?['reportedAtMs']);
+        final verifiedAt = _millis(b['paymentVerifiedAt']);
+        final cancellationReason = b['cancellationReason']?.toString().trim();
+        final eligibleVerify =
+            ['awaiting_payment', 'payment_reported'].contains(
+              b['paymentStatus'],
+            ) &&
+            b['facilityFinancialVersion'] == 1 &&
+            b['status'] == 'pending' &&
+            !expired;
+        final canRefund =
+            b['facilityFinancialVersion'] == 1 &&
+            b['facilityTransactionId'] != null &&
+            b['paymentStatus'] == 'paid' &&
+            remaining != null &&
+            remaining > 0;
+        final buttons = <Widget>[
+          if (eligibleVerify)
+            _action(
+              'Verify payment',
+              busy ? null : () => run('verify', b, remaining),
+              primary: true,
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: Color(0xFF64748B),
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  value,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    color: Color(0xFF0F172A),
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
+          if (['pending', 'confirmed', 'approved'].contains(b['status']))
+            _action(
+              'Cancel booking',
+              busy ? null : () => run('cancel', b, remaining),
+              destructive: true,
             ),
-          ),
-        );
-
-        Widget actionButton({
-          required VoidCallback? onPressed,
-          required String label,
-          bool destructive = false,
-          bool primary = false,
-        }) {
-          final style = primary
-              ? ElevatedButton.styleFrom(
-                  minimumSize: const Size(152, 42),
-                  backgroundColor: const Color(0xFF0E4778),
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                )
-              : OutlinedButton.styleFrom(
-                  minimumSize: const Size(152, 42),
-                  foregroundColor: destructive
-                      ? const Color(0xFFDC2626)
-                      : const Color(0xFF0E4778),
-                  side: BorderSide(
-                    color: destructive
-                        ? const Color(0xFFDC2626)
-                        : const Color(0xFF0E4778).withOpacity(0.35),
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                );
-          return SizedBox(
-            height: 42,
-            child: primary
-                ? ElevatedButton(
-                    onPressed: onPressed,
-                    style: style,
-                    child: Text(label),
-                  )
-                : OutlinedButton(
-                    onPressed: onPressed,
-                    style: style,
-                    child: Text(label),
-                  ),
-          );
-        }
-
-        final amountMinor = b['amountMinor'] as int? ?? 0;
-        final participants = (b['numberOfPeople'] as num?)?.toInt();
-        final residentName = _normalizedText(
-          b['residentName'] ?? b['userName'] ?? b['residentId'],
-        );
-        final building = _normalizedText(b['buildingName'] ?? b['buildingId']);
-        final unit = _normalizedText(
-          b['flatLabel'] ?? b['unitLabel'] ?? b['flatId'],
-        );
-        final bookingTime = _normalizedText(
-          b['timeSlot'] ?? b['slotLabel'],
-          fallback: 'Not recorded',
-        );
-
-        return SingleChildScrollView(
-          child: Container(
-            margin: const EdgeInsets.only(top: 6),
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: const Color(0xFFF8FAFC),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: const Color(0xFFE2E8F0)),
+          if (b['facilityFinancialVersion'] == 1 &&
+              (b['amountMinor'] as num? ?? 0) > 0 &&
+              b['paymentStatus'] != 'paid' &&
+              (b['status'] == 'expired' ||
+                  b['status'] == 'cancelled' ||
+                  expired))
+            _action(
+              'Record late receipt',
+              busy ? null : () => run('late_verify', b, remaining),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        _normalizedText(
-                          b['amenityName'] ?? b['facilityName'],
-                          fallback: 'Facility booking',
-                        ),
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
+          if (b['paymentReport'] != null && b['paymentStatus'] != 'paid')
+            _action(
+              'Reject report',
+              busy ? null : () => run('reject', b, remaining),
+              destructive: true,
+            ),
+          if (canRefund)
+            _action(
+              'Record refund',
+              busy ? null : () => run('refund', b, remaining),
+            ),
+          if (canRefund)
+            _action(
+              'Cancel + refund',
+              busy ? null : () => run('cancel_refund', b, remaining),
+              destructive: true,
+            ),
+        ];
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _statusTile(
+                    'Payment',
+                    facilityStatus(paymentKey),
+                    _tone(paymentKey),
+                  ),
+                  const SizedBox(width: 10),
+                  _statusTile(
+                    'Cancellation',
+                    b['cancellationStatus'] == null
+                        ? 'Not requested'
+                        : facilityStatus(b['cancellationStatus']),
+                    _tone(b['cancellationStatus']),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFE2E8F0)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Text(
+                        'Booking amount',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
                           color: Color(0xFF0F172A),
                         ),
                       ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF0E4778).withOpacity(0.12),
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text(
-                        bookingStatus,
-                        style: const TextStyle(
-                          color: Color(0xFF0E4778),
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _statusTile(
-                        context,
-                        label: 'Booking',
-                        value: bookingStatus,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _statusTile(
-                        context,
-                        label: 'Payment',
-                        value: paymentStatus,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _statusTile(
-                        context,
-                        label: 'Cancellation',
-                        value: cancellationStatus,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    detailTile(
-                      'Date',
-                      bookingDate != null
-                          ? facilityDate(bookingDate)
-                          : 'Not recorded',
-                    ),
-                    const SizedBox(width: 8),
-                    detailTile('Time slot', bookingTime),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    detailTile('Resident', residentName),
-                    const SizedBox(width: 8),
-                    detailTile('Building / Unit', '$building · $unit'),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    detailTile(
-                      'Participants',
-                      participants != null && participants > 0
-                          ? '$participants participant${participants == 1 ? '' : 's'}'
-                          : 'Not recorded',
-                    ),
-                    const SizedBox(width: 8),
-                    detailTile('Booking ID', widget.bookingId),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xFFE2E8F0)),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          const Icon(
-                            Icons.account_balance_wallet_outlined,
-                            size: 18,
-                            color: Color(0xFF0E4778),
-                          ),
-                          const SizedBox(width: 8),
-                          const Text(
-                            'Payment',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: Color(0xFF0F172A),
-                            ),
-                          ),
-                          const Spacer(),
-                          Text(
-                            facilityMoney(amountMinor),
-                            style: const TextStyle(
-                              fontSize: 20,
-                              color: Color(0xFF0E4778),
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
+                      const Spacer(),
                       Text(
-                        'Method: ${_paymentMethodLabel(b['paymentMethod'])}',
+                        facilityMoney((b['amountMinor'] as num?)?.toInt() ?? 0),
                         style: const TextStyle(
-                          fontSize: 12,
-                          color: Color(0xFF334155),
+                          fontSize: 22,
+                          fontWeight: FontWeight.w700,
+                          color: _primary,
                         ),
                       ),
-                      if (paymentReport != null) ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          'Reported status: ${facilityStatus(paymentReport['status'])}',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: Color(0xFF334155),
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Reported method: ${_paymentMethodLabel(paymentReport['paymentMethod'])}',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: Color(0xFF334155),
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Transaction reference: ${paymentReport['transactionReference'] ?? 'Not provided'}',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: Color(0xFF334155),
-                          ),
-                        ),
-                      ],
-                      if (b['paymentStatus'] == 'paid' &&
-                          b['facilityFinancialVersion'] == 1) ...[
-                        const SizedBox(height: 8),
-                        Text(
-                          'Refunded: ${refunded == null ? 'Unavailable' : facilityMoney(refunded)}',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: Color(0xFF334155),
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Remaining refundable: ${remaining == null ? 'Unavailable' : facilityMoney(remaining)}',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: Color(0xFF334155),
-                          ),
-                        ),
-                      ],
-                      if (expiry != null &&
-                          b['paymentStatus'] == 'awaiting_payment') ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          'Reservation expiry: ${facilityDate(expiry)} (device local time)',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: Color(0xFF334155),
-                          ),
-                        ),
-                      ],
-                      if (b['paymentReport']?['proofAssetId'] != null) ...[
-                        const SizedBox(height: 8),
-                        OutlinedButton.icon(
+                    ],
+                  ),
+                  if (expiry != null && b['paymentStatus'] == 'awaiting_payment')
+                    _kv(
+                      'Reservation expiry',
+                      '${facilityDate(expiry)} (device local time)',
+                    ),
+                  if (report != null) ...[
+                    const Divider(height: 20),
+                    const Text(
+                      'Reported by resident',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF64748B),
+                      ),
+                    ),
+                    _kv(
+                      'Method',
+                      facilityPaymentMethod(report['paymentMethod']),
+                    ),
+                    _kv(
+                      'Reference',
+                      (report['transactionReference'] ?? 'Not provided')
+                          .toString(),
+                    ),
+                    if (reportedAt != null)
+                      _kv('Reported on', facilityDate(reportedAt)),
+                    if (report['status'] == 'rejected')
+                      _kv('Report status', 'Rejected'),
+                    if (report['proofAssetId'] != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 10),
+                        child: OutlinedButton.icon(
                           onPressed: () => showDialog<void>(
                             context: context,
                             builder: (context) {
@@ -808,8 +850,7 @@ class _FacilityBookingActionsState extends State<FacilityBookingActions> {
                                   FirebaseFunctions.instanceFor(
                                     region: 'asia-southeast1',
                                   ).httpsCallable('readStorageImage').call({
-                                    'assetId':
-                                        b['paymentReport']['proofAssetId'],
+                                    'assetId': report['proofAssetId'],
                                   });
                               return AlertDialog(
                                 shape: RoundedRectangleBorder(
@@ -819,12 +860,14 @@ class _FacilityBookingActionsState extends State<FacilityBookingActions> {
                                 content: FutureBuilder<dynamic>(
                                   future: result,
                                   builder: (context, s) {
-                                    if (s.hasError)
+                                    if (s.hasError) {
                                       return const Text(
                                         'Proof access unavailable.',
                                       );
-                                    if (!s.hasData)
+                                    }
+                                    if (!s.hasData) {
                                       return const CircularProgressIndicator();
+                                    }
                                     return Image.memory(
                                       base64Decode(
                                         s.data.data['base64'] as String,
@@ -851,172 +894,73 @@ class _FacilityBookingActionsState extends State<FacilityBookingActions> {
                           ),
                           label: const Text('View payment proof'),
                           style: OutlinedButton.styleFrom(
-                            foregroundColor: const Color(0xFF0E4778),
-                            side: BorderSide(
-                              color: const Color(0xFF0E4778).withOpacity(0.4),
-                            ),
+                            foregroundColor: _primary,
                             minimumSize: const Size(170, 40),
+                            side: BorderSide(
+                              color: _primary.withOpacity(0.4),
+                            ),
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(10),
                             ),
                           ),
                         ),
-                      ],
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    if ([
-                          'awaiting_payment',
-                          'payment_reported',
-                        ].contains(b['paymentStatus']) &&
-                        b['facilityFinancialVersion'] == 1 &&
-                        b['status'] == 'pending' &&
-                        !expired)
-                      actionButton(
-                        onPressed: busy
-                            ? null
-                            : () => run('verify', b, remaining),
-                        label: 'Verify payment',
-                        primary: true,
-                      ),
-                    if ([
-                      'pending',
-                      'confirmed',
-                      'approved',
-                    ].contains(b['status']))
-                      actionButton(
-                        onPressed: busy
-                            ? null
-                            : () => run('cancel', b, remaining),
-                        label: 'Cancel booking',
-                        destructive: true,
-                      ),
-                    if (b['facilityFinancialVersion'] == 1 &&
-                        (b['amountMinor'] as num? ?? 0) > 0 &&
-                        b['paymentStatus'] != 'paid' &&
-                        (b['status'] == 'expired' ||
-                            b['status'] == 'cancelled' ||
-                            expired))
-                      actionButton(
-                        onPressed: busy
-                            ? null
-                            : () => run('late_verify', b, remaining),
-                        label: 'Record late receipt',
-                      ),
-                    if (b['paymentReport'] != null &&
-                        b['paymentStatus'] != 'paid')
-                      actionButton(
-                        onPressed: busy
-                            ? null
-                            : () => run('reject', b, remaining),
-                        label: 'Reject report',
-                        destructive: true,
-                      ),
-                    if (b['facilityFinancialVersion'] == 1 &&
-                        b['facilityTransactionId'] != null &&
-                        b['paymentStatus'] == 'paid' &&
-                        remaining != null &&
-                        remaining > 0)
-                      actionButton(
-                        onPressed: busy
-                            ? null
-                            : () => run('cancel_refund', b, remaining),
-                        label: 'Cancel + refund',
-                        destructive: true,
-                      ),
-                    if (b['facilityFinancialVersion'] == 1 &&
-                        b['facilityTransactionId'] != null &&
-                        b['paymentStatus'] == 'paid' &&
-                        remaining != null &&
-                        remaining > 0)
-                      actionButton(
-                        onPressed: busy
-                            ? null
-                            : () => run('refund', b, remaining),
-                        label: 'Record refund',
                       ),
                   ],
-                ),
-                if (b['cancellationStatus'] != null &&
-                    (b['cancellationReason']?.toString().trim().isNotEmpty ??
-                        false)) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    'Cancellation reason: ${b['cancellationReason']}',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: Color(0xFF7F1D1D),
-                      fontWeight: FontWeight.w500,
+                  if (b['paymentStatus'] == 'paid') ...[
+                    const Divider(height: 20),
+                    const Text(
+                      'Verified payment',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF64748B),
+                      ),
                     ),
-                  ),
+                    _kv('Method', facilityPaymentMethod(b['paymentMethod'])),
+                    if (verifiedAt != null)
+                      _kv('Verified on', facilityDate(verifiedAt)),
+                    if (b['facilityFinancialVersion'] == 1) ...[
+                      _kv(
+                        'Refunded',
+                        refunded == null
+                            ? 'Unavailable'
+                            : facilityMoney(refunded),
+                      ),
+                      _kv(
+                        'Remaining refundable',
+                        remaining == null
+                            ? 'Unavailable'
+                            : facilityMoney(remaining),
+                      ),
+                    ],
+                  ],
                 ],
-                const SizedBox(height: 8),
-                ExpansionTile(
-                  tilePadding: EdgeInsets.zero,
-                  childrenPadding: const EdgeInsets.only(bottom: 6),
-                  title: const Text(
-                    'More details',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: Color(0xFF0E4778),
-                    ),
-                  ),
-                  children: [
-                    if (bookingDate != null)
-                      Text(
-                        'Booking time: ${facilityDate(bookingDate)}',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: Color(0xFF334155),
-                        ),
-                      ),
-                    if (updatedAt != null) ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        'Last updated: ${facilityDate(updatedAt)}',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: Color(0xFF334155),
-                        ),
-                      ),
-                    ],
-                    if (b['bookingType'] != null) ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        'Booking type: ${_normalizedText(b['bookingType'])}',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: Color(0xFF334155),
-                        ),
-                      ),
-                    ],
-                    if (b['notes'] != null &&
-                        b['notes'].toString().trim().isNotEmpty) ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        'Notes: ${b['notes']}',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: Color(0xFF334155),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ],
+              ),
             ),
-          ),
+            if (cancellationReason != null &&
+                cancellationReason.isNotEmpty &&
+                b['cancellationStatus'] != null) ...[
+              const SizedBox(height: 10),
+              Text(
+                'Cancellation reason: $cancellationReason',
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: Color(0xFF7F1D1D),
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
+            if (buttons.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              _actionGrid(buttons),
+            ],
+          ],
         );
       }
 
-      if (b['paymentStatus'] != 'paid' || b['facilityTransactionId'] == null)
+      if (b['paymentStatus'] != 'paid' || b['facilityTransactionId'] == null) {
         return body(0);
+      }
       final key = '${b['communityId']}/${b['facilityTransactionId']}';
       if (refundKey != key) {
         refundKey = key;

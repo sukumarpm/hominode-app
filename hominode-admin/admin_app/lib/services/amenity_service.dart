@@ -26,6 +26,21 @@ class AmenityService {
   final String _amenitiesCollection = 'amenities';
   final String _bookingsCollection = 'bookings';
 
+  /// Community-scoped building display name. Never falls back to the document ID.
+  Future<String?> getBuildingName(String buildingId) async {
+    final id = buildingId.trim();
+    if (id.isEmpty || id.contains('/')) return null;
+    final communityId = _adminService.requireCurrentCommunityId();
+    final data = (await _firestore.collection('buildings').doc(id).get())
+        .data();
+    if (data == null || data['communityId'] != communityId) return null;
+    for (final key in ['buildingName', 'name']) {
+      final value = data[key];
+      if (value is String && value.trim().isNotEmpty) return value.trim();
+    }
+    return null;
+  }
+
   // Get all amenities for admin
   Stream<List<AmenityModel>> getAmenities() {
     final adminId = _adminService.getCurrentAdminId();
@@ -1658,8 +1673,11 @@ class AmenityBookingModel {
       }
     }
 
-    if (dateString.isEmpty) {
-      dateString = text(data['bookingDateKey']);
+    final canonicalKey = text(data['bookingDateKey']);
+    if (RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(canonicalKey)) {
+      dateString = canonicalKey;
+    } else if (dateString.isEmpty) {
+      dateString = canonicalKey;
     }
 
     return AmenityBookingModel(
@@ -1722,6 +1740,13 @@ class AmenityBookingModel {
   }
 
   String get formattedDate {
+    // The canonical community-day key never shifts with the device timezone.
+    final canonical = RegExp(
+      r'^(\d{4})-(\d{2})-(\d{2})$',
+    ).firstMatch(bookingDate);
+    if (canonical != null) {
+      return '${canonical[3]}/${canonical[2]}/${canonical[1]}';
+    }
     // Try to use bookingDateTimestamp first if available
     if (bookingDateTimestamp != null) {
       return '${bookingDateTimestamp!.day.toString().padLeft(2, '0')}/${bookingDateTimestamp!.month.toString().padLeft(2, '0')}/${bookingDateTimestamp!.year}';

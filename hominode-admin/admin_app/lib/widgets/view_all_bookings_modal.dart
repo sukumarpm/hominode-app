@@ -1,8 +1,5 @@
-import 'dart:convert';
-
 import '../services/facility_finance.dart';
 import 'facility_booking_actions.dart';
-import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../services/amenity_service.dart';
@@ -16,6 +13,7 @@ class ViewAllBookingsModal extends StatefulWidget {
 
 class _ViewAllBookingsModalState extends State<ViewAllBookingsModal> {
   final AmenityService _amenityService = AmenityService();
+  final Map<String, Future<String?>> _buildingNames = {};
   String _selectedFilter = 'all'; // all, pending, approved, rejected, cancelled
 
   @override
@@ -202,21 +200,22 @@ class _ViewAllBookingsModalState extends State<ViewAllBookingsModal> {
   }
 
   Widget _buildFullBookingCard(AmenityBookingModel booking) {
-    final paymentReport = booking.financialData['paymentReport'] is Map
-        ? Map<String, dynamic>.from(booking.financialData['paymentReport'] as Map)
-        : null;
-    final bookingStatus = booking.statusDisplay;
+    final managed =
+        booking.financialData['facilityFinancialVersion'] == 1 ||
+        booking.financialData['cancellationStatus'] == 'requested';
+    final expired = facilityReservationExpired(booking.financialData);
+    final bookingStatus = expired ? 'Expired' : booking.statusDisplay;
+    final bookingStatusColor = expired
+        ? const Color(0xFFDC2626)
+        : booking.statusColor;
     final paymentStatus = booking.paymentStatus == null
         ? 'Not required'
-        : booking.paymentStatus == 'payment_reported'
-            ? 'Payment reported'
-            : facilityStatus(booking.paymentStatus);
-    final cancellationStatus = booking.financialData['cancellationStatus'] == null
+        : facilityStatus(expired ? 'expired' : booking.paymentStatus);
+    final cancellationStatus =
+        booking.financialData['cancellationStatus'] == null
         ? 'Not requested'
         : facilityStatus(booking.financialData['cancellationStatus']);
-    final reportedMethod = _formatPaymentMethod(
-      paymentReport?['paymentMethod'] ?? booking.paymentMethod,
-    );
+    final timeSlot = facilityTimeSlot(booking.formattedTime);
 
     return Container(
       padding: EdgeInsets.all(18.w),
@@ -266,7 +265,7 @@ class _ViewAllBookingsModalState extends State<ViewAllBookingsModal> {
               Container(
                 padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 6.h),
                 decoration: BoxDecoration(
-                  color: booking.statusColor.withOpacity(0.1),
+                  color: bookingStatusColor.withOpacity(0.1),
                   borderRadius: BorderRadius.circular(999.r),
                 ),
                 child: Text(
@@ -274,208 +273,109 @@ class _ViewAllBookingsModalState extends State<ViewAllBookingsModal> {
                   style: TextStyle(
                     fontSize: 12.sp,
                     fontWeight: FontWeight.w600,
-                    color: booking.statusColor,
+                    color: bookingStatusColor,
                   ),
                 ),
               ),
             ],
           ),
           SizedBox(height: 12.h),
-          Row(
-            children: [
-              Expanded(
-                child: _buildStatusSummaryTile(
-                  'Booking',
-                  bookingStatus,
-                  const Color(0xFF0E4778),
-                ),
+          if (!managed) ...[
+            _buildTileRow(
+              _buildStatusSummaryTile(
+                'Payment',
+                paymentStatus,
+                booking.paymentStatusColor,
               ),
-              SizedBox(width: 8.w),
-              Expanded(
-                child: _buildStatusSummaryTile(
-                  'Payment',
-                  paymentStatus,
-                  booking.paymentStatusColor,
-                ),
+              _buildStatusSummaryTile(
+                'Cancellation',
+                cancellationStatus,
+                const Color(0xFF6B7280),
               ),
-              SizedBox(width: 8.w),
-              Expanded(
-                child: _buildStatusSummaryTile(
-                  'Cancellation',
-                  cancellationStatus,
-                  const Color(0xFF7C3AED),
-                ),
-              ),
-            ],
-          ),
-          SizedBox(height: 10.h),
-          Row(
-            children: [
-              Expanded(
-                child: _buildCompactInfoTile(
-                  'Date',
-                  booking.formattedDate.isEmpty
-                      ? 'Not recorded'
-                      : booking.formattedDate,
-                ),
-              ),
-              SizedBox(width: 8.w),
-              Expanded(
-                child: _buildCompactInfoTile(
-                  'Time slot',
-                  booking.formattedTime.isEmpty
-                      ? 'Not recorded'
-                      : booking.formattedTime,
-                ),
-              ),
-            ],
+            ),
+            SizedBox(height: 10.h),
+          ],
+          _buildTileRow(
+            _buildCompactInfoTile(
+              'Date',
+              booking.formattedDate.isEmpty
+                  ? 'Not recorded'
+                  : booking.formattedDate,
+            ),
+            _buildCompactInfoTile(
+              'Time slot',
+              timeSlot.isEmpty ? 'Not recorded' : timeSlot,
+            ),
           ),
           SizedBox(height: 8.h),
-          Row(
-            children: [
-              Expanded(
-                child: _buildCompactInfoTile(
-                  'Resident',
-                  booking.residentName.isEmpty
-                      ? 'Not recorded'
-                      : booking.residentName,
-                ),
-              ),
-              SizedBox(width: 8.w),
-              Expanded(
-                child: _buildCompactInfoTile(
-                  'Building',
-                  booking.buildingName.isEmpty
-                      ? 'Not recorded'
-                      : booking.buildingName,
-                ),
-              ),
-            ],
+          _buildTileRow(
+            _buildCompactInfoTile(
+              'Resident',
+              booking.residentName.isEmpty
+                  ? 'Not recorded'
+                  : booking.residentName,
+            ),
+            _buildBuildingTile(booking),
           ),
           SizedBox(height: 8.h),
-          Row(
-            children: [
-              Expanded(
-                child: _buildCompactInfoTile(
-                  'Unit',
-                  booking.flatLabel.isEmpty ? booking.flatId : booking.flatLabel,
-                ),
-              ),
-              SizedBox(width: 8.w),
-              Expanded(
-                child: _buildCompactInfoTile(
-                  'Participants',
-                  booking.membersDisplay,
-                ),
-              ),
-            ],
+          _buildTileRow(
+            _buildCompactInfoTile(
+              'Unit',
+              booking.flatLabel.isEmpty
+                  ? (booking.flatId.isEmpty ? 'Not recorded' : booking.flatId)
+                  : booking.flatLabel,
+            ),
+            _buildCompactInfoTile(
+              'Participants',
+              facilityPeople(booking.totalMembers),
+            ),
           ),
           SizedBox(height: 12.h),
-          Container(
-            padding: EdgeInsets.all(14.w),
-            decoration: BoxDecoration(
-              color: const Color(0xFFF8FAFC),
-              borderRadius: BorderRadius.circular(12.r),
-              border: Border.all(color: const Color(0xFFE2E8F0)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Icon(
-                      Icons.currency_rupee,
-                      size: 18.w,
-                      color: const Color(0xFF0E4778),
-                    ),
-                    SizedBox(width: 8.w),
-                    Text(
-                      'Payment',
-                      style: TextStyle(
-                        fontSize: 14.sp,
-                        fontWeight: FontWeight.w600,
-                        color: const Color(0xFF0F172A),
+          if (!managed && booking.amount > 0) ...[
+            Container(
+              padding: EdgeInsets.all(14.w),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(12.r),
+                border: Border.all(color: const Color(0xFFE2E8F0)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Text(
+                        'Booking amount',
+                        style: TextStyle(
+                          fontSize: 14.sp,
+                          fontWeight: FontWeight.w600,
+                          color: const Color(0xFF0F172A),
+                        ),
                       ),
-                    ),
-                    const Spacer(),
-                    Text(
-                      '₹${booking.amount.toStringAsFixed(0)}',
-                      style: TextStyle(
-                        fontSize: 24.sp,
-                        fontWeight: FontWeight.w700,
-                        color: const Color(0xFF0E4778),
+                      const Spacer(),
+                      Text(
+                        '₹${booking.amount.toStringAsFixed(0)}',
+                        style: TextStyle(
+                          fontSize: 22.sp,
+                          fontWeight: FontWeight.w700,
+                          color: const Color(0xFF0E4778),
+                        ),
                       ),
+                    ],
+                  ),
+                  if (booking.paymentMethod != null) ...[
+                    SizedBox(height: 8.h),
+                    _buildDetailRow(
+                      'Payment method',
+                      facilityPaymentMethod(booking.paymentMethod),
                     ),
                   ],
-                ),
-                SizedBox(height: 8.h),
-                _buildDetailRow('Payment status', paymentStatus),
-                SizedBox(height: 6.h),
-                _buildDetailRow('Payment method', reportedMethod),
-                if (paymentReport?['status'] != null) ...[
-                  SizedBox(height: 6.h),
-                  _buildDetailRow(
-                    'Reported status',
-                    facilityStatus(paymentReport?['status']),
-                  ),
                 ],
-                if (paymentReport?['transactionReference'] != null &&
-                    paymentReport!['transactionReference']
-                        .toString()
-                        .trim()
-                        .isNotEmpty) ...[
-                  SizedBox(height: 6.h),
-                  _buildDetailRow(
-                    'Transaction reference',
-                    paymentReport['transactionReference'].toString(),
-                  ),
-                ],
-                if (paymentReport?['proofAssetId'] != null) ...[
-                  SizedBox(height: 10.h),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: OutlinedButton.icon(
-                      onPressed: () => _showPrivateProofDialog(
-                        paymentReport!['proofAssetId'].toString(),
-                        title: 'Private payment proof',
-                      ),
-                      icon: const Icon(Icons.receipt_long_outlined, size: 18),
-                      label: const Text('View payment proof'),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: const Color(0xFF0E4778),
-                        side: BorderSide(
-                          color: const Color(0xFF0E4778).withOpacity(0.35),
-                        ),
-                        minimumSize: Size(170.w, 40.h),
-                        padding: EdgeInsets.symmetric(
-                          horizontal: 12.w,
-                          vertical: 10.h,
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10.r),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          if (booking.financialData['cancellationStatus'] == 'requested') ...[
-            SizedBox(height: 10.h),
-            Text(
-              'Cancellation requested: ${booking.financialData['cancellationReason'] ?? 'No reason provided'}',
-              style: TextStyle(
-                fontSize: 13.sp,
-                fontWeight: FontWeight.w600,
-                color: const Color(0xFF7F1D1D),
               ),
             ),
+            SizedBox(height: 10.h),
           ],
-          SizedBox(height: 10.h),
-          if (booking.financialData['facilityFinancialVersion'] == 1 ||
-              booking.financialData['cancellationStatus'] == 'requested')
-            FacilityBookingActions(bookingId: booking.id),
+          if (managed) FacilityBookingActions(bookingId: booking.id),
           if (booking.financialData['facilityFinancialVersion'] != 1 &&
               booking.financialData['cancellationStatus'] != 'requested' &&
               booking.status == 'pending') ...[
@@ -566,6 +466,8 @@ class _ViewAllBookingsModalState extends State<ViewAllBookingsModal> {
               ),
             ),
             children: [
+              _buildDetailRow('Booking ID', booking.id),
+              SizedBox(height: 10.h),
               if (booking.packageType != null) ...[
                 _buildDetailRow('Package', booking.packageDisplay),
                 if (booking.packageDurationDisplay.isNotEmpty) ...[
@@ -708,19 +610,48 @@ class _ViewAllBookingsModalState extends State<ViewAllBookingsModal> {
         .join(' ');
   }
 
-  String _formatPaymentMethod(String? value) {
-    final method = (value ?? '').trim().toLowerCase();
-    return switch (method) {
-      '' => 'Not recorded',
-      'upi' => 'UPI',
-      'bank_transfer' => 'Bank transfer',
-      'cash' => 'Cash',
-      _ => _normalizeText(method),
-    };
+  Widget _buildTileRow(Widget left, Widget right) {
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(child: left),
+          SizedBox(width: 8.w),
+          Expanded(child: right),
+        ],
+      ),
+    );
+  }
+
+  /// Resolves the building's display name from community-scoped data; the
+  /// internal document ID is never displayed.
+  Widget _buildBuildingTile(AmenityBookingModel booking) {
+    if (booking.buildingName.isNotEmpty) {
+      return _buildCompactInfoTile('Building', booking.buildingName);
+    }
+    final future = _buildingNames.putIfAbsent(
+      booking.buildingId,
+      () => booking.buildingId.isEmpty
+          ? Future.value(null)
+          : _amenityService.getBuildingName(booking.buildingId).catchError(
+              (_) => null,
+            ),
+    );
+    return FutureBuilder<String?>(
+      future: future,
+      builder: (context, snapshot) => _buildCompactInfoTile(
+        'Building',
+        snapshot.data ??
+            (snapshot.connectionState == ConnectionState.done
+                ? 'Not recorded'
+                : '…'),
+      ),
+    );
   }
 
   Widget _buildStatusSummaryTile(String label, String value, Color color) {
     return Container(
+      constraints: BoxConstraints(minHeight: 60.h),
       padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 9.h),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(12.r),
@@ -741,8 +672,6 @@ class _ViewAllBookingsModalState extends State<ViewAllBookingsModal> {
           SizedBox(height: 4.h),
           Text(
             value,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontSize: 12.sp,
               fontWeight: FontWeight.w600,
@@ -756,6 +685,7 @@ class _ViewAllBookingsModalState extends State<ViewAllBookingsModal> {
 
   Widget _buildCompactInfoTile(String label, String value) {
     return Container(
+      constraints: BoxConstraints(minHeight: 60.h),
       padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 9.h),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(12.r),
@@ -787,50 +717,6 @@ class _ViewAllBookingsModalState extends State<ViewAllBookingsModal> {
     );
   }
 
-  Future<void> _showPrivateProofDialog(
-    String assetId, {
-    required String title,
-  }) async {
-    await showDialog<void>(
-      context: context,
-      builder: (context) {
-        final result = FirebaseFunctions.instanceFor(
-          region: 'asia-southeast1',
-        ).httpsCallable('readStorageImage').call({'assetId': assetId});
-        return AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16.r)),
-          title: Text(title),
-          content: FutureBuilder<dynamic>(
-            future: result,
-            builder: (context, snapshot) {
-              if (snapshot.hasError) {
-                return const Text('Proof access unavailable.');
-              }
-              if (!snapshot.hasData) {
-                return const SizedBox(
-                  height: 56,
-                  width: 56,
-                  child: Center(child: CircularProgressIndicator()),
-                );
-              }
-              return Image.memory(
-                base64Decode(snapshot.data.data['base64'] as String),
-                errorBuilder: (_, __, ___) =>
-                    const Text('Proof could not be displayed.'),
-              );
-            },
-          ),
-          actions: [
-            OutlinedButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Close'),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
   Widget _buildDetailRow(String label, String value) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -855,8 +741,7 @@ class _ViewAllBookingsModalState extends State<ViewAllBookingsModal> {
   }
 
   Widget _buildTimestampRow(String label, DateTime timestamp) {
-    final formatted =
-        '${timestamp.day}/${timestamp.month}/${timestamp.year} ${timestamp.hour}:${timestamp.minute.toString().padLeft(2, '0')}';
+    final formatted = facilityDate(timestamp);
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
