@@ -363,6 +363,30 @@ function callableHandler(
         throw new HttpsError(error.code, error.message);
       }
 
+      // Diagnose unexpected facility settlement failures without logging
+      // request payloads, bank references, resident data or raw error messages.
+      if (core === verifyFacilityPaymentCore) {
+        const message = typeof error?.message === "string" ? error.message : "";
+        const knownInvoiceErrors = [
+          "Community invoice code is missing or invalid.",
+          "Community invoice-code registry is inconsistent.",
+          "Invoice counter scope does not match registered community.",
+          "Invoice sequence exhausted or invalid.",
+        ];
+        const reason = knownInvoiceErrors.includes(message)
+          ? message
+          : /requires an index|index is not ready|index is currently building/i.test(message)
+            ? "Firestore index missing or not ready"
+            : "Unexpected facility settlement error";
+        logger.error("Facility payment verification diagnostic", {
+          reason,
+          errorName: error?.name || "UnknownError",
+          errorCode: error?.code ?? "unknown",
+          stackFrames: typeof error?.stack === "string"
+            ? error.stack.split("\n").slice(1).filter(line => /^\s+at /.test(line)).slice(0, 8)
+            : [],
+        });
+      }
       console.error(failureMessage);
 
       throw new HttpsError(
