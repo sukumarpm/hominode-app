@@ -116,3 +116,14 @@ String facilityStatus(dynamic value) => switch (value) {
 };
 String facilityDate(DateTime value) =>
     '${value.toLocal().day}/${value.toLocal().month}/${value.toLocal().year} ${value.toLocal().hour.toString().padLeft(2, '0')}:${value.toLocal().minute.toString().padLeft(2, '0')}';
+
+/// Format a community calendar date without converting it to device time.
+String facilityDayLabel(String key) {
+  final match = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(key);
+  return match == null ? key : '${match[3]}/${match[2]}/${match[1]}';
+}
+
+String facilityPeopleLabel(dynamic value) {
+  final count = value ?? 1;
+  return '$count ${count.toString() == '1' ? 'person' : 'people'}';
+}
