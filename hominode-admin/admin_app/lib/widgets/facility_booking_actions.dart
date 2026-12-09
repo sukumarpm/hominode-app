@@ -1,13 +1,14 @@
 import 'dart:async';
 import 'dart:convert';
-import 'package:image_picker/image_picker.dart';
-import '../services/firebase_image_upload_service.dart';
 import 'dart:math';
-import 'package:flutter/material.dart';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../services/facility_finance.dart';
+import '../services/firebase_image_upload_service.dart';
 
 class FacilityBookingActions extends StatefulWidget {
   const FacilityBookingActions({
@@ -48,6 +49,77 @@ class _FacilityBookingActionsState extends State<FacilityBookingActions> {
     super.dispose();
   }
 
+  String _normalizedText(dynamic value, {String fallback = 'Not recorded'}) {
+    final text = value?.toString().trim() ?? '';
+    if (text.isEmpty) return fallback;
+    return text
+        .replaceAll(RegExp(r'[_-]+'), ' ')
+        .split(' ')
+        .where((part) => part.trim().isNotEmpty)
+        .map(
+          (part) =>
+              '${part.substring(0, 1).toUpperCase()}${part.substring(1).toLowerCase()}',
+        )
+        .join(' ');
+  }
+
+  String _paymentMethodLabel(dynamic value) {
+    final method = (value?.toString().trim().toLowerCase() ?? '');
+    return switch (method) {
+      '' => 'Not recorded',
+      'upi' => 'UPI',
+      'bank_transfer' => 'Bank transfer',
+      'cash' => 'Cash',
+      _ => _normalizedText(method),
+    };
+  }
+
+  DateTime? _dateTime(dynamic value) {
+    if (value is Timestamp) return value.toDate();
+    if (value is String) return DateTime.tryParse(value);
+    return null;
+  }
+
+  Widget _statusTile(
+    BuildContext context, {
+    required String label,
+    required String value,
+  }) {
+    final colors = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+        color: Colors.white,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w500,
+              color: Color(0xFF64748B),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            value,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: colors.primary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> run(String mode, Map<String, dynamic> b, int? remaining) async {
     if (busy) return;
     final amount = TextEditingController(
@@ -81,6 +153,16 @@ class _FacilityBookingActionsState extends State<FacilityBookingActions> {
         builder: (context, update) => PopScope(
           canPop: !saving,
           child: AlertDialog(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
+            insetPadding: const EdgeInsets.symmetric(
+              horizontal: 20,
+              vertical: 24,
+            ),
+            titlePadding: const EdgeInsets.fromLTRB(24, 20, 24, 0),
+            contentPadding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+            actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
             title: Text(
               mode == 'reject'
                   ? 'Reject payment report'
@@ -122,7 +204,10 @@ class _FacilityBookingActionsState extends State<FacilityBookingActions> {
                       initialValue: method,
                       items: ['cash', 'bank_transfer', 'upi']
                           .map(
-                            (v) => DropdownMenuItem(value: v, child: Text(v)),
+                            (v) => DropdownMenuItem(
+                              value: v,
+                              child: Text(_paymentMethodLabel(v)),
+                            ),
                           )
                           .toList(),
                       onChanged: saving
@@ -150,7 +235,7 @@ class _FacilityBookingActionsState extends State<FacilityBookingActions> {
                         decoration: const InputDecoration(labelText: 'Reason'),
                       ),
                     if (mode.endsWith('refund'))
-                      TextButton(
+                      OutlinedButton(
                         onPressed: saving
                             ? null
                             : () async {
@@ -205,11 +290,17 @@ class _FacilityBookingActionsState extends State<FacilityBookingActions> {
               ),
             ),
             actions: [
-              TextButton(
+              OutlinedButton(
                 onPressed: saving ? null : () => Navigator.pop(context),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(110, 42),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
                 child: const Text('Back'),
               ),
-              TextButton(
+              ElevatedButton(
                 onPressed: saving
                     ? null
                     : () async {
@@ -327,6 +418,19 @@ class _FacilityBookingActionsState extends State<FacilityBookingActions> {
                           if (mounted) setState(() => busy = false);
                         }
                       },
+                style: ElevatedButton.styleFrom(
+                  minimumSize: const Size(130, 42),
+                  backgroundColor:
+                      mode == 'reject' ||
+                          mode == 'cancel' ||
+                          mode == 'cancel_refund'
+                      ? const Color(0xFFDC2626)
+                      : const Color(0xFF0E4778),
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
                 child: Text(saving ? 'Saving…' : 'Confirm'),
               ),
             ],
@@ -373,129 +477,541 @@ class _FacilityBookingActionsState extends State<FacilityBookingActions> {
         final remaining = refunded == null
             ? null
             : (b['amountMinor'] as int? ?? 0) - refunded;
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Booking: ${facilityStatus(expired ? 'expired' : b['status'])} · Payment: ${facilityStatus(expired ? 'expired' : b['paymentStatus'])}',
+        final paymentReport = b['paymentReport'] is Map
+            ? Map<String, dynamic>.from(b['paymentReport'] as Map)
+            : null;
+        final bookingStatus = facilityStatus(expired ? 'expired' : b['status']);
+        final paymentStatus = facilityStatus(
+          expired ? 'expired' : b['paymentStatus'],
+        );
+        final cancellationStatus = facilityStatus(
+          b['cancellationStatus'] ?? 'Not requested',
+        );
+        final bookingDate =
+            _dateTime(b['bookingStartAt']) ??
+            _dateTime(b['date']) ??
+            _dateTime(b['createdAt']);
+        final updatedAt = _dateTime(b['updatedAt']);
+
+        Widget detailTile(String label, String value) => Expanded(
+          child: Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFE2E8F0)),
             ),
-            if (expiry != null && b['paymentStatus'] == 'awaiting_payment')
-              Text(
-                'Reservation expiry: ${facilityDate(expiry)} (device local time)',
-              ),
-            if (b['paymentStatus'] == 'paid' &&
-                b['facilityFinancialVersion'] == 1)
-              Text(
-                'Original payment: ${facilityMoney(b['amountMinor'] as int)}\nRefunded: ${refunded == null ? 'Unavailable' : facilityMoney(refunded)}\nRemaining refundable: ${remaining == null ? 'Unavailable' : facilityMoney(remaining)}',
-              ),
-            if ([
-                  'awaiting_payment',
-                  'payment_reported',
-                ].contains(b['paymentStatus']) &&
-                b['facilityFinancialVersion'] == 1 &&
-                b['status'] == 'pending' &&
-                !expired)
-              TextButton(
-                onPressed: busy ? null : () => run('verify', b, remaining),
-                child: const Text('Verify payment'),
-              ),
-            if (['pending', 'confirmed', 'approved'].contains(b['status']))
-              TextButton(
-                onPressed: busy ? null : () => run('cancel', b, remaining),
-                child: const Text('Cancel booking'),
-              ),
-            if (b['cancellationStatus'] != null)
-              Text(
-                'Cancellation: ${facilityStatus(b['cancellationStatus'])} · ${b['cancellationReason'] ?? ''}',
-              ),
-            if (b['paymentReport']?['proofAssetId'] != null)
-              TextButton(
-                onPressed: () => showDialog<void>(
-                  context: context,
-                  builder: (context) {
-                    final result =
-                        FirebaseFunctions.instanceFor(
-                          region: 'asia-southeast1',
-                        ).httpsCallable('readStorageImage').call({
-                          'assetId': b['paymentReport']['proofAssetId'],
-                        });
-                    return AlertDialog(
-                      title: const Text('Private payment proof'),
-                      content: FutureBuilder<dynamic>(
-                        future: result,
-                        builder: (context, s) {
-                          if (s.hasError)
-                            return const Text('Proof access unavailable.');
-                          if (!s.hasData)
-                            return const CircularProgressIndicator();
-                          return Image.memory(
-                            base64Decode(s.data.data['base64'] as String),
-                            errorBuilder: (_, error, stack) =>
-                                const Text('Proof could not be displayed.'),
-                          );
-                        },
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: Color(0xFF64748B),
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  value,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    color: Color(0xFF0F172A),
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+
+        Widget actionButton({
+          required VoidCallback? onPressed,
+          required String label,
+          bool destructive = false,
+          bool primary = false,
+        }) {
+          final style = primary
+              ? ElevatedButton.styleFrom(
+                  minimumSize: const Size(152, 42),
+                  backgroundColor: const Color(0xFF0E4778),
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                )
+              : OutlinedButton.styleFrom(
+                  minimumSize: const Size(152, 42),
+                  foregroundColor: destructive
+                      ? const Color(0xFFDC2626)
+                      : const Color(0xFF0E4778),
+                  side: BorderSide(
+                    color: destructive
+                        ? const Color(0xFFDC2626)
+                        : const Color(0xFF0E4778).withOpacity(0.35),
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                );
+          return SizedBox(
+            height: 42,
+            child: primary
+                ? ElevatedButton(
+                    onPressed: onPressed,
+                    style: style,
+                    child: Text(label),
+                  )
+                : OutlinedButton(
+                    onPressed: onPressed,
+                    style: style,
+                    child: Text(label),
+                  ),
+          );
+        }
+
+        final amountMinor = b['amountMinor'] as int? ?? 0;
+        final participants = (b['numberOfPeople'] as num?)?.toInt();
+        final residentName = _normalizedText(
+          b['residentName'] ?? b['userName'] ?? b['residentId'],
+        );
+        final building = _normalizedText(b['buildingName'] ?? b['buildingId']);
+        final unit = _normalizedText(
+          b['flatLabel'] ?? b['unitLabel'] ?? b['flatId'],
+        );
+        final bookingTime = _normalizedText(
+          b['timeSlot'] ?? b['slotLabel'],
+          fallback: 'Not recorded',
+        );
+
+        return SingleChildScrollView(
+          child: Container(
+            margin: const EdgeInsets.only(top: 6),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF8FAFC),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: const Color(0xFFE2E8F0)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        _normalizedText(
+                          b['amenityName'] ?? b['facilityName'],
+                          fallback: 'Facility booking',
+                        ),
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF0F172A),
+                        ),
                       ),
-                      actions: [
-                        TextButton(
-                          onPressed: () => Navigator.pop(context),
-                          child: const Text('Close'),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF0E4778).withOpacity(0.12),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        bookingStatus,
+                        style: const TextStyle(
+                          color: Color(0xFF0E4778),
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _statusTile(
+                        context,
+                        label: 'Booking',
+                        value: bookingStatus,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _statusTile(
+                        context,
+                        label: 'Payment',
+                        value: paymentStatus,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _statusTile(
+                        context,
+                        label: 'Cancellation',
+                        value: cancellationStatus,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    detailTile(
+                      'Date',
+                      bookingDate != null
+                          ? facilityDate(bookingDate)
+                          : 'Not recorded',
+                    ),
+                    const SizedBox(width: 8),
+                    detailTile('Time slot', bookingTime),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    detailTile('Resident', residentName),
+                    const SizedBox(width: 8),
+                    detailTile('Building / Unit', '$building · $unit'),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    detailTile(
+                      'Participants',
+                      participants != null && participants > 0
+                          ? '$participants participant${participants == 1 ? '' : 's'}'
+                          : 'Not recorded',
+                    ),
+                    const SizedBox(width: 8),
+                    detailTile('Booking ID', widget.bookingId),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.account_balance_wallet_outlined,
+                            size: 18,
+                            color: Color(0xFF0E4778),
+                          ),
+                          const SizedBox(width: 8),
+                          const Text(
+                            'Payment',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF0F172A),
+                            ),
+                          ),
+                          const Spacer(),
+                          Text(
+                            facilityMoney(amountMinor),
+                            style: const TextStyle(
+                              fontSize: 20,
+                              color: Color(0xFF0E4778),
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Method: ${_paymentMethodLabel(b['paymentMethod'])}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Color(0xFF334155),
+                        ),
+                      ),
+                      if (paymentReport != null) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          'Reported status: ${facilityStatus(paymentReport['status'])}',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: Color(0xFF334155),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Reported method: ${_paymentMethodLabel(paymentReport['paymentMethod'])}',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: Color(0xFF334155),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Transaction reference: ${paymentReport['transactionReference'] ?? 'Not provided'}',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: Color(0xFF334155),
+                          ),
                         ),
                       ],
-                    );
-                  },
+                      if (b['paymentStatus'] == 'paid' &&
+                          b['facilityFinancialVersion'] == 1) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          'Refunded: ${refunded == null ? 'Unavailable' : facilityMoney(refunded)}',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: Color(0xFF334155),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Remaining refundable: ${remaining == null ? 'Unavailable' : facilityMoney(remaining)}',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: Color(0xFF334155),
+                          ),
+                        ),
+                      ],
+                      if (expiry != null &&
+                          b['paymentStatus'] == 'awaiting_payment') ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          'Reservation expiry: ${facilityDate(expiry)} (device local time)',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: Color(0xFF334155),
+                          ),
+                        ),
+                      ],
+                      if (b['paymentReport']?['proofAssetId'] != null) ...[
+                        const SizedBox(height: 8),
+                        OutlinedButton.icon(
+                          onPressed: () => showDialog<void>(
+                            context: context,
+                            builder: (context) {
+                              final result =
+                                  FirebaseFunctions.instanceFor(
+                                    region: 'asia-southeast1',
+                                  ).httpsCallable('readStorageImage').call({
+                                    'assetId':
+                                        b['paymentReport']['proofAssetId'],
+                                  });
+                              return AlertDialog(
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(16),
+                                ),
+                                title: const Text('Private payment proof'),
+                                content: FutureBuilder<dynamic>(
+                                  future: result,
+                                  builder: (context, s) {
+                                    if (s.hasError)
+                                      return const Text(
+                                        'Proof access unavailable.',
+                                      );
+                                    if (!s.hasData)
+                                      return const CircularProgressIndicator();
+                                    return Image.memory(
+                                      base64Decode(
+                                        s.data.data['base64'] as String,
+                                      ),
+                                      errorBuilder: (_, error, stack) =>
+                                          const Text(
+                                            'Proof could not be displayed.',
+                                          ),
+                                    );
+                                  },
+                                ),
+                                actions: [
+                                  OutlinedButton(
+                                    onPressed: () => Navigator.pop(context),
+                                    child: const Text('Close'),
+                                  ),
+                                ],
+                              );
+                            },
+                          ),
+                          icon: const Icon(
+                            Icons.receipt_long_outlined,
+                            size: 16,
+                          ),
+                          label: const Text('View payment proof'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: const Color(0xFF0E4778),
+                            side: BorderSide(
+                              color: const Color(0xFF0E4778).withOpacity(0.4),
+                            ),
+                            minimumSize: const Size(170, 40),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
-                child: const Text('View private payment proof'),
-              ),
-            if (b['paymentReport'] != null) ...[
-              Text(
-                'Reported payment: ${b['paymentReport']['status']} · ${b['paymentReport']['paymentMethod'] ?? 'Method not recorded'} · ${b['paymentReport']['transactionReference']}',
-              ),
-              Text(
-                'Cancellation: ${b['cancellationStatus'] ?? 'Not requested'}',
-              ),
-            ],
-            if (b['facilityFinancialVersion'] == 1 &&
-                (b['amountMinor'] as num? ?? 0) > 0 &&
-                b['paymentStatus'] != 'paid' &&
-                (b['status'] == 'expired' ||
-                    b['status'] == 'cancelled' ||
-                    expired))
-              TextButton(
-                onPressed: busy ? null : () => run('late_verify', b, remaining),
-                child: const Text(
-                  'Record late receipt without restoring booking',
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    if ([
+                          'awaiting_payment',
+                          'payment_reported',
+                        ].contains(b['paymentStatus']) &&
+                        b['facilityFinancialVersion'] == 1 &&
+                        b['status'] == 'pending' &&
+                        !expired)
+                      actionButton(
+                        onPressed: busy
+                            ? null
+                            : () => run('verify', b, remaining),
+                        label: 'Verify payment',
+                        primary: true,
+                      ),
+                    if ([
+                      'pending',
+                      'confirmed',
+                      'approved',
+                    ].contains(b['status']))
+                      actionButton(
+                        onPressed: busy
+                            ? null
+                            : () => run('cancel', b, remaining),
+                        label: 'Cancel booking',
+                        destructive: true,
+                      ),
+                    if (b['facilityFinancialVersion'] == 1 &&
+                        (b['amountMinor'] as num? ?? 0) > 0 &&
+                        b['paymentStatus'] != 'paid' &&
+                        (b['status'] == 'expired' ||
+                            b['status'] == 'cancelled' ||
+                            expired))
+                      actionButton(
+                        onPressed: busy
+                            ? null
+                            : () => run('late_verify', b, remaining),
+                        label: 'Record late receipt',
+                      ),
+                    if (b['paymentReport'] != null &&
+                        b['paymentStatus'] != 'paid')
+                      actionButton(
+                        onPressed: busy
+                            ? null
+                            : () => run('reject', b, remaining),
+                        label: 'Reject report',
+                        destructive: true,
+                      ),
+                    if (b['facilityFinancialVersion'] == 1 &&
+                        b['facilityTransactionId'] != null &&
+                        b['paymentStatus'] == 'paid' &&
+                        remaining != null &&
+                        remaining > 0)
+                      actionButton(
+                        onPressed: busy
+                            ? null
+                            : () => run('cancel_refund', b, remaining),
+                        label: 'Cancel + refund',
+                        destructive: true,
+                      ),
+                    if (b['facilityFinancialVersion'] == 1 &&
+                        b['facilityTransactionId'] != null &&
+                        b['paymentStatus'] == 'paid' &&
+                        remaining != null &&
+                        remaining > 0)
+                      actionButton(
+                        onPressed: busy
+                            ? null
+                            : () => run('refund', b, remaining),
+                        label: 'Record refund',
+                      ),
+                  ],
                 ),
-              ),
-            if (b['paymentReport'] != null && b['paymentStatus'] != 'paid')
-              TextButton(
-                onPressed: busy ? null : () => run('reject', b, remaining),
-                child: const Text(
-                  'Reject payment report and release reservation',
+                if (b['cancellationStatus'] != null &&
+                    (b['cancellationReason']?.toString().trim().isNotEmpty ??
+                        false)) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    'Cancellation reason: ${b['cancellationReason']}',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: Color(0xFF7F1D1D),
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 8),
+                ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  childrenPadding: const EdgeInsets.only(bottom: 6),
+                  title: const Text(
+                    'More details',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF0E4778),
+                    ),
+                  ),
+                  children: [
+                    if (bookingDate != null)
+                      Text(
+                        'Booking time: ${facilityDate(bookingDate)}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Color(0xFF334155),
+                        ),
+                      ),
+                    if (updatedAt != null) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        'Last updated: ${facilityDate(updatedAt)}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Color(0xFF334155),
+                        ),
+                      ),
+                    ],
+                    if (b['bookingType'] != null) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        'Booking type: ${_normalizedText(b['bookingType'])}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Color(0xFF334155),
+                        ),
+                      ),
+                    ],
+                    if (b['notes'] != null &&
+                        b['notes'].toString().trim().isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        'Notes: ${b['notes']}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Color(0xFF334155),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
-              ),
-            if (b['facilityFinancialVersion'] == 1 &&
-                b['facilityTransactionId'] != null &&
-                b['paymentStatus'] == 'paid' &&
-                remaining != null &&
-                remaining > 0)
-              TextButton(
-                onPressed: busy
-                    ? null
-                    : () => run('cancel_refund', b, remaining),
-                child: const Text(
-                  'Confirm cancellation with exceptional refund',
-                ),
-              ),
-            if (b['facilityFinancialVersion'] == 1 &&
-                b['facilityTransactionId'] != null &&
-                b['paymentStatus'] == 'paid' &&
-                remaining != null &&
-                remaining > 0)
-              TextButton(
-                onPressed: busy ? null : () => run('refund', b, remaining),
-                child: const Text('Record exceptional refund'),
-              ),
-          ],
+              ],
+            ),
+          ),
         );
       }
 

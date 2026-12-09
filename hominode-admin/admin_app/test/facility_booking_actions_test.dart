@@ -49,9 +49,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Verify payment'), findsOneWidget);
-      await tester.tap(
-        find.text('Reject payment report and release reservation'),
-      );
+      await tester.tap(find.text('Reject report'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'Not received');
       await tester.tap(find.text('Confirm'));
@@ -91,7 +89,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Confirm cancellation with exceptional refund'));
+    await tester.tap(find.text('Cancel + refund'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).at(0), '50');
     await tester.enterText(find.byType(TextField).at(2), 'voucher');
@@ -166,7 +164,7 @@ void main() {
       expect(calls, ['verifyFacilityPayment']);
       expect(payload?['amountMinor'], 25000);
       expect(payload?['paymentReceived'], true);
-      await tester.tap(find.text('Record exceptional refund'));
+      await tester.tap(find.text('Record refund'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField).at(0), '50.00');
       await tester.enterText(find.byType(TextField).at(2), 'voucher-1');

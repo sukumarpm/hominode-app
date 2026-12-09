@@ -1,5 +1,8 @@
+import 'dart:convert';
+
 import '../services/facility_finance.dart';
 import 'facility_booking_actions.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../services/amenity_service.dart';
@@ -199,26 +202,40 @@ class _ViewAllBookingsModalState extends State<ViewAllBookingsModal> {
   }
 
   Widget _buildFullBookingCard(AmenityBookingModel booking) {
+    final paymentReport = booking.financialData['paymentReport'] is Map
+        ? Map<String, dynamic>.from(booking.financialData['paymentReport'] as Map)
+        : null;
+    final bookingStatus = booking.statusDisplay;
+    final paymentStatus = booking.paymentStatus == null
+        ? 'Not required'
+        : booking.paymentStatus == 'payment_reported'
+            ? 'Payment reported'
+            : facilityStatus(booking.paymentStatus);
+    final cancellationStatus = booking.financialData['cancellationStatus'] == null
+        ? 'Not requested'
+        : facilityStatus(booking.financialData['cancellationStatus']);
+    final reportedMethod = _formatPaymentMethod(
+      paymentReport?['paymentMethod'] ?? booking.paymentMethod,
+    );
+
     return Container(
-      padding: EdgeInsets.all(20.w),
+      padding: EdgeInsets.all(18.w),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16.r),
-        border: Border.all(color: const Color(0xFFE5E7EB)),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withOpacity(0.04),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
           ),
         ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Header - Amenity Name and Status
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
@@ -226,33 +243,23 @@ class _ViewAllBookingsModalState extends State<ViewAllBookingsModal> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      booking.amenityName,
+                      booking.amenityName.isEmpty
+                          ? 'Facility Booking'
+                          : booking.amenityName,
                       style: TextStyle(
                         fontSize: 18.sp,
-                        fontWeight: FontWeight.bold,
-                        color: Color(0xFF111827),
+                        fontWeight: FontWeight.w700,
+                        color: const Color(0xFF0F172A),
                       ),
                     ),
-                    if (booking.buildingName.isNotEmpty) ...[
-                      SizedBox(height: 4.h),
-                      Row(
-                        children: [
-                          Icon(
-                            Icons.apartment,
-                            size: 14.w,
-                            color: Color(0xFF6B7280),
-                          ),
-                          SizedBox(width: 4.w),
-                          Text(
-                            booking.buildingName,
-                            style: TextStyle(
-                              fontSize: 13.sp,
-                              color: Color(0xFF6B7280),
-                            ),
-                          ),
-                        ],
+                    SizedBox(height: 4.h),
+                    Text(
+                      'Booking ID: ${booking.id.substring(0, 8).toUpperCase()}',
+                      style: TextStyle(
+                        fontSize: 12.sp,
+                        color: const Color(0xFF64748B),
                       ),
-                    ],
+                    ),
                   ],
                 ),
               ),
@@ -260,12 +267,12 @@ class _ViewAllBookingsModalState extends State<ViewAllBookingsModal> {
                 padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 6.h),
                 decoration: BoxDecoration(
                   color: booking.statusColor.withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(12.r),
+                  borderRadius: BorderRadius.circular(999.r),
                 ),
                 child: Text(
-                  booking.statusDisplay,
+                  bookingStatus,
                   style: TextStyle(
-                    fontSize: 13.sp,
+                    fontSize: 12.sp,
                     fontWeight: FontWeight.w600,
                     color: booking.statusColor,
                   ),
@@ -273,513 +280,214 @@ class _ViewAllBookingsModalState extends State<ViewAllBookingsModal> {
               ),
             ],
           ),
-
-          SizedBox(height: 16.h),
-          const Divider(height: 1),
-          SizedBox(height: 16.h),
-
-          // Booking ID
-          _buildInfoRow(
-            icon: Icons.confirmation_number,
-            label: 'Booking ID',
-            value: booking.id.substring(0, 8).toUpperCase(),
-          ),
-
           SizedBox(height: 12.h),
-
-          // Date and Time
-          _buildInfoRow(
-            icon: Icons.calendar_today,
-            label: 'Booking Date',
-            value: booking.formattedDate,
-          ),
-
-          if (booking.formattedTime.isNotEmpty) ...[
-            SizedBox(height: 12.h),
-            _buildInfoRow(
-              icon: Icons.access_time,
-              label: 'Time Slot',
-              value: booking.formattedTime,
-            ),
-          ],
-
-          // Package/Subscription Information
-          if (booking.packageType != null) ...[
-            SizedBox(height: 16.h),
-            Container(
-              padding: EdgeInsets.all(14.w),
-              decoration: BoxDecoration(
-                color: const Color(0xFFEFF6FF),
-                borderRadius: BorderRadius.circular(10.r),
-                border: Border.all(
-                  color: const Color(0xFF0E4778).withOpacity(0.2),
+          Row(
+            children: [
+              Expanded(
+                child: _buildStatusSummaryTile(
+                  'Booking',
+                  bookingStatus,
+                  const Color(0xFF0E4778),
                 ),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Icon(
-                        Icons.card_membership,
-                        size: 18.w,
-                        color: Color(0xFF0E4778),
-                      ),
-                      SizedBox(width: 8.w),
-                      Text(
-                        'Package Details',
-                        style: TextStyle(
-                          fontSize: 14.sp,
-                          fontWeight: FontWeight.w600,
-                          color: Color(0xFF0E4778),
-                        ),
-                      ),
-                    ],
-                  ),
-                  SizedBox(height: 10.h),
-                  _buildDetailRow('Type', booking.packageDisplay),
-                  if (booking.packageDurationDisplay.isNotEmpty) ...[
-                    SizedBox(height: 6.h),
-                    _buildDetailRow('Validity', booking.packageDurationDisplay),
-                  ],
-                  if (booking.packageDurationDays != null) ...[
-                    SizedBox(height: 6.h),
-                    _buildDetailRow(
-                      'Duration',
-                      '${booking.packageDurationDays} days',
-                    ),
-                  ],
-                ],
+              SizedBox(width: 8.w),
+              Expanded(
+                child: _buildStatusSummaryTile(
+                  'Payment',
+                  paymentStatus,
+                  booking.paymentStatusColor,
+                ),
               ),
-            ),
-          ],
-
-          // Resident Information
-          SizedBox(height: 16.h),
+              SizedBox(width: 8.w),
+              Expanded(
+                child: _buildStatusSummaryTile(
+                  'Cancellation',
+                  cancellationStatus,
+                  const Color(0xFF7C3AED),
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: 10.h),
+          Row(
+            children: [
+              Expanded(
+                child: _buildCompactInfoTile(
+                  'Date',
+                  booking.formattedDate.isEmpty
+                      ? 'Not recorded'
+                      : booking.formattedDate,
+                ),
+              ),
+              SizedBox(width: 8.w),
+              Expanded(
+                child: _buildCompactInfoTile(
+                  'Time slot',
+                  booking.formattedTime.isEmpty
+                      ? 'Not recorded'
+                      : booking.formattedTime,
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: 8.h),
+          Row(
+            children: [
+              Expanded(
+                child: _buildCompactInfoTile(
+                  'Resident',
+                  booking.residentName.isEmpty
+                      ? 'Not recorded'
+                      : booking.residentName,
+                ),
+              ),
+              SizedBox(width: 8.w),
+              Expanded(
+                child: _buildCompactInfoTile(
+                  'Building',
+                  booking.buildingName.isEmpty
+                      ? 'Not recorded'
+                      : booking.buildingName,
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: 8.h),
+          Row(
+            children: [
+              Expanded(
+                child: _buildCompactInfoTile(
+                  'Unit',
+                  booking.flatLabel.isEmpty ? booking.flatId : booking.flatLabel,
+                ),
+              ),
+              SizedBox(width: 8.w),
+              Expanded(
+                child: _buildCompactInfoTile(
+                  'Participants',
+                  booking.membersDisplay,
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: 12.h),
           Container(
             padding: EdgeInsets.all(14.w),
             decoration: BoxDecoration(
-              color: const Color(0xFFF9FAFB),
-              borderRadius: BorderRadius.circular(10.r),
+              color: const Color(0xFFF8FAFC),
+              borderRadius: BorderRadius.circular(12.r),
+              border: Border.all(color: const Color(0xFFE2E8F0)),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   children: [
-                    Container(
-                      width: 40.w,
-                      height: 40.h,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF0E4778).withOpacity(0.1),
-                        shape: BoxShape.circle,
-                      ),
-                      child: Icon(
-                        Icons.person,
-                        size: 22.w,
-                        color: Color(0xFF0E4778),
+                    Icon(
+                      Icons.currency_rupee,
+                      size: 18.w,
+                      color: const Color(0xFF0E4778),
+                    ),
+                    SizedBox(width: 8.w),
+                    Text(
+                      'Payment',
+                      style: TextStyle(
+                        fontSize: 14.sp,
+                        fontWeight: FontWeight.w600,
+                        color: const Color(0xFF0F172A),
                       ),
                     ),
-                    SizedBox(width: 12.w),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Resident Information',
-                            style: TextStyle(
-                              fontSize: 14.sp,
-                              fontWeight: FontWeight.w600,
-                              color: Color(0xFF111827),
-                            ),
-                          ),
-                          if (booking.totalMembers > 1) ...[
-                            SizedBox(height: 2.h),
-                            Text(
-                              booking.membersDisplay,
-                              style: TextStyle(
-                                fontSize: 12.sp,
-                                color: Color(0xFF10B981),
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ],
-                        ],
+                    const Spacer(),
+                    Text(
+                      '₹${booking.amount.toStringAsFixed(0)}',
+                      style: TextStyle(
+                        fontSize: 24.sp,
+                        fontWeight: FontWeight.w700,
+                        color: const Color(0xFF0E4778),
                       ),
                     ),
                   ],
                 ),
-                SizedBox(height: 12.h),
-                _buildDetailRow('Name', booking.residentName),
+                SizedBox(height: 8.h),
+                _buildDetailRow('Payment status', paymentStatus),
                 SizedBox(height: 6.h),
-                _buildDetailRow('Flat', booking.flatLabel),
-                SizedBox(height: 6.h),
-                _buildDetailRow('Phone', booking.phone),
-                if (booking.email != null && booking.email!.isNotEmpty) ...[
+                _buildDetailRow('Payment method', reportedMethod),
+                if (paymentReport?['status'] != null) ...[
                   SizedBox(height: 6.h),
-                  _buildDetailRow('Email', booking.email!),
-                ],
-
-                // Family Members
-                if (booking.familyMemberNames != null &&
-                    booking.familyMemberNames!.isNotEmpty) ...[
-                  SizedBox(height: 12.h),
-                  const Divider(height: 1),
-                  SizedBox(height: 10.h),
-                  Text(
-                    'Family Members:',
-                    style: TextStyle(
-                      fontSize: 13.sp,
-                      fontWeight: FontWeight.w600,
-                      color: Color(0xFF111827),
-                    ),
-                  ),
-                  SizedBox(height: 8.h),
-                  ...booking.familyMemberNames!.map(
-                    (name) => Padding(
-                      padding: EdgeInsets.only(bottom: 6.h),
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.person_outline,
-                            size: 16.w,
-                            color: Color(0xFF6B7280),
-                          ),
-                          SizedBox(width: 8.w),
-                          Text(
-                            name,
-                            style: TextStyle(
-                              fontSize: 13.sp,
-                              color: Color(0xFF374151),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-
-          // Capacity Information
-          if (booking.capacityDisplay.isNotEmpty) ...[
-            SizedBox(height: 16.h),
-            Container(
-              padding: EdgeInsets.all(14.w),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF0FDF4),
-                borderRadius: BorderRadius.circular(10.r),
-                border: Border.all(
-                  color: const Color(0xFF10B981).withOpacity(0.2),
-                ),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Icon(Icons.groups, size: 18.w, color: Color(0xFF10B981)),
-                      SizedBox(width: 8.w),
-                      Text(
-                        'Capacity Information',
-                        style: TextStyle(
-                          fontSize: 14.sp,
-                          fontWeight: FontWeight.w600,
-                          color: Color(0xFF10B981),
-                        ),
-                      ),
-                    ],
-                  ),
-                  SizedBox(height: 10.h),
-                  _buildDetailRow('Slot Status', booking.capacityDisplay),
-                  if (booking.slotCapacity != null) ...[
-                    SizedBox(height: 6.h),
-                    _buildDetailRow(
-                      'Max Capacity',
-                      '${booking.slotCapacity} people',
-                    ),
-                  ],
-                  if (booking.currentBookings != null) ...[
-                    SizedBox(height: 6.h),
-                    _buildDetailRow(
-                      'Current Bookings',
-                      '${booking.currentBookings}',
-                    ),
-                  ],
-                  if (booking.spotsRemaining != null) ...[
-                    SizedBox(height: 6.h),
-                    _buildDetailRow(
-                      'Spots Remaining',
-                      '${booking.spotsRemaining}',
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ],
-
-          // Payment Information
-          if (booking.amount > 0) ...[
-            SizedBox(height: 16.h),
-            Container(
-              padding: EdgeInsets.all(14.w),
-              decoration: BoxDecoration(
-                color: const Color(0xFFFEF3C7),
-                borderRadius: BorderRadius.circular(10.r),
-                border: Border.all(
-                  color: const Color(0xFFF4A100).withOpacity(0.2),
-                ),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Icon(
-                        Icons.currency_rupee,
-                        size: 18.w,
-                        color: Color(0xFFF4A100),
-                      ),
-                      SizedBox(width: 8.w),
-                      Text(
-                        'Payment Information',
-                        style: TextStyle(
-                          fontSize: 14.sp,
-                          fontWeight: FontWeight.w600,
-                          color: Color(0xFFF4A100),
-                        ),
-                      ),
-                    ],
-                  ),
-                  SizedBox(height: 10.h),
                   _buildDetailRow(
-                    'Amount',
-                    '₹${booking.amount.toStringAsFixed(0)}',
+                    'Reported status',
+                    facilityStatus(paymentReport?['status']),
                   ),
-                  if (booking.paymentStatus != null) ...[
-                    SizedBox(height: 6.h),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          'Status:',
-                          style: TextStyle(
-                            fontSize: 13.sp,
-                            color: Color(0xFF6B7280),
-                          ),
-                        ),
-                        Container(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: 8.w,
-                            vertical: 4.h,
-                          ),
-                          decoration: BoxDecoration(
-                            color: booking.paymentStatusColor.withOpacity(0.1),
-                            borderRadius: BorderRadius.circular(6.r),
-                          ),
-                          child: Text(
-                            booking.paymentStatus == 'payment_reported'
-                                ? 'Payment reported'
-                                : facilityStatus(booking.paymentStatus),
-                            style: TextStyle(
-                              fontSize: 11.sp,
-                              fontWeight: FontWeight.w600,
-                              color: booking.paymentStatusColor,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                  if (booking.paymentMethod != null) ...[
-                    SizedBox(height: 6.h),
-                    _buildDetailRow(
-                      'Method',
-                      booking.paymentMethod!.toUpperCase(),
-                    ),
-                  ],
                 ],
-              ),
-            ),
-          ],
-
-          // Additional Information
-          if (booking.bookingType != null || booking.notes != null) ...[
-            SizedBox(height: 16.h),
-            Container(
-              padding: EdgeInsets.all(14.w),
-              decoration: BoxDecoration(
-                color: const Color(0xFFFFFBEB),
-                borderRadius: BorderRadius.circular(10.r),
-                border: Border.all(
-                  color: const Color(0xFFF4A100).withOpacity(0.2),
-                ),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Icon(
-                        Icons.info_outline,
-                        size: 18.w,
-                        color: Color(0xFFF4A100),
+                if (paymentReport?['transactionReference'] != null &&
+                    paymentReport!['transactionReference']
+                        .toString()
+                        .trim()
+                        .isNotEmpty) ...[
+                  SizedBox(height: 6.h),
+                  _buildDetailRow(
+                    'Transaction reference',
+                    paymentReport['transactionReference'].toString(),
+                  ),
+                ],
+                if (paymentReport?['proofAssetId'] != null) ...[
+                  SizedBox(height: 10.h),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: OutlinedButton.icon(
+                      onPressed: () => _showPrivateProofDialog(
+                        paymentReport!['proofAssetId'].toString(),
+                        title: 'Private payment proof',
                       ),
-                      SizedBox(width: 8.w),
-                      Text(
-                        'Additional Information',
-                        style: TextStyle(
-                          fontSize: 14.sp,
-                          fontWeight: FontWeight.w600,
-                          color: Color(0xFFF4A100),
+                      icon: const Icon(Icons.receipt_long_outlined, size: 18),
+                      label: const Text('View payment proof'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFF0E4778),
+                        side: BorderSide(
+                          color: const Color(0xFF0E4778).withOpacity(0.35),
+                        ),
+                        minimumSize: Size(170.w, 40.h),
+                        padding: EdgeInsets.symmetric(
+                          horizontal: 12.w,
+                          vertical: 10.h,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10.r),
                         ),
                       ),
-                    ],
+                    ),
                   ),
-                  if (booking.bookingType != null) ...[
-                    SizedBox(height: 10.h),
-                    _buildDetailRow(
-                      'Booking Type',
-                      booking.bookingType!.toUpperCase(),
-                    ),
-                  ],
-                  if (booking.notes != null && booking.notes!.isNotEmpty) ...[
-                    SizedBox(height: 10.h),
-                    Text(
-                      'Notes:',
-                      style: TextStyle(
-                        fontSize: 13.sp,
-                        color: Color(0xFF6B7280),
-                      ),
-                    ),
-                    SizedBox(height: 4.h),
-                    Text(
-                      booking.notes!,
-                      style: TextStyle(
-                        fontSize: 13.sp,
-                        color: Color(0xFF92400E),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ],
-
-          // Timestamps
-          SizedBox(height: 16.h),
-          Container(
-            padding: EdgeInsets.all(14.w),
-            decoration: BoxDecoration(
-              color: const Color(0xFFF3F4F6),
-              borderRadius: BorderRadius.circular(10.r),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Timeline',
-                  style: TextStyle(
-                    fontSize: 14.sp,
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFF111827),
-                  ),
-                ),
-                SizedBox(height: 10.h),
-                if (booking.createdAt != null) ...[
-                  _buildTimestampRow('Created', booking.createdAt!),
-                ],
-                if (booking.bookedAt != null) ...[
-                  SizedBox(height: 6.h),
-                  _buildTimestampRow('Booked', booking.bookedAt!),
-                ],
-                if (booking.approvedAt != null) ...[
-                  SizedBox(height: 6.h),
-                  _buildTimestampRow('Approved', booking.approvedAt!),
-                ],
-                if (booking.rejectedAt != null) ...[
-                  SizedBox(height: 6.h),
-                  _buildTimestampRow('Rejected', booking.rejectedAt!),
-                ],
-                if (booking.cancelledAt != null) ...[
-                  SizedBox(height: 6.h),
-                  _buildTimestampRow('Cancelled', booking.cancelledAt!),
-                ],
-                if (booking.updatedAt != null) ...[
-                  SizedBox(height: 6.h),
-                  _buildTimestampRow('Last Updated', booking.updatedAt!),
                 ],
               ],
             ),
           ),
-
-          // Rejection Reason
-          if (booking.rejectionReason != null &&
-              booking.rejectionReason!.isNotEmpty) ...[
-            SizedBox(height: 16.h),
-            Container(
-              padding: EdgeInsets.all(14.w),
-              decoration: BoxDecoration(
-                color: const Color(0xFFFEE2E2),
-                borderRadius: BorderRadius.circular(10.r),
-                border: Border.all(
-                  color: const Color(0xFFEF4444).withOpacity(0.2),
-                ),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Icon(
-                        Icons.cancel_outlined,
-                        size: 18.w,
-                        color: Color(0xFFEF4444),
-                      ),
-                      SizedBox(width: 8.w),
-                      Text(
-                        'Rejection Reason',
-                        style: TextStyle(
-                          fontSize: 14.sp,
-                          fontWeight: FontWeight.w600,
-                          color: Color(0xFFEF4444),
-                        ),
-                      ),
-                    ],
-                  ),
-                  SizedBox(height: 8.h),
-                  Text(
-                    booking.rejectionReason!,
-                    style: TextStyle(fontSize: 13.sp, color: Color(0xFF991B1B)),
-                  ),
-                ],
+          if (booking.financialData['cancellationStatus'] == 'requested') ...[
+            SizedBox(height: 10.h),
+            Text(
+              'Cancellation requested: ${booking.financialData['cancellationReason'] ?? 'No reason provided'}',
+              style: TextStyle(
+                fontSize: 13.sp,
+                fontWeight: FontWeight.w600,
+                color: const Color(0xFF7F1D1D),
               ),
             ),
           ],
-
-          // Action Buttons
-          if (booking.financialData['cancellationStatus'] == 'requested')
-            Text(
-              'Cancellation requested: ${booking.financialData['cancellationReason'] ?? ''}',
-              style: const TextStyle(fontWeight: FontWeight.w600),
-            ),
+          SizedBox(height: 10.h),
           if (booking.financialData['facilityFinancialVersion'] == 1 ||
               booking.financialData['cancellationStatus'] == 'requested')
             FacilityBookingActions(bookingId: booking.id),
           if (booking.financialData['facilityFinancialVersion'] != 1 &&
               booking.financialData['cancellationStatus'] != 'requested' &&
               booking.status == 'pending') ...[
-            SizedBox(height: 20.h),
             Row(
               children: [
                 Expanded(
                   child: OutlinedButton(
                     onPressed: () => _rejectBooking(booking),
                     style: OutlinedButton.styleFrom(
-                      foregroundColor: const Color(0xFFEF4444),
-                      side: const BorderSide(color: Color(0xFFD1D5DB)),
-                      padding: EdgeInsets.symmetric(vertical: 14.h),
+                      foregroundColor: const Color(0xFFDC2626),
+                      side: const BorderSide(color: Color(0xFFDC2626)),
+                      minimumSize: Size(double.infinity, 42.h),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(10.r),
                       ),
@@ -787,20 +495,20 @@ class _ViewAllBookingsModalState extends State<ViewAllBookingsModal> {
                     child: Text(
                       'Reject',
                       style: TextStyle(
-                        fontSize: 15.sp,
+                        fontSize: 14.sp,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
                   ),
                 ),
-                SizedBox(width: 12.w),
+                SizedBox(width: 10.w),
                 Expanded(
                   child: ElevatedButton(
                     onPressed: () => _approveBooking(booking),
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF10B981),
+                      backgroundColor: const Color(0xFF0E4778),
                       foregroundColor: Colors.white,
-                      padding: EdgeInsets.symmetric(vertical: 14.h),
+                      minimumSize: Size(double.infinity, 42.h),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(10.r),
                       ),
@@ -809,7 +517,7 @@ class _ViewAllBookingsModalState extends State<ViewAllBookingsModal> {
                     child: Text(
                       'Approve',
                       style: TextStyle(
-                        fontSize: 15.sp,
+                        fontSize: 14.sp,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -818,69 +526,308 @@ class _ViewAllBookingsModalState extends State<ViewAllBookingsModal> {
               ],
             ),
           ],
-
           if (booking.financialData['facilityFinancialVersion'] != 1 &&
               booking.financialData['cancellationStatus'] != 'requested' &&
               (booking.status == 'approved' ||
                   booking.status == 'confirmed')) ...[
-            SizedBox(height: 20.h),
+            SizedBox(height: 10.h),
             SizedBox(
               width: double.infinity,
               child: OutlinedButton(
                 onPressed: () => _cancelBooking(booking),
                 style: OutlinedButton.styleFrom(
-                  foregroundColor: const Color(0xFFEF4444),
-                  side: const BorderSide(color: Color(0xFFEF4444)),
-                  padding: EdgeInsets.symmetric(vertical: 14.h),
+                  foregroundColor: const Color(0xFFDC2626),
+                  side: const BorderSide(color: Color(0xFFDC2626)),
+                  minimumSize: Size(double.infinity, 42.h),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(10.r),
                   ),
                 ),
                 child: Text(
-                  'Cancel Booking',
+                  'Cancel booking',
                   style: TextStyle(
-                    fontSize: 15.sp,
+                    fontSize: 14.sp,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
               ),
             ),
           ],
+          SizedBox(height: 8.h),
+          ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            childrenPadding: EdgeInsets.only(bottom: 4.h),
+            title: Text(
+              'More details',
+              style: TextStyle(
+                fontSize: 13.sp,
+                fontWeight: FontWeight.w600,
+                color: const Color(0xFF0E4778),
+              ),
+            ),
+            children: [
+              if (booking.packageType != null) ...[
+                _buildDetailRow('Package', booking.packageDisplay),
+                if (booking.packageDurationDisplay.isNotEmpty) ...[
+                  SizedBox(height: 6.h),
+                  _buildDetailRow('Validity', booking.packageDurationDisplay),
+                ],
+                if (booking.packageDurationDays != null) ...[
+                  SizedBox(height: 6.h),
+                  _buildDetailRow(
+                    'Duration',
+                    '${booking.packageDurationDays} days',
+                  ),
+                ],
+                SizedBox(height: 10.h),
+              ],
+              if (booking.capacityDisplay.isNotEmpty) ...[
+                _buildDetailRow('Capacity', booking.capacityDisplay),
+                SizedBox(height: 10.h),
+              ],
+              if (booking.phone.isNotEmpty) ...[
+                _buildDetailRow('Phone', booking.phone),
+                SizedBox(height: 6.h),
+              ],
+              if (booking.email != null && booking.email!.isNotEmpty) ...[
+                _buildDetailRow('Email', booking.email!),
+                SizedBox(height: 6.h),
+              ],
+              if (booking.bookingType != null) ...[
+                _buildDetailRow(
+                  'Booking type',
+                  _normalizeText(booking.bookingType!),
+                ),
+                SizedBox(height: 6.h),
+              ],
+              if (booking.notes != null && booking.notes!.isNotEmpty) ...[
+                _buildDetailRow('Notes', booking.notes!),
+                SizedBox(height: 6.h),
+              ],
+              if (booking.familyMemberNames != null &&
+                  booking.familyMemberNames!.isNotEmpty) ...[
+                Text(
+                  'Participants',
+                  style: TextStyle(
+                    fontSize: 13.sp,
+                    fontWeight: FontWeight.w600,
+                    color: const Color(0xFF334155),
+                  ),
+                ),
+                SizedBox(height: 6.h),
+                ...booking.familyMemberNames!.map(
+                  (name) => Padding(
+                    padding: EdgeInsets.only(bottom: 4.h),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.person_outline,
+                          size: 15.w,
+                          color: const Color(0xFF64748B),
+                        ),
+                        SizedBox(width: 6.w),
+                        Expanded(
+                          child: Text(
+                            name,
+                            style: TextStyle(
+                              fontSize: 12.sp,
+                              color: const Color(0xFF334155),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                SizedBox(height: 8.h),
+              ],
+              if (booking.createdAt != null) ...[
+                _buildTimestampRow('Created', booking.createdAt!),
+              ],
+              if (booking.bookedAt != null) ...[
+                SizedBox(height: 6.h),
+                _buildTimestampRow('Booked', booking.bookedAt!),
+              ],
+              if (booking.approvedAt != null) ...[
+                SizedBox(height: 6.h),
+                _buildTimestampRow('Approved', booking.approvedAt!),
+              ],
+              if (booking.rejectedAt != null) ...[
+                SizedBox(height: 6.h),
+                _buildTimestampRow('Rejected', booking.rejectedAt!),
+              ],
+              if (booking.cancelledAt != null) ...[
+                SizedBox(height: 6.h),
+                _buildTimestampRow('Cancelled', booking.cancelledAt!),
+              ],
+              if (booking.updatedAt != null) ...[
+                SizedBox(height: 6.h),
+                _buildTimestampRow('Last updated', booking.updatedAt!),
+              ],
+              if (booking.rejectionReason != null &&
+                  booking.rejectionReason!.isNotEmpty) ...[
+                SizedBox(height: 8.h),
+                Container(
+                  width: double.infinity,
+                  padding: EdgeInsets.all(10.w),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFEE2E2),
+                    borderRadius: BorderRadius.circular(10.r),
+                    border: Border.all(
+                      color: const Color(0xFFEF4444).withOpacity(0.25),
+                    ),
+                  ),
+                  child: Text(
+                    'Rejection reason: ${booking.rejectionReason}',
+                    style: TextStyle(
+                      fontSize: 12.sp,
+                      color: const Color(0xFF991B1B),
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
         ],
       ),
     );
   }
 
-  Widget _buildInfoRow({
-    required IconData icon,
-    required String label,
-    required String value,
-  }) {
-    return Row(
-      children: [
-        Icon(icon, size: 18.w, color: const Color(0xFF6B7280)),
-        SizedBox(width: 10.w),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                label,
-                style: TextStyle(fontSize: 12.sp, color: Color(0xFF6B7280)),
-              ),
-              SizedBox(height: 2.h),
-              Text(
-                value,
-                style: TextStyle(
-                  fontSize: 14.sp,
-                  fontWeight: FontWeight.w500,
-                  color: Color(0xFF111827),
-                ),
-              ),
-            ],
+  String _normalizeText(String value) {
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) return 'Not recorded';
+    return trimmed
+        .replaceAll(RegExp(r'[_-]+'), ' ')
+        .split(' ')
+        .where((part) => part.trim().isNotEmpty)
+        .map(
+          (part) =>
+              '${part.substring(0, 1).toUpperCase()}${part.substring(1).toLowerCase()}',
+        )
+        .join(' ');
+  }
+
+  String _formatPaymentMethod(String? value) {
+    final method = (value ?? '').trim().toLowerCase();
+    return switch (method) {
+      '' => 'Not recorded',
+      'upi' => 'UPI',
+      'bank_transfer' => 'Bank transfer',
+      'cash' => 'Cash',
+      _ => _normalizeText(method),
+    };
+  }
+
+  Widget _buildStatusSummaryTile(String label, String value, Color color) {
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 9.h),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(12.r),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+        color: Colors.white,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 11.sp,
+              fontWeight: FontWeight.w500,
+              color: const Color(0xFF64748B),
+            ),
           ),
-        ),
-      ],
+          SizedBox(height: 4.h),
+          Text(
+            value,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 12.sp,
+              fontWeight: FontWeight.w600,
+              color: color,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCompactInfoTile(String label, String value) {
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 9.h),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(12.r),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+        color: Colors.white,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 11.sp,
+              fontWeight: FontWeight.w500,
+              color: const Color(0xFF64748B),
+            ),
+          ),
+          SizedBox(height: 4.h),
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 13.sp,
+              fontWeight: FontWeight.w600,
+              color: const Color(0xFF0F172A),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showPrivateProofDialog(
+    String assetId, {
+    required String title,
+  }) async {
+    await showDialog<void>(
+      context: context,
+      builder: (context) {
+        final result = FirebaseFunctions.instanceFor(
+          region: 'asia-southeast1',
+        ).httpsCallable('readStorageImage').call({'assetId': assetId});
+        return AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16.r)),
+          title: Text(title),
+          content: FutureBuilder<dynamic>(
+            future: result,
+            builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return const Text('Proof access unavailable.');
+              }
+              if (!snapshot.hasData) {
+                return const SizedBox(
+                  height: 56,
+                  width: 56,
+                  child: Center(child: CircularProgressIndicator()),
+                );
+              }
+              return Image.memory(
+                base64Decode(snapshot.data.data['base64'] as String),
+                errorBuilder: (_, __, ___) =>
+                    const Text('Proof could not be displayed.'),
+              );
+            },
+          ),
+          actions: [
+            OutlinedButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Close'),
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -955,6 +902,10 @@ class _ViewAllBookingsModalState extends State<ViewAllBookingsModal> {
       builder: (context) {
         final controller = TextEditingController();
         return AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16.r)),
+          titlePadding: EdgeInsets.fromLTRB(24.w, 20.h, 24.w, 0),
+          contentPadding: EdgeInsets.fromLTRB(24.w, 14.h, 24.w, 0),
+          actionsPadding: EdgeInsets.fromLTRB(16.w, 0, 16.w, 16.h),
           title: const Text('Reject Booking'),
           content: TextField(
             controller: controller,
@@ -965,14 +916,25 @@ class _ViewAllBookingsModalState extends State<ViewAllBookingsModal> {
             maxLines: 3,
           ),
           actions: [
-            TextButton(
+            OutlinedButton(
               onPressed: () => Navigator.pop(context),
+              style: OutlinedButton.styleFrom(
+                minimumSize: Size(110.w, 40.h),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10.r),
+                ),
+              ),
               child: const Text('Cancel'),
             ),
-            TextButton(
+            ElevatedButton(
               onPressed: () => Navigator.pop(context, controller.text),
-              style: TextButton.styleFrom(
-                foregroundColor: const Color(0xFFEF4444),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFDC2626),
+                foregroundColor: Colors.white,
+                minimumSize: Size(110.w, 40.h),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10.r),
+                ),
               ),
               child: const Text('Reject'),
             ),
@@ -1013,19 +975,34 @@ class _ViewAllBookingsModalState extends State<ViewAllBookingsModal> {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16.r)),
+        titlePadding: EdgeInsets.fromLTRB(24.w, 20.h, 24.w, 0),
+        contentPadding: EdgeInsets.fromLTRB(24.w, 14.h, 24.w, 0),
+        actionsPadding: EdgeInsets.fromLTRB(16.w, 0, 16.w, 16.h),
         title: const Text('Cancel Booking'),
         content: Text(
           'Are you sure you want to cancel this booking for ${booking.residentName}?',
         ),
         actions: [
-          TextButton(
+          OutlinedButton(
             onPressed: () => Navigator.pop(context, false),
+            style: OutlinedButton.styleFrom(
+              minimumSize: Size(110.w, 40.h),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10.r),
+              ),
+            ),
             child: const Text('No'),
           ),
-          TextButton(
+          ElevatedButton(
             onPressed: () => Navigator.pop(context, true),
-            style: TextButton.styleFrom(
-              foregroundColor: const Color(0xFFEF4444),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFDC2626),
+              foregroundColor: Colors.white,
+              minimumSize: Size(130.w, 40.h),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10.r),
+              ),
             ),
             child: const Text('Yes, Cancel'),
           ),
