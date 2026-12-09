@@ -2,10 +2,9 @@
 
 const {createHash} = require('node:crypto');
 
-// Invoice numbers belong to the issuing community, not the Hominode payment
-// provider. A dedicated immutable community code must be assigned centrally.
-// Calling code stores the resulting number on the bill at issuance and must
-// never regenerate it when opening a PDF or recording a payment.
+// Invoice numbers belong to the issuing community. New issuance uses the
+// immutable community document ID. Legacy code helpers remain for compatibility.
+// Stored invoice numbers must never be regenerated when opening a PDF or paying.
 function validateCommunityInvoiceCode(communityCode) {
   if (typeof communityCode !== 'string' || !/^[A-Z][A-Z0-9-]{1,19}$/.test(communityCode)) {
     throw new Error('Invalid registered community invoice code.');
@@ -58,22 +57,33 @@ async function reserveInvoiceNumber({db, transaction, communityId, communityCode
     counterData: {communityId, communityCode, year, lastSequence: sequence}};
 }
 
-async function reserveRegisteredInvoiceNumber({db, transaction, communityId, community, year}) {
-  let communityCode;
-  try {
-    communityCode = validateCommunityInvoiceCode(community?.communityCode);
-  } catch (_) {
-    throw new Error('Community invoice code is missing or invalid.');
+// Historical export name retained for existing callers. New issuance uses the
+// exact community document ID, never a slug, display name or registered code.
+async function reserveRegisteredInvoiceNumber({db, transaction, communityId, year}) {
+  if (typeof communityId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/.test(communityId)) {
+    throw new Error('Invalid community document ID for invoice numbering.');
   }
-  const registryRef = db.collection('communityInvoiceCodes').doc(communityCode);
-  const registry = await transaction.get(registryRef);
-  if (!registry.exists ||
-      registry.data()?.schemaVersion !== 1 ||
-      registry.data()?.communityId !== communityId ||
-      registry.data()?.communityCode !== communityCode) {
-    throw new Error('Community invoice-code registry is inconsistent.');
+  const counterRef = db.collection('invoiceCounters').doc(invoiceCounterId(communityId, year));
+  const snap = await transaction.get(counterRef);
+  const previous = snap.exists ? snap.data() : null;
+  if (previous && (previous.communityId !== communityId || previous.year !== year)) {
+    throw new Error('Invoice counter scope does not match community.');
   }
-  return reserveInvoiceNumber({db, transaction, communityId, communityCode, year});
+  const lastSequence = previous ? previous.lastSequence : 0;
+  if (!Number.isSafeInteger(lastSequence) || lastSequence < 0 || lastSequence >= 999999) {
+    throw new Error('Invoice sequence exhausted or invalid.');
+  }
+  // Old prefixes may equal a different community's document ID. Check the
+  // stored invoice number before reserving it; never renumber issued bills.
+  // New writers for the same document ID serialize on the existing counter.
+  for (let sequence = lastSequence + 1; sequence <= Math.min(lastSequence + 100, 999999); sequence++) {
+    const number = `HN-${communityId}-${year}-${String(sequence).padStart(6, '0')}`;
+    const existing = await transaction.get(db.collection('bills').where('invoiceNumber', '==', number).limit(1));
+    if (!existing.empty) continue;
+    return {number, sequence, counterRef,
+      counterData: {...(previous || {}), communityId, year, lastSequence: sequence}};
+  }
+  throw new Error('Invoice numbering requires reconciliation: no available sequence in the next 100 numbers.');
 }
 
 module.exports = {
