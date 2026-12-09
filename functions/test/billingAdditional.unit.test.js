@@ -50,8 +50,8 @@ test('Additional Bill numbering is sequential, retry-stable and rollback-safe', 
   const f = fixture();
   const first = await f.run();
   const second = await f.run({idempotencyKey: 'bill-operation-0002'});
-  assert.equal(first.invoiceNumber, 'HN-HOM-2030-000001');
-  assert.equal(second.invoiceNumber, 'HN-HOM-2030-000002');
+  assert.equal(first.invoiceNumber, 'HN-C-2030-000001');
+  assert.equal(second.invoiceNumber, 'HN-C-2030-000002');
   assert.equal(f.db.values.get(`bills/${first.billId}`).invoiceNumber, first.invoiceNumber);
   assert.equal(f.db.values.get(`bills/${first.billId}/revisions/revision_1`).invoiceNumber, first.invoiceNumber);
 
@@ -62,11 +62,15 @@ test('Additional Bill numbering is sequential, retry-stable and rollback-safe', 
 
   const missing = fixture();
   missing.patch('communities/C', {communityCode: null});
-  await assert.rejects(missing.run(), {code: 'failed-precondition'});
-  assert.equal(bills(missing.db).length, 0);
+  missing.db.values.delete('communityInvoiceCodes/HOM');
+  assert.equal((await missing.run()).invoiceNumber, 'HN-C-2030-000001');
+  assert.equal(missing.db.values.get('communities/C').communityCode, null);
+  assert.equal(missing.db.values.has('communityInvoiceCodes/HOM'), false);
 
   const inconsistent = fixture();
-  inconsistent.patch('communityInvoiceCodes/HOM', {communityId: 'OTHER'});
+  inconsistent.set(`invoiceCounters/${invoiceCounterId('C', 2030)}`, {
+    communityId: 'OTHER', year: 2030, lastSequence: 1,
+  });
   await assert.rejects(inconsistent.run(), {code: 'failed-precondition'});
   assert.equal(bills(inconsistent.db).length, 0);
 });
@@ -574,4 +578,21 @@ test('due-date-first ordering wins when earlier-created Additional Bill has a la
   assert.equal(laterBill.outstandingAmountMinor, 10000);
   assert.equal(earlierBill.creditAppliedMinor, 0);
   assert.equal(earlierBill.outstandingAmountMinor, 20000);
+});
+
+test('document ID issuance preserves historical numbers and counters and skips legacy collisions', async () => {
+  const f = fixture();
+  f.set(`invoiceCounters/${invoiceCounterId('C', 2030)}`, {
+    communityId: 'C', year: 2030, communityCode: 'HOM', lastSequence: 7,
+  });
+  const old = {communityId: 'C', invoiceNumber: 'HN-HOM-2030-000007'};
+  const collision = {communityId: 'OTHER', invoiceNumber: 'HN-C-2030-000008'};
+  f.set('bills/historical', old);
+  f.set('bills/other-historical', collision);
+  f.db.values.delete('communityInvoiceCodes/HOM');
+  const result = await f.run();
+  assert.equal(result.invoiceNumber, 'HN-C-2030-000009');
+  assert.equal(f.db.values.get(`invoiceCounters/${invoiceCounterId('C', 2030)}`).lastSequence, 9);
+  assert.deepEqual(f.db.values.get('bills/historical'), old);
+  assert.deepEqual(f.db.values.get('bills/other-historical'), collision);
 });
