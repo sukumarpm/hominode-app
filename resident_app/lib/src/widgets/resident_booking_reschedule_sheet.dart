@@ -193,8 +193,8 @@ class _ResidentBookingRescheduleSheetState
                           'Facility',
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
-                    Text('Current: $originalDay · ${b['timeSlot'] ?? ''}'),
-                    Text('${b['numberOfPeople'] ?? 1} people'),
+                    Text('Current: ${facilityDayLabel(originalDay)} · ${b['timeSlot'] ?? ''}'),
+                    Text(facilityPeopleLabel(b['numberOfPeople'])),
                     const SizedBox(height: 16),
                     IgnorePointer(
                       ignoring: saving,
@@ -258,7 +258,7 @@ class _ResidentBookingRescheduleSheetState
                       Padding(
                         padding: const EdgeInsets.symmetric(vertical: 16),
                         child: Text(
-                          'Proposed: ${key(date!)} · $slot',
+                          'Proposed: ${facilityDayLabel(key(date!))} · $slot',
                           style: Theme.of(context).textTheme.titleMedium,
                         ),
                       ),
