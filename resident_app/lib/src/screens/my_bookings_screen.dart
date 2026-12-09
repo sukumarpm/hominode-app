@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../services/my_bookings_reader.dart';
+import '../services/facility_booking_info.dart';
 import '../widgets/skeleton_loader.dart';
 import '../widgets/resident_visitor_page_background.dart';
 
@@ -246,7 +247,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
                           ),
                         ),
                         Text(
-                          '${booking['numberOfPeople']} people',
+                          facilityPeopleLabel(booking['numberOfPeople']),
                           style: TextStyle(
                             fontSize: 13.sp,
                             color: const Color(0xFF64748B),
@@ -281,7 +282,10 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
                 children: [
                   Icon(Icons.calendar_today, size: 16.w, color: Colors.grey),
                   SizedBox(width: 8.w),
-                  Text(_formatDate(date), style: TextStyle(fontSize: 13.sp)),
+                  Text(
+                    _bookingDateLabel(booking, date),
+                    style: TextStyle(fontSize: 13.sp),
+                  ),
                   SizedBox(width: 16.w),
                   Icon(Icons.access_time, size: 16.w, color: Colors.grey),
                   SizedBox(width: 8.w),
@@ -388,7 +392,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
                   // Details
                   _buildDetailRow(
                     'Date',
-                    booking['bookingDateKey'] as String? ?? _formatDate(date),
+                    _bookingDateLabel(booking, date),
                   ),
                   _buildDetailRow(
                     'Time Slot',
@@ -396,7 +400,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
                   ),
                   _buildDetailRow(
                     'Number of People',
-                    '${booking['numberOfPeople']} people',
+                    facilityPeopleLabel(booking['numberOfPeople']),
                   ),
                   _buildDetailRow(
                     'Booking Type',
@@ -470,8 +474,11 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
     }
   }
 
-  String _formatDate(DateTime date) {
-    return '${date.day}/${date.month}/${date.year}';
+  String _bookingDateLabel(Map<String, dynamic> booking, DateTime date) {
+    final key = booking['bookingDateKey'];
+    return key is String && key.isNotEmpty
+        ? facilityDayLabel(key)
+        : '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}';
   }
 
   String _formatDateTime(DateTime date) {
