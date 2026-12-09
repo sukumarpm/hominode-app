@@ -272,22 +272,35 @@ class _ResidentFacilityBookingActionsState
                 'Verified receipt: ${b['facilityTransactionId']} · Method: ${facilityStatus(b['paymentMethod'])}',
               ),
             if (eligible)
-              Wrap(
+              Row(
                 children: [
-                  FilledButton(
-                    onPressed: busy ? null : () => act(b, false),
-                    child: const Text('Cancel Booking'),
+                  Expanded(
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(0, 48),
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                      ),
+                      onPressed: busy ? null : () => act(b, false),
+                      child: const Text('Cancel Booking', textAlign: TextAlign.center),
+                    ),
                   ),
-                  OutlinedButton(
-                    onPressed:
-                        busy ||
-                            ((b['amountMinor'] as num? ??
-                                        (b['price'] as num? ?? 0) * 100) >
-                                    0 &&
-                                b['paymentStatus'] != 'paid')
-                        ? null
-                        : () => act(b, true),
-                    child: const Text('Reschedule'),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 48),
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                      ),
+                      onPressed:
+                          busy ||
+                              ((b['amountMinor'] as num? ??
+                                          (b['price'] as num? ?? 0) * 100) >
+                                      0 &&
+                                  b['paymentStatus'] != 'paid')
+                          ? null
+                          : () => act(b, true),
+                      child: const Text('Reschedule', textAlign: TextAlign.center),
+                    ),
                   ),
                 ],
               ),
@@ -299,7 +312,7 @@ class _ResidentFacilityBookingActionsState
               ),
             if (b['paymentReport'] is Map)
               Text(
-                'Payment report: ${b['paymentReport']['status']} · ${b['paymentReport']['transactionReference']}',
+                'Payment report: ${facilityStatus(b['paymentReport']['status'])} · ${b['paymentReport']['transactionReference']}',
               ),
             if ((widget.uid ?? FirebaseAuth.instance.currentUser?.uid) ==
                     b['userId'] &&
