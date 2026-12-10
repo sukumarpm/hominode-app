@@ -282,6 +282,29 @@ void main() {
       expect(() => facilityRefundRows([r, r]), throwsFormatException);
     },
   );
+  test('cancellation request display does not replace stored financial status', () {
+    final b = {...booking(), 'status': 'confirmed', 'paymentStatus': 'paid',
+      'cancellationStatus': 'requested'};
+    expect(facilityStatus(facilityBookingStatus(b)), 'Cancellation requested');
+    expect(b['status'], 'confirmed');
+    expect(b['paymentStatus'], 'paid');
+    expect(facilityBookingStatus({...b, 'status': 'cancelled'}), 'cancelled');
+    expect(facilityBookingStatus({...b, 'cancellationStatus': null}), 'confirmed');
+  });
+  testWidgets('pending cancellation shows Admin review and disables modifications', (tester) async {
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: ResidentFacilityBookingActions(
+      bookingId: 'b', uid: 'resident',
+      firestore: _Db({...booking(), 'status': 'confirmed', 'paymentStatus': 'paid',
+        'cancellationStatus': 'requested'}),
+    ))));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Booking: Cancellation requested'), findsOneWidget);
+    expect(find.textContaining('Payment: Payment verified'), findsOneWidget);
+    expect(find.text('Awaiting Community Admin confirmation.'), findsOneWidget);
+    expect(find.text('Cancel Booking'), findsNothing);
+    expect(find.text('Reschedule'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
   testWidgets('verified payment takes precedence over historical report status', (
     tester,
   ) async {
