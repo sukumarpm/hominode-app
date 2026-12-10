@@ -387,6 +387,25 @@ function callableHandler(
             : [],
         });
       }
+      if (core === getAmenityAvailabilityCore) {
+        const message = typeof error?.message === "string" ? error.message : "";
+        const code = error?.code;
+        const reason = /requires an index|index is not ready|index is currently building/i.test(message)
+          ? "Firestore index missing or not ready"
+          : code === 14 || code === "unavailable" || code === "UNAVAILABLE"
+            ? "Upstream service unavailable"
+            : code === 4 || code === "deadline-exceeded" || code === "DEADLINE_EXCEEDED"
+              ? "Upstream deadline exceeded"
+              : "Unexpected availability error";
+        logger.error("Facility availability diagnostic", {
+          reason,
+          errorName: error?.name || "UnknownError",
+          errorCode: code ?? "unknown",
+          stackFrames: typeof error?.stack === "string"
+            ? error.stack.split("\n").slice(1).filter(line => /^\s+at /.test(line)).slice(0, 8)
+            : [],
+        });
+      }
       console.error(failureMessage);
 
       throw new HttpsError(
