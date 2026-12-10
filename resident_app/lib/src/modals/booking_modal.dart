@@ -670,8 +670,7 @@ class _BookingModalState extends State<BookingModal> {
                         ],
 
                         // Number of People Selector (NEW)
-                        if (_amenityDetails?.allowMultipleBookings ??
-                            false) ...[
+                        if ((_amenityDetails?.maxCapacity ?? 1) > 1) ...[
                           SizedBox(height: 24.h),
                           _buildPeopleSelector(),
                         ],
