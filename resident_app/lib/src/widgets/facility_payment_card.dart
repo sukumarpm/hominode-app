@@ -9,10 +9,12 @@ class FacilityPaymentCard extends StatefulWidget {
     super.key,
     required this.bookingId,
     required this.canPay,
+    this.expired = false,
     required this.invoke,
   });
   final String bookingId;
   final bool canPay;
+  final bool expired;
   final Future<dynamic> Function(String, Map<String, dynamic>) invoke;
   @override
   State<FacilityPaymentCard> createState() => _FacilityPaymentCardState();
@@ -25,6 +27,7 @@ class _FacilityPaymentCardState extends State<FacilityPaymentCard> {
   }
 
   Future<void> report([String? returned]) async {
+    final late = widget.expired;
     final reference = TextEditingController(text: returned);
     String method = 'upi';
     String error = '';
@@ -37,14 +40,12 @@ class _FacilityPaymentCardState extends State<FacilityPaymentCard> {
         builder: (context, update) => PopScope(
           canPop: !saving,
           child: AlertDialog(
-            title: const Text('Report completed facility payment'),
+            title: Text(late ? 'Report previous payment' : 'Report completed facility payment'),
             content: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Text(
-                    'Reporting does not verify payment. Community Admin must confirm receipt. A late report does not restore an expired reservation.',
-                  ),
+                  Text(late ? 'Only report money already transferred. Community Admin must reconcile the payment. This will not restore your reservation.' : 'Reporting does not verify payment. Community Admin must confirm receipt. A late report does not restore an expired reservation.'),
                   DropdownButtonFormField<String>(
                     initialValue: method,
                     items: ['upi', 'bank_transfer', 'cash']
@@ -179,11 +180,14 @@ class _FacilityPaymentCardState extends State<FacilityPaymentCard> {
             );
           },
         ),
-      if (!widget.canPay)
+      if (!widget.canPay) ...[
+        if (widget.expired)
+          const Text('Already transferred money? Report it for Admin reconciliation.'),
         TextButton(
           onPressed: () => report(),
-          child: const Text('I Have Paid — Report payment'),
+          child: Text(widget.expired ? 'Report previous payment' : 'I Have Paid — Report payment'),
         ),
+      ],
     ],
   );
 }
