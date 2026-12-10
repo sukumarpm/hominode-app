@@ -29,12 +29,14 @@ class DirectUpiPaymentCard extends StatefulWidget {
     this.preparePayment,
     this.launchPayment,
     this.isFacilityPayment = false,
+    this.facilityPaymentDeadline,
     this.canLaunchPaymentApp,
     this.isIosOverride,
     this.flexibleAmountsEnabled = flexibleResidentV2PaymentAmountsEnabled,
   });
 
   final bool isFacilityPayment;
+  final DateTime? facilityPaymentDeadline;
   final String billId;
   final SubmitDirectUpiProof onSubmitProof;
   final SubmitPreparedDirectUpiProof? onSubmitPreparedProof;
@@ -120,7 +122,10 @@ class _DirectUpiPaymentCardState extends State<DirectUpiPaymentCard> {
     );
   }
 
+  bool get _facilityDeadlinePassed => widget.isFacilityPayment && widget.facilityPaymentDeadline != null && !DateTime.now().isBefore(widget.facilityPaymentDeadline!);
+
   Future<bool> _launchUpi(Uri uri) async {
+    if (_facilityDeadlinePassed) return false;
     if (widget.launchPayment != null) return widget.launchPayment!(uri);
     if (!Platform.isAndroid) return _launchExternally(uri);
     try {
@@ -280,7 +285,7 @@ class _DirectUpiPaymentCardState extends State<DirectUpiPaymentCard> {
   Future<void> _confirmAfterExternalApp(
     DirectUpiPaymentPreparation preparation,
   ) async {
-    while (mounted) {
+    while (mounted && !_facilityDeadlinePassed) {
       // Some UPI apps cannot return a transaction status via url_launcher.
       // Never infer success from a successful launch or app resume.
       if (!mounted) return;
@@ -327,7 +332,7 @@ class _DirectUpiPaymentCardState extends State<DirectUpiPaymentCard> {
           ],
         ),
       );
-      if (!mounted || action == 'later' || action == null) return;
+      if (!mounted || _facilityDeadlinePassed || action == 'later' || action == null) return;
       if (action == 'paid') {
         final captured = _returnedReference;
         await _submitProof(
@@ -338,7 +343,7 @@ class _DirectUpiPaymentCardState extends State<DirectUpiPaymentCard> {
         return;
       }
       if (action == 'retry') {
-        if (!await _confirmRetry() || !mounted) continue;
+        if (!await _confirmRetry() || !mounted || _facilityDeadlinePassed) continue;
         try {
           _returnedReference = null;
           _returnedStatus = null;
