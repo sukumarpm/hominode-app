@@ -49,7 +49,7 @@ class _ResidentFacilityBookingActionsState
   @override
   void initState() {
     super.initState();
-    timer = Timer.periodic(const Duration(seconds: 15), (_) {
+    timer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) setState(() {});
     });
   }
@@ -291,9 +291,10 @@ class _ResidentFacilityBookingActionsState
               const SizedBox(height: 8),
             ],
             if (expiry != null && b['paymentStatus'] == 'awaiting_payment')
-              Text(
-                'Reservation expiry: ${facilityDate(expiry)} (device local time)',
-              ),
+              if (!expired && b['status'] == 'pending' && b['cancellationStatus'] != 'requested')
+                _PaymentCountdown(deadline: expiry)
+              else
+                Text('Reservation expiry: ${facilityDate(expiry)} (device local time)'),
             if ((b['amountMinor'] as num? ?? (b['price'] as num? ?? 0) * 100) >
                     0 &&
                 ((!compact && widget.showAmount) || b['paymentStatus'] == 'paid'))
@@ -349,8 +350,10 @@ class _ResidentFacilityBookingActionsState
               ),
             if (compact && b['paymentReport'] is Map) ...[
               const SizedBox(height: 12),
-              Text('Payment report', style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold)),
-              Text(facilityStatus(b['paymentReport']['status'])),
+              if (payment == 'report_rejected' && b['paymentReport']['rejectionReason'] != null) ...[
+                const Text('Rejection reason', style: TextStyle(fontWeight: FontWeight.bold)),
+                Text(b['paymentReport']['rejectionReason'].toString()),
+              ],
               if (b['paymentReport']['transactionReference'] != null) ...[
                 const SizedBox(height: 8),
                 Text('Transaction reference', style: Theme.of(context).textTheme.bodySmall),
@@ -378,6 +381,7 @@ class _ResidentFacilityBookingActionsState
                 canPay:
                     !expired &&
                     b['status'] == 'pending' &&
+                    b['paymentStatus'] == 'awaiting_payment' &&
                     b['cancellationStatus'] != 'requested',
                 expired: expired,
                 invoke: call,
@@ -452,4 +456,43 @@ class _ResidentFacilityBookingActionsState
       );
     },
   );
+}
+
+class _PaymentCountdown extends StatelessWidget {
+  const _PaymentCountdown({required this.deadline});
+  final DateTime deadline;
+
+  @override
+  Widget build(BuildContext context) {
+    final remaining = deadline.difference(DateTime.now());
+    final seconds = remaining.isNegative ? 0 : (remaining.inMilliseconds / 1000).ceil();
+    final time = [seconds ~/ 3600, (seconds ~/ 60) % 60, seconds % 60]
+        .map((n) => n.toString().padLeft(2, '0')).join(':');
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF8ED),
+        border: Border.all(color: const Color(0xFFE2C9A5)),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Time remaining to pay and report payment',
+            style: TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF713F12))),
+          const SizedBox(height: 8),
+          Center(child: Text(time, style: const TextStyle(fontSize: 28,
+            fontWeight: FontWeight.bold, color: Color(0xFF713F12)))),
+          const SizedBox(height: 8),
+          Text('Payment deadline: ${facilityDate(deadline)} (device local time)',
+            style: const TextStyle(color: Color(0xFF713F12))),
+          const SizedBox(height: 4),
+          const Text('Your reservation will expire and the slot will be released if payment is not completed and reported before the deadline.',
+            style: TextStyle(color: Color(0xFF991B1B))),
+        ],
+      ),
+    );
+  }
 }
