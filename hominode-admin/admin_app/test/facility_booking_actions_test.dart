@@ -321,6 +321,14 @@ void main() {
     },
   );
 
+  test('expired reservation keeps payment evidence status independent', () {
+    final b = <String, dynamic>{'status': 'expired', 'paymentStatus': 'awaiting_payment',
+      'paymentReport': {'status': 'reported'}};
+    expect(facilityPaymentStatus(b, expired: true), 'payment_reported');
+    expect(facilityPaymentStatus({...b, 'paymentStatus': 'paid'}, expired: true), 'paid');
+    expect(facilityPaymentStatus({...b, 'paymentStatus': 'report_rejected'}, expired: true), 'report_rejected');
+    expect(facilityPaymentStatus({...b, 'paymentReport': null}, expired: true), 'payment_not_reported');
+  });
   test('effective expiration respects terminal status and reported payment hold', () {
     final now = DateTime.utc(2030, 1, 1);
     final b = <String, dynamic>{'status': 'pending', 'paymentStatus': 'awaiting_payment',
