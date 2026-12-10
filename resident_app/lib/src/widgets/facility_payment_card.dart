@@ -9,12 +9,12 @@ class FacilityPaymentCard extends StatefulWidget {
     super.key,
     required this.bookingId,
     required this.canPay,
-    this.expired = false,
+    this.deadline,
     required this.invoke,
   });
   final String bookingId;
   final bool canPay;
-  final bool expired;
+  final DateTime? deadline;
   final Future<dynamic> Function(String, Map<String, dynamic>) invoke;
   @override
   State<FacilityPaymentCard> createState() => _FacilityPaymentCardState();
@@ -26,8 +26,10 @@ class _FacilityPaymentCardState extends State<FacilityPaymentCard> {
     return Map<String, dynamic>.from(r is Map ? r : r.data);
   }
 
+  bool get deadlinePassed => widget.deadline != null && !DateTime.now().isBefore(widget.deadline!);
+
   Future<void> report([String? returned]) async {
-    final late = widget.expired;
+    if (!mounted || !widget.canPay || deadlinePassed) return;
     final reference = TextEditingController(text: returned);
     String method = 'upi';
     String error = '';
@@ -40,12 +42,12 @@ class _FacilityPaymentCardState extends State<FacilityPaymentCard> {
         builder: (context, update) => PopScope(
           canPop: !saving,
           child: AlertDialog(
-            title: Text(late ? 'Report previous payment' : 'Report completed facility payment'),
+            title: const Text('Report completed facility payment'),
             content: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(late ? 'Only report money already transferred. Community Admin must reconcile the payment. This will not restore your reservation.' : 'Reporting does not verify payment. Community Admin must confirm receipt. A late report does not restore an expired reservation.'),
+                  const Text('Payment must be reported and verified by Community Admin before the reservation expires. If already expired, do not pay; contact Community Admin if money was transferred.'),
                   DropdownButtonFormField<String>(
                     initialValue: method,
                     items: ['upi', 'bank_transfer', 'cash']
@@ -71,12 +73,14 @@ class _FacilityPaymentCardState extends State<FacilityPaymentCard> {
                     onPressed: saving
                         ? null
                         : () async {
+                            if (!mounted || deadlinePassed) { update(() => error = 'Reservation expired. Make a new booking.'); return; }
                             update(() => saving = true);
                             try {
                               final file = await ImagePicker().pickImage(
                                 source: ImageSource.gallery,
                               );
                               if (file != null) {
+                                if (!mounted || deadlinePassed) { if (context.mounted) update(() { saving = false; error = 'Reservation expired. Make a new booking.'; }); return; }
                                 final asset = await FirebaseImageUploadService()
                                     .upload(
                                       feature: 'facility_payment',
@@ -116,6 +120,7 @@ class _FacilityPaymentCardState extends State<FacilityPaymentCard> {
                 onPressed: saving
                     ? null
                     : () async {
+                        if (!mounted || deadlinePassed) { update(() => error = 'Reservation expired. Make a new booking.'); return; }
                         update(() => saving = true);
                         try {
                           await call('reportFacilityPayment', {
@@ -157,7 +162,7 @@ class _FacilityPaymentCardState extends State<FacilityPaymentCard> {
   @override
   Widget build(BuildContext context) => Column(
     children: [
-      if (widget.canPay)
+      if (widget.canPay && !deadlinePassed)
         DirectUpiPaymentCard(
           billId: widget.bookingId,
           flexibleAmountsEnabled: false,
@@ -180,14 +185,7 @@ class _FacilityPaymentCardState extends State<FacilityPaymentCard> {
             );
           },
         ),
-      if (!widget.canPay) ...[
-        if (widget.expired)
-          const Text('Already transferred money? Report it for Admin reconciliation.'),
-        TextButton(
-          onPressed: () => report(),
-          child: Text(widget.expired ? 'Report previous payment' : 'I Have Paid — Report payment'),
-        ),
-      ],
+
     ],
   );
 }
