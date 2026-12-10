@@ -217,13 +217,7 @@ class _ResidentFacilityBookingActionsState
                       : b['reservationExpiresAt'])
                   as Timestamp?)
               ?.toDate();
-      final expired =
-          [
-            'awaiting_payment',
-            'payment_reported',
-          ].contains(b['paymentStatus']) &&
-          expiry != null &&
-          !expiry.isAfter(DateTime.now());
+      final expired = facilityReservationExpired(b);
       if (b['bookingTimeZone'] == null && zoneKey != b['communityId']) {
         zoneKey = b['communityId'] as String?;
         unawaited(
@@ -258,7 +252,7 @@ class _ResidentFacilityBookingActionsState
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              '${(b['amountMinor'] as num? ?? (b['price'] as num? ?? 0) * 100) == 0 ? 'Free booking' : 'Paid booking'} · Booking: ${facilityStatus(expired ? 'expired' : facilityBookingStatus(b))} · Payment: ${facilityStatus(expired ? 'expired' : b['paymentStatus'])}',
+              '${(b['amountMinor'] as num? ?? (b['price'] as num? ?? 0) * 100) == 0 ? 'Free booking' : 'Paid booking'} · Booking: ${facilityStatus(expired ? 'expired' : facilityBookingStatus(b))} · Payment: ${facilityStatus(b['paymentStatus'] == 'paid' ? 'paid' : expired ? 'expired' : b['paymentStatus'])}',
             ),
             if (expiry != null && b['paymentStatus'] == 'awaiting_payment')
               Text(
@@ -309,7 +303,9 @@ class _ResidentFacilityBookingActionsState
               const Text('Awaiting Community Admin confirmation.')
             else if (b['cancellationStatus'] != null)
               Text('Cancellation: ${facilityStatus(b['cancellationStatus'])}'),
-            if (b['paymentStatus'] == 'payment_reported')
+            if (expired)
+              const Text('Reservation expired. The time slot has been released.'),
+            if (!expired && b['paymentStatus'] == 'payment_reported')
               const Text(
                 'Reservation retained pending verification until booking start.',
               ),
@@ -334,6 +330,7 @@ class _ResidentFacilityBookingActionsState
                     !expired &&
                     b['status'] == 'pending' &&
                     b['cancellationStatus'] != 'requested',
+                expired: expired,
                 invoke: call,
               ),
             if (error.isNotEmpty)
