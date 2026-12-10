@@ -722,7 +722,7 @@ async function createAmenityBookingCore({ db, auth, data, now = Date.now }) {
     const paid = priceMinor > 0;
     const startMs = paid ? reservation.bookingStart(selectedDay.key, input.timeSlot, timeZone) : null;
     if (paid && startMs <= nowMs) throw new RegistrationError('failed-precondition', 'This facility slot has already started.');
-    const expiryMs = paid ? Math.min(nowMs + 60 * 60 * 1000, startMs) : null;
+    const expiryMs = paid ? Math.min(nowMs + 3 * 60 * 60 * 1000, startMs) : null;
     const packageData = packageDates(selectedDay.startMs, input.bookingType);
 
     const flatId = clean(resident.flatId);
