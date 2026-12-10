@@ -731,7 +731,7 @@ class _FacilityBookingActionsState extends State<FacilityBookingActions> {
               'Record late receipt',
               busy ? null : () => run('late_verify', b, remaining),
             ),
-          if (b['paymentReport'] != null && b['paymentStatus'] != 'paid')
+          if (report != null && report['status'] != 'rejected' && b['paymentStatus'] != 'paid' && b['paymentStatus'] != 'report_rejected')
             _action(
               'Reject report',
               busy ? null : () => run('reject', b, remaining),
@@ -833,6 +833,8 @@ class _FacilityBookingActionsState extends State<FacilityBookingActions> {
                       _kv('Reported on', facilityDate(reportedAt)),
                     if (report['status'] == 'rejected')
                       _kv('Report status', 'Rejected'),
+                    if (report['status'] == 'rejected' && report['rejectionReason'] != null)
+                      _kv('Rejection reason', report['rejectionReason'].toString()),
                     if (report['proofAssetId'] != null)
                       Padding(
                         padding: const EdgeInsets.only(top: 10),
