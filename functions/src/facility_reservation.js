@@ -13,7 +13,12 @@ function expiresAt(booking) {
 }
 function expired(booking, nowMs) {
   if (!managed(booking)) return false;
-  return ['awaiting_payment', 'payment_reported'].includes(booking.paymentStatus) && expiresAt(booking) <= nowMs;
+  // The resident payment deadline does not apply once payment is reported.
+  // Retain the slot for Admin verification until the actual booking starts.
+  if (booking.paymentStatus === 'payment_reported') {
+    return startOfBooking(booking, booking.bookingTimeZone) <= nowMs;
+  }
+  return booking.paymentStatus === 'awaiting_payment' && expiresAt(booking) <= nowMs;
 }
 function bookingStart(dayKey, slot, timeZone) {
   const match = /^(\d{1,2})(?::(\d{2}))?\s*(AM|PM)?\s*[-–—]/i.exec(slot);
