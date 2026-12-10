@@ -441,7 +441,7 @@ class _BookingModalState extends State<BookingModal> {
           builder: (context) => AlertDialog(
             title: const Text('Paid reservation'),
             content: Text(
-              'Payable: $_selectedPriceLabel\n$instructions\nCommunity Admin must verify actual payment before confirmation. The reservation expires after 60 minutes or at booking start, whichever is first. Payments are non-refundable by default.',
+              'Payable: $_selectedPriceLabel\n$instructions\nPayment must be reported and verified by Community Admin within 3 hours or before booking start, whichever comes first. Unconfirmed reservations expire and cannot be restored. Payments are non-refundable by default.',
             ),
             actions: [
               TextButton(
