@@ -229,7 +229,7 @@ class _ViewAllBookingsModalState extends State<ViewAllBookingsModal> {
         : booking.statusColor;
     final paymentStatus = booking.paymentStatus == null
         ? 'Not required'
-        : facilityStatus(booking.paymentStatus == 'paid' ? 'paid' : expired ? 'expired' : booking.paymentStatus);
+        : facilityStatus(facilityPaymentStatus(booking.financialData, expired: expired));
     final cancellationStatus =
         booking.financialData['cancellationStatus'] == null
         ? 'Not requested'
