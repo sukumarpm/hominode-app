@@ -39,6 +39,7 @@ class _AmenitiesBookingScreenState extends State<AmenitiesBookingScreen> {
   late final _bookingService =
       widget.bookingService ?? BookingFirestoreService();
   late final _amenitiesStream = _bookingService.streamAmenitiesRealtime();
+  String? _openingAmenityId;
 
   Future<void> _handleCancelBooking(BookingModel booking) async {
     final confirmed = await showDialog<bool>(
@@ -353,7 +354,8 @@ class _AmenitiesBookingScreenState extends State<AmenitiesBookingScreen> {
             Widget card(AmenityModel amenity) => AmenityCard(
               amenity: amenity,
               tabletLayout: columns == 2,
-              onTap: () => _handleAmenityTap(amenity),
+              isLoading: _openingAmenityId == amenity.id,
+              onTap: _openingAmenityId == null ? () => _handleAmenityTap(amenity) : null,
             );
 
             // Size each row from its content, including larger text/locales.
@@ -527,6 +529,16 @@ class _AmenitiesBookingScreenState extends State<AmenitiesBookingScreen> {
       return;
     }
 
+    if (_openingAmenityId != null) return;
+    setState(() => _openingAmenityId = amenity.id);
+    try {
+      await _openAmenity(amenity, communityId);
+    } finally {
+      if (mounted) setState(() => _openingAmenityId = null);
+    }
+  }
+
+  Future<void> _openAmenity(AmenityModel amenity, String communityId) async {
     try {
       final entitlement = widget.entitlementLoader != null
           ? await widget.entitlementLoader!(communityId)
@@ -648,12 +660,14 @@ class AmenityCard extends StatelessWidget {
   final AmenityModel amenity;
   final VoidCallback? onTap;
   final bool tabletLayout;
+  final bool isLoading;
 
   const AmenityCard({
     super.key,
     required this.amenity,
     this.onTap,
     this.tabletLayout = false,
+    this.isLoading = false,
   });
 
   // A tablet card occupies one column, so full-screen scaling would inflate its
@@ -954,7 +968,7 @@ class AmenityCard extends StatelessWidget {
                           children: [
                             Flexible(
                               child: Text(
-                                'view_details_book'.tr(),
+                                isLoading ? 'Loading…' : 'view_details_book'.tr(),
                                 softWrap: true,
                                 textAlign: TextAlign.center,
                                 style: TextStyle(
@@ -965,11 +979,14 @@ class AmenityCard extends StatelessWidget {
                               ),
                             ),
                             SizedBox(width: _width(6)),
-                            Icon(
-                              Icons.arrow_forward_rounded,
-                              size: _width(18),
-                              color: Colors.white,
-                            ),
+                            if (isLoading)
+                              SizedBox(width: _width(18), height: _width(18), child: const CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                            else
+                              Icon(
+                                Icons.arrow_forward_rounded,
+                                size: _width(18),
+                                color: Colors.white,
+                              ),
                           ],
                         ),
                       ),
