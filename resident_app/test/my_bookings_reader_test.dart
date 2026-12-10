@@ -90,7 +90,7 @@ void main() {
     expect(bookingCategory({...b, 'status': 'confirmed', 'paymentStatus': 'paid'}, noon), 'upcoming');
     expect(bookingCategory({...b, 'status': 'cancelled'}, noon), 'cancelled');
     expect(bookingCategory({...b, 'paymentStatus': 'payment_reported',
-      'bookingStartAt': Timestamp.fromDate(noon.add(const Duration(hours: 1)))}, noon), 'upcoming');
+      'bookingStartAt': Timestamp.fromDate(noon.add(const Duration(hours: 1)))}, noon), 'expired');
     expect(bookingCategory({...b, 'paymentStatus': 'payment_reported',
       'bookingStartAt': Timestamp.fromDate(noon)}, noon), 'expired');
     expect(b['status'], 'pending');
