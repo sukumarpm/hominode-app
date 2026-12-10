@@ -716,9 +716,7 @@ class AmenityCard extends StatelessWidget {
         : priceText == 'Price unavailable'
         ? 'price_unavailable'.tr()
         : priceText.endsWith('/day')
-        ? 'price_per_day'.tr(
-            namedArgs: {'price': priceText.substring(0, priceText.length - 4)},
-          )
+        ? priceText.substring(0, priceText.length - 4).trim()
         : priceText;
     final feeBadge = !hasValidPrice
         ? 'fee_not_set'.tr()
