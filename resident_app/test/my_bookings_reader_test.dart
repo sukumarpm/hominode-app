@@ -81,6 +81,20 @@ void main() {
       'completed',
     );
   });
+  test('expiry classification uses the payment deadline or reported hold without mutating status', () {
+    final b = booking({'status': 'pending', 'paymentStatus': 'awaiting_payment',
+      'reservationExpiresAt': Timestamp.fromDate(noon)});
+    expect(bookingCategory(b, noon.subtract(const Duration(milliseconds: 1))), 'upcoming');
+    expect(bookingCategory(b, noon), 'expired');
+    expect(bookingCategory({...b, 'status': 'expired'}, noon), 'expired');
+    expect(bookingCategory({...b, 'status': 'confirmed', 'paymentStatus': 'paid'}, noon), 'upcoming');
+    expect(bookingCategory({...b, 'status': 'cancelled'}, noon), 'cancelled');
+    expect(bookingCategory({...b, 'paymentStatus': 'payment_reported',
+      'bookingStartAt': Timestamp.fromDate(noon.add(const Duration(hours: 1)))}, noon), 'upcoming');
+    expect(bookingCategory({...b, 'paymentStatus': 'payment_reported',
+      'bookingStartAt': Timestamp.fromDate(noon)}, noon), 'expired');
+    expect(b['status'], 'pending');
+  });
   test('cancelled and completed never overlap regardless of date', () {
     for (final status in ['cancelled', 'canceled', 'rejected']) {
       expect(
