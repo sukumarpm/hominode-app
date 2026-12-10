@@ -886,6 +886,12 @@ async function cancelAmenityBookingCore({ db, auth, data, now = Date.now }) {
       reservation.requireUpcoming(booking, booking.bookingTimeZone || requireCommunityTimeZone(community || {}), reservation.trustedNow(now));
     }
     if (booking.cancellationStatus === 'requested') return {bookingId:input.bookingId,status:booking.status,cancellationStatus:'requested',idempotent:true};
+    // An expired reported hold has no reservation left to cancel. Keep its
+    // report available for late receipt reconciliation, not a new request.
+    if (timedOut && (booking.paymentStatus === 'payment_reported' || booking.paymentReport)) {
+      transaction.update(bookingRef,{status:'expired',updatedAt:FieldValue.serverTimestamp()});
+      return {bookingId:input.bookingId,status:'expired',idempotent:false};
+    }
     if (booking.paymentStatus === 'paid' || booking.paymentStatus === 'payment_reported' || booking.paymentReport) {
       if (!input.reason?.trim()) throw new RegistrationError('invalid-argument','A cancellation reason is required.');
       transaction.create(db.collection('auditLogs').doc(`facility_cancel_request_${input.bookingId}`),require('./audit_log').buildAuditLog({actorUid:auth.uid,actorRole:'resident',communityId:booking.communityId,action:'facility.booking.cancellation_request',targetType:'booking',targetId:input.bookingId,summary:'Resident requested Admin cancellation',metadata:{reason:input.reason.trim()}}));
