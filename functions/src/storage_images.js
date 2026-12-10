@@ -218,6 +218,14 @@ async function authority({
       );
     }
   }
+  if (feature === "facility_payment") {
+    const reservation = require("./facility_reservation");
+    if (!reservation.managed(target) || target.status !== "pending" ||
+        target.paymentStatus !== "awaiting_payment" || target.paymentReport ||
+        target.cancellationStatus === "requested" || reservation.expired(target, nowMs)) {
+      fail("failed-precondition", "Reservation is no longer eligible for payment proof. If money was transferred, contact Community Admin.");
+    }
+  }
   if (["deleted", "removed", "rejected"].includes(target.status))
     fail("failed-precondition", "The image target is unavailable.");
   let communityId = target.communityId;
