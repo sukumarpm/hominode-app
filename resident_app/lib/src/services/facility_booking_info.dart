@@ -105,7 +105,7 @@ bool facilityReservationExpired(Map<String, dynamic> booking, [DateTime? now]) {
   if (!['pending', 'approved', 'confirmed'].contains(status)) return false;
   final payment = booking['paymentStatus'];
   if (!['awaiting_payment', 'payment_reported'].contains(payment)) return false;
-  final raw = booking[payment == 'payment_reported' ? 'bookingStartAt' : 'reservationExpiresAt'];
+  final raw = booking['reservationExpiresAt'];
   final deadline = raw is Timestamp ? raw.toDate() : raw is DateTime ? raw : null;
   return deadline != null && !deadline.isAfter(now ?? DateTime.now());
 }
@@ -126,13 +126,14 @@ String? facilityPaymentStatus(Map<String, dynamic> booking, {required bool expir
   final reportStatus = report is Map ? report['status'] : null;
   if (payment == 'paid') return 'paid';
   if (payment == 'report_rejected' || reportStatus == 'rejected') return 'report_rejected';
-  if (reportStatus == 'reported' || payment == 'payment_reported') return 'payment_reported';
+  if (reportStatus == 'reported' || payment == 'payment_reported') return expired ? 'report_expired' : 'payment_reported';
   if (expired && ['awaiting_payment', 'expired'].contains(payment)) return 'payment_not_reported';
   return payment;
 }
 
 String facilityStatus(dynamic value) => switch (value) {
   'payment_not_reported' => 'Not reported',
+  'report_expired' => 'Reported — not verified before expiry',
   'cancellation_requested' => 'Cancellation requested',
   'pending' => 'Pending',
   'confirmed' => 'Confirmed',
