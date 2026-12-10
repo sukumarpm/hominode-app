@@ -252,7 +252,7 @@ class _ResidentFacilityBookingActionsState
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              '${(b['amountMinor'] as num? ?? (b['price'] as num? ?? 0) * 100) == 0 ? 'Free booking' : 'Paid booking'} · Booking: ${facilityStatus(expired ? 'expired' : facilityBookingStatus(b))} · Payment: ${facilityStatus(b['paymentStatus'] == 'paid' ? 'paid' : expired ? 'expired' : b['paymentStatus'])}',
+              '${(b['amountMinor'] as num? ?? (b['price'] as num? ?? 0) * 100) == 0 ? 'Free booking' : 'Paid booking'} · Booking: ${facilityStatus(expired ? 'expired' : facilityBookingStatus(b))} · Payment: ${facilityStatus(facilityPaymentStatus(b, expired: expired))}',
             ),
             if (expiry != null && b['paymentStatus'] == 'awaiting_payment')
               Text(
@@ -305,6 +305,8 @@ class _ResidentFacilityBookingActionsState
               Text('Cancellation: ${facilityStatus(b['cancellationStatus'])}'),
             if (expired)
               const Text('Reservation expired. The time slot has been released.'),
+            if (expired && facilityPaymentStatus(b, expired: expired) == 'payment_reported')
+              const Text('Payment report awaiting Admin reconciliation. Verification will not restore the reservation.'),
             if (!expired && b['paymentStatus'] == 'payment_reported')
               const Text(
                 'Reservation retained pending verification until booking start.',
@@ -315,7 +317,9 @@ class _ResidentFacilityBookingActionsState
                   Text(
                     'Reported transaction reference: ${b['paymentReport']['transactionReference']}',
                   ),
-              ] else
+              ] else if (expired && facilityPaymentStatus(b, expired: expired) == 'payment_reported')
+                Text('Reported transaction reference: ${b['paymentReport']['transactionReference']}')
+              else
                 Text(
                   'Payment report: ${facilityStatus(b['paymentReport']['status'])} · ${b['paymentReport']['transactionReference']}',
                 ),
