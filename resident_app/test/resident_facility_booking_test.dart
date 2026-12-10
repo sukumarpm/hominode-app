@@ -475,6 +475,20 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+  testWidgets('expired reservation allows only previous payment reporting', (tester) async {
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: ResidentFacilityBookingActions(
+      bookingId: 'b', uid: 'resident',
+      firestore: _Db({...booking(), 'status': 'pending', 'paymentStatus': 'awaiting_payment',
+        'reservationExpiresAt': Timestamp.fromDate(DateTime.now().subtract(const Duration(minutes: 1)))}),
+    ))));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Booking: Expired'), findsOneWidget);
+    expect(find.text('Report previous payment'), findsOneWidget);
+    expect(find.byType(DirectUpiPaymentCard), findsNothing);
+    expect(find.text('Reschedule'), findsNothing);
+    expect(find.text('Cancel Booking'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
   testWidgets('expired and foreign bookings have no modification controls', (
     tester,
   ) async {
