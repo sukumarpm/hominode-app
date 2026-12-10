@@ -119,7 +119,20 @@ String facilityBookingStatus(Map<String, dynamic> booking, [DateTime? now]) {
       : status;
 }
 
+/// Payment evidence and reservation expiry are independent display states.
+String? facilityPaymentStatus(Map<String, dynamic> booking, {required bool expired}) {
+  final payment = booking['paymentStatus']?.toString();
+  final report = booking['paymentReport'];
+  final reportStatus = report is Map ? report['status'] : null;
+  if (payment == 'paid') return 'paid';
+  if (payment == 'report_rejected' || reportStatus == 'rejected') return 'report_rejected';
+  if (reportStatus == 'reported' || payment == 'payment_reported') return 'payment_reported';
+  if (expired && ['awaiting_payment', 'expired'].contains(payment)) return 'payment_not_reported';
+  return payment;
+}
+
 String facilityStatus(dynamic value) => switch (value) {
+  'payment_not_reported' => 'Not reported',
   'cancellation_requested' => 'Cancellation requested',
   'pending' => 'Pending',
   'confirmed' => 'Confirmed',
