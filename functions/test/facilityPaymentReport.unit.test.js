@@ -60,3 +60,14 @@ test('legacy paid cancellation requests can be confirmed without creating retros
 test('free named-slot bookings can reschedule without payment or financial entries',async()=>{
  const f=await fixture();await f.ref(`amenities/${f.M}`).update({isFree:true,pricePerDay:0,timeSlots:['Morning','Evening']});const b=await f.create({dateMs:f.now()+86400000,timeSlot:'Morning'});await move({db:f.db,auth:auth(f.R),now:f.now,data:{bookingId:b.bookingId,dateMs:f.now()+2*86400000,timeSlot:'Evening'}});const current=await f.read(`bookings/${b.bookingId}`);assert.equal(current.timeSlot,'Evening');assert.equal(current.paymentStatus,'not_required');assert.equal([...f.db.values.keys()].filter(k=>k.startsWith('bills/')).length,0);
 });
+
+test('expired reported hold cannot create a new cancellation request',async()=>{
+ const f=await setup();await f.report();
+ f.clock(Date.parse('2030-01-15T02:00:00Z'));
+ const result=await f.cancel(f.b.bookingId), saved=await f.read(`bookings/${f.b.bookingId}`);
+ assert.equal(result.status,'expired');
+ assert.equal(saved.status,'expired');
+ assert.notEqual(saved.cancellationStatus,'requested');
+ assert.equal(saved.paymentReport.transactionReference,'UTR-123');
+ assert.equal((await f.availability()).dates['2030-01-15'].slots['10:00 AM - 11:00 AM'].available,true);
+});
