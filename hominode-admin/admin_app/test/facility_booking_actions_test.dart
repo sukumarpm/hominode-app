@@ -321,6 +321,16 @@ void main() {
     },
   );
 
+  test('effective expiration respects terminal status and reported payment hold', () {
+    final now = DateTime.utc(2030, 1, 1);
+    final b = <String, dynamic>{'status': 'pending', 'paymentStatus': 'awaiting_payment',
+      'reservationExpiresAt': Timestamp.fromDate(now)};
+    expect(facilityReservationExpired(b, now), isTrue);
+    expect(facilityReservationExpired({...b, 'status': 'cancelled'}, now), isFalse);
+    expect(facilityReservationExpired({...b, 'status': 'expired', 'paymentStatus': 'paid'}, now), isTrue);
+    expect(facilityReservationExpired({...b, 'paymentStatus': 'payment_reported',
+      'bookingStartAt': Timestamp.fromDate(now.add(const Duration(hours: 1)))}, now), isFalse);
+  });
   test('booking date, time slot and plural helpers use fixed formats', () {
     expect(facilityBookingDate('2026-12-09'), '09/12/2026');
     expect(facilityBookingDate('bad'), '');
