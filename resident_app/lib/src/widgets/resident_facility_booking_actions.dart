@@ -212,10 +212,7 @@ class _ResidentFacilityBookingActionsState
       final b = snapshot.data?.data();
       if (b == null) return const Text('Loading booking…');
       final expiry =
-          ((b['paymentStatus'] == 'payment_reported'
-                      ? b['bookingStartAt']
-                      : b['reservationExpiresAt'])
-                  as Timestamp?)
+          (b['reservationExpiresAt'] as Timestamp?)
               ?.toDate();
       final expired = facilityReservationExpired(b);
       if (b['bookingTimeZone'] == null && zoneKey != b['communityId']) {
@@ -254,7 +251,7 @@ class _ResidentFacilityBookingActionsState
             Text(
               '${(b['amountMinor'] as num? ?? (b['price'] as num? ?? 0) * 100) == 0 ? 'Free booking' : 'Paid booking'} · Booking: ${facilityStatus(expired ? 'expired' : facilityBookingStatus(b))} · Payment: ${facilityStatus(facilityPaymentStatus(b, expired: expired))}',
             ),
-            if (expiry != null && b['paymentStatus'] == 'awaiting_payment')
+            if (expiry != null && ['awaiting_payment', 'payment_reported', 'expired'].contains(b['paymentStatus']))
               Text(
                 'Reservation expiry: ${facilityDate(expiry)} (device local time)',
               ),
@@ -304,12 +301,10 @@ class _ResidentFacilityBookingActionsState
             else if (b['cancellationStatus'] != null)
               Text('Cancellation: ${facilityStatus(b['cancellationStatus'])}'),
             if (expired)
-              const Text('Reservation expired. The time slot has been released.'),
-            if (expired && facilityPaymentStatus(b, expired: expired) == 'payment_reported')
-              const Text('Payment report awaiting Admin reconciliation. Verification will not restore the reservation.'),
+              const Text('Reservation expired. The time slot has been released. Please make a new booking. If you already transferred money, contact Community Admin.'),
             if (!expired && b['paymentStatus'] == 'payment_reported')
               const Text(
-                'Reservation retained pending verification until booking start.',
+                'Payment must be verified before the reservation expiry.',
               ),
             if (b['paymentReport'] is Map)
               if (b['paymentStatus'] == 'paid') ...[
@@ -317,7 +312,7 @@ class _ResidentFacilityBookingActionsState
                   Text(
                     'Reported transaction reference: ${b['paymentReport']['transactionReference']}',
                   ),
-              ] else if (expired && facilityPaymentStatus(b, expired: expired) == 'payment_reported')
+              ] else if (expired && facilityPaymentStatus(b, expired: expired) == 'report_expired')
                 Text('Reported transaction reference: ${b['paymentReport']['transactionReference']}')
               else
                 Text(
@@ -326,7 +321,10 @@ class _ResidentFacilityBookingActionsState
             if ((widget.uid ?? FirebaseAuth.instance.currentUser?.uid) ==
                     b['userId'] &&
                 (b['amountMinor'] as num? ?? 0) > 0 &&
-                b['paymentStatus'] != 'paid' &&
+                !expired &&
+                b['status'] == 'pending' &&
+                b['paymentStatus'] == 'awaiting_payment' &&
+                b['cancellationStatus'] != 'requested' &&
                 b['paymentReport'] == null)
               FacilityPaymentCard(
                 bookingId: widget.bookingId,
@@ -334,7 +332,7 @@ class _ResidentFacilityBookingActionsState
                     !expired &&
                     b['status'] == 'pending' &&
                     b['cancellationStatus'] != 'requested',
-                expired: expired,
+                deadline: expiry,
                 invoke: call,
               ),
             if (error.isNotEmpty)
