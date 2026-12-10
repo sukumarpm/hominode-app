@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../models/notification_models.dart';
 import 'admin_service.dart';
+import 'facility_finance.dart';
 import 'notification_firestore_service.dart';
 
 class AmenityService {
@@ -1813,8 +1814,10 @@ class AmenityBookingModel {
     return '$totalMembers people';
   }
 
+  String get effectiveStatus => facilityReservationExpired({...financialData, 'status': status}) ? 'expired' : status.toLowerCase();
+
   Color get statusColor {
-    switch (status.toLowerCase()) {
+    switch (effectiveStatus) {
       case 'confirmed':
       case 'approved':
         return Color(0xFF10B981);
@@ -1832,7 +1835,8 @@ class AmenityBookingModel {
   }
 
   String get statusDisplay {
-    return status[0].toUpperCase() + status.substring(1);
+    final value = effectiveStatus;
+    return value.isEmpty ? 'Unknown' : value[0].toUpperCase() + value.substring(1);
   }
 
   Color get paymentStatusColor {
