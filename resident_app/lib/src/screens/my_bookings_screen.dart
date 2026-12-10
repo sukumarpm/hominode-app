@@ -75,18 +75,21 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
             // Tab selector
             Container(
               padding: EdgeInsets.all(16.w),
-              child: Row(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
                 children: [
                   _buildTabButton('upcoming'.tr(), 'upcoming'),
-                  SizedBox(width: 4.w),
+                  SizedBox(width: 8.w),
                   _buildTabButton('completed'.tr(), 'completed'),
-                  SizedBox(width: 4.w),
+                  SizedBox(width: 8.w),
                   _buildTabButton('cancelled'.tr(), 'cancelled'),
-                  SizedBox(width: 4.w),
+                  SizedBox(width: 8.w),
                   _buildTabButton('Expired', 'expired'),
-                  SizedBox(width: 4.w),
+                  SizedBox(width: 8.w),
                   _buildTabButton('Rejected', 'rejected'),
-                ],
+                  ],
+                ),
               ),
             ),
             // Bookings list
@@ -176,11 +179,10 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
   Widget _buildTabButton(String label, String value) {
     final isSelected = _selectedTab == value;
 
-    return Expanded(
-      child: GestureDetector(
+    return GestureDetector(
         onTap: () => setState(() => _selectedTab = value),
         child: Container(
-          padding: EdgeInsets.symmetric(vertical: 8.h),
+          padding: EdgeInsets.symmetric(vertical: 10.h, horizontal: 14.w),
           decoration: BoxDecoration(
             color: isSelected
                 ? const Color(0xFF172B4D)
@@ -202,6 +204,8 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
           child: Text(
             label,
             textAlign: TextAlign.center,
+            maxLines: 1,
+            softWrap: false,
             style: TextStyle(
               fontSize: 13.sp,
               fontWeight: FontWeight.w600,
@@ -209,7 +213,6 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
             ),
           ),
         ),
-      ),
     );
   }
 
