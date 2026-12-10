@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'services/facility_finance.dart';
 import 'widgets/facility_booking_actions.dart';
 import 'package:flutter/material.dart';
@@ -1447,6 +1448,16 @@ class _BookingsCalendarViewState extends State<_BookingsCalendarView> {
     super.initState();
     _selectedDay = _focusedDay;
     _loadBookings();
+    _expiryTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  Timer? _expiryTimer;
+  @override
+  void dispose() {
+    _expiryTimer?.cancel();
+    super.dispose();
   }
 
   Future<void> _loadBookings() async {
