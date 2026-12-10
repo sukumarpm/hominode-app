@@ -1451,7 +1451,7 @@ class AmenityModel {
       }
 
       return 'Owner ₹${ownerPricePerDay!.toStringAsFixed(0)} • '
-          'Tenant / Lease ₹${tenantPricePerDay!.toStringAsFixed(0)}/day';
+          'Tenant / Lease ₹${tenantPricePerDay!.toStringAsFixed(0)}';
     }
 
     if (hasSubscriptionPackages && subscriptionPackages.isNotEmpty) {
@@ -1459,7 +1459,7 @@ class AmenityModel {
       return '₹${firstPackage.value.toStringAsFixed(0)}/${firstPackage.key}';
     }
 
-    return '₹${pricePerDay.toStringAsFixed(0)}/day';
+    return '₹${pricePerDay.toStringAsFixed(0)}';
   }
 
   String get capacityDisplay {
