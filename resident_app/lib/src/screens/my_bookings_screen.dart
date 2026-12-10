@@ -1,3 +1,4 @@
+import 'dart:async';
 import '../widgets/resident_facility_booking_actions.dart';
 // lib/src/screens/my_bookings_screen.dart
 // My Bookings Screen
@@ -23,12 +24,22 @@ class MyBookingsScreen extends StatefulWidget {
 
 class _MyBookingsScreenState extends State<MyBookingsScreen> {
   late Stream<List<Map<String, dynamic>>> _bookingsStream;
-  String _selectedTab = 'upcoming'; // upcoming, completed, cancelled
+  String _selectedTab = 'upcoming';
+  Timer? _expiryTimer;
 
   @override
   void initState() {
     super.initState();
     _bookingsStream = MyBookingsReader().watch();
+    _expiryTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _expiryTimer?.cancel();
+    super.dispose();
   }
 
   List<Map<String, dynamic>> _filterBookings(
@@ -65,10 +76,12 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
               child: Row(
                 children: [
                   _buildTabButton('upcoming'.tr(), 'upcoming'),
-                  SizedBox(width: 8.w),
+                  SizedBox(width: 4.w),
                   _buildTabButton('completed'.tr(), 'completed'),
-                  SizedBox(width: 8.w),
+                  SizedBox(width: 4.w),
                   _buildTabButton('cancelled'.tr(), 'cancelled'),
+                  SizedBox(width: 4.w),
+                  _buildTabButton('Expired', 'expired'),
                 ],
               ),
             ),
@@ -473,6 +486,8 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
         return const Color(0xFFF59E0B);
       case 'cancelled':
         return const Color(0xFFEF4444);
+      case 'expired':
+        return const Color(0xFF64748B);
       default:
         return Colors.grey;
     }
