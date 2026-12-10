@@ -138,12 +138,15 @@ class _ResidentFacilityBookingActionsState
                     onPressed: processing
                         ? null
                         : () async {
-                            update(() => processing = true);
+                            if (reason.text.trim().isEmpty) {
+                              update(() => failure = 'Please enter a cancellation reason.');
+                              return;
+                            }
+                            update(() {
+                              processing = true;
+                              failure = '';
+                            });
                             try {
-                              if (reason.text.trim().isEmpty)
-                                throw const FormatException(
-                                  'Enter a cancellation reason.',
-                                );
                               await call('cancelAmenityBooking', {
                                 'bookingId': widget.bookingId,
                                 'reason': reason.text.trim(),
