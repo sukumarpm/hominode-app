@@ -467,8 +467,7 @@ class _FacilityBookingActionsState extends State<FacilityBookingActions> {
                                     : reference.text.trim(),
                                 'receivedAtMs': at,
                                 'paymentReceived': true,
-                                if (mode == 'late_verify')
-                                  'recordLateReceipt': true,
+
                               });
                             } else {
                               if (remaining == null ||
@@ -678,10 +677,7 @@ class _FacilityBookingActionsState extends State<FacilityBookingActions> {
         return const SizedBox.shrink();
       }
       final expiry =
-          ((b['paymentStatus'] == 'payment_reported'
-                      ? b['bookingStartAt']
-                      : b['reservationExpiresAt'])
-                  as Timestamp?)
+          (b['reservationExpiresAt'] as Timestamp?)
               ?.toDate();
       final expired = facilityReservationExpired(b);
       Widget body(int? refunded) {
@@ -721,17 +717,8 @@ class _FacilityBookingActionsState extends State<FacilityBookingActions> {
               busy ? null : () => run('cancel', b, remaining),
               destructive: true,
             ),
-          if (b['facilityFinancialVersion'] == 1 &&
-              (b['amountMinor'] as num? ?? 0) > 0 &&
-              b['paymentStatus'] != 'paid' &&
-              (b['status'] == 'expired' ||
-                  b['status'] == 'cancelled' ||
-                  expired))
-            _action(
-              'Record late receipt',
-              busy ? null : () => run('late_verify', b, remaining),
-            ),
-          if (b['paymentReport'] != null && b['paymentStatus'] != 'paid')
+
+          if (!expired && b['paymentReport'] != null && b['paymentStatus'] != 'paid' && b['status'] == 'pending')
             _action(
               'Reject report',
               busy ? null : () => run('reject', b, remaining),
@@ -805,7 +792,7 @@ class _FacilityBookingActionsState extends State<FacilityBookingActions> {
                       ),
                     ],
                   ),
-                  if (expiry != null && b['paymentStatus'] == 'awaiting_payment')
+                  if (expiry != null && ['awaiting_payment', 'payment_reported', 'expired'].contains(b['paymentStatus']))
                     _kv(
                       'Reservation expiry',
                       '${facilityDate(expiry)} (device local time)',
