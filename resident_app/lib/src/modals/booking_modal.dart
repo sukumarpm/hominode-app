@@ -525,7 +525,9 @@ class _BookingModalState extends State<BookingModal> {
                     Icons.schedule,
                     'Payment deadline',
                     'Complete payment and submit payment details within '
-                        '3 hours or before the booking starts, whichever comes first.',
+                        '3 hours or before the booking starts, whichever comes first.\n\n'
+                        'If you miss this deadline, your reservation will expire, '
+                        'the slot will be released, and you will need to make a new booking.',
                   ),
                   const SizedBox(height: 16),
                   _reservationSection(
