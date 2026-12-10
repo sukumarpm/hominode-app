@@ -342,6 +342,16 @@ void main() {
     await tester.tap(find.text('Cancel Booking'));
     await tester.pumpAndSettle();
     expect(find.textContaining('non-refundable'), findsNothing);
+    await tester.tap(find.text('Confirm cancellation'));
+    await tester.pumpAndSettle();
+    expect(find.text('Please enter a cancellation reason.'), findsOneWidget);
+    expect(find.textContaining('FormatException'), findsNothing);
+    expect(calls, isEmpty);
+    await tester.enterText(find.byType(TextField), '   ');
+    await tester.tap(find.text('Confirm cancellation'));
+    await tester.pumpAndSettle();
+    expect(find.text('Please enter a cancellation reason.'), findsOneWidget);
+    expect(calls, isEmpty);
     await tester.enterText(find.byType(TextField), 'Unable to attend');
     await tester.tap(find.text('Confirm cancellation'));
     await tester.pumpAndSettle();
