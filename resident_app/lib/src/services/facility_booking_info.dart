@@ -98,7 +98,17 @@ List<Map<String, dynamic>> statementFacilityRefunds(
   return rows.values.toList();
 }
 
+/// Display-only status; the underlying reservation remains active until Admin acts.
+String facilityBookingStatus(Map<String, dynamic> booking) {
+  final status = (booking['status']?.toString() ?? 'pending').trim().toLowerCase();
+  return booking['cancellationStatus'] == 'requested' &&
+          ['pending', 'approved', 'confirmed'].contains(status)
+      ? 'cancellation_requested'
+      : status;
+}
+
 String facilityStatus(dynamic value) => switch (value) {
+  'cancellation_requested' => 'Cancellation requested',
   'pending' => 'Pending',
   'confirmed' => 'Confirmed',
   'approved' => 'Approved',
