@@ -258,7 +258,7 @@ class _ResidentFacilityBookingActionsState
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              '${(b['amountMinor'] as num? ?? (b['price'] as num? ?? 0) * 100) == 0 ? 'Free booking' : 'Paid booking'} · Booking: ${facilityStatus(expired ? 'expired' : b['status'])} · Payment: ${facilityStatus(expired ? 'expired' : b['paymentStatus'])}',
+              '${(b['amountMinor'] as num? ?? (b['price'] as num? ?? 0) * 100) == 0 ? 'Free booking' : 'Paid booking'} · Booking: ${facilityStatus(expired ? 'expired' : facilityBookingStatus(b))} · Payment: ${facilityStatus(expired ? 'expired' : b['paymentStatus'])}',
             ),
             if (expiry != null && b['paymentStatus'] == 'awaiting_payment')
               Text(
@@ -305,7 +305,9 @@ class _ResidentFacilityBookingActionsState
                   ),
                 ],
               ),
-            if (b['cancellationStatus'] != null)
+            if (facilityBookingStatus(b) == 'cancellation_requested')
+              const Text('Awaiting Community Admin confirmation.')
+            else if (b['cancellationStatus'] != null)
               Text('Cancellation: ${facilityStatus(b['cancellationStatus'])}'),
             if (b['paymentStatus'] == 'payment_reported')
               const Text(
