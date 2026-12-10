@@ -159,7 +159,6 @@ class _BookingModalState extends State<BookingModal> {
     setState(() {
       _isCheckingAvailability = true;
       _availabilityVerified = false;
-      _selectedTimeSlot = null;
       _availableSlots = [];
       _slotAvailability = {};
     });
@@ -243,6 +242,9 @@ class _BookingModalState extends State<BookingModal> {
         _availableSlots = availableSlots;
         _slotAvailability = availability;
         _availabilityVerified = availabilityVerified;
+        if (availabilityVerified && !availableSlots.contains(_selectedTimeSlot)) {
+          _selectedTimeSlot = null;
+        }
         _isCheckingAvailability = false;
       });
 
@@ -256,7 +258,6 @@ class _BookingModalState extends State<BookingModal> {
           _availabilityVerified = false;
           _availableSlots = [];
           _slotAvailability = {};
-          _selectedTimeSlot = null;
           _isCheckingAvailability = false;
         });
       }
@@ -584,7 +585,7 @@ class _BookingModalState extends State<BookingModal> {
             SnackBar(
               content: Text(
                 payable > 0
-                    ? 'Reservation awaiting Community Admin payment verification. Check My Bookings for the amount and expiry.'
+                    ? 'Reservation created. Complete and report payment before the deadline in My Bookings.'
                     : 'Free booking confirmed.',
               ),
               backgroundColor: Colors.green,
