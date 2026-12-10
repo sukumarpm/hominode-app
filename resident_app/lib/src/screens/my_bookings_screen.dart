@@ -335,7 +335,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
             context,
           ).showSnackBar(SnackBar(content: Text(message)));
         },
-        builder: (context, current, actions) {
+        detailsBuilder: (context, current, actions, footer) {
           final booking = {...original, ...current};
           final displayStatus = facilityBookingStatus(booking);
           final date =
@@ -374,7 +374,8 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
                               booking['amenityName'] ?? 'Amenity',
                               style: TextStyle(
                                 fontSize: 18.sp,
-                                fontWeight: FontWeight.w600,
+                                fontWeight: FontWeight.w700,
+                                color: Theme.of(context).colorScheme.onSurface,
                               ),
                             ),
                             Container(
@@ -405,27 +406,32 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
                   ),
                   SizedBox(height: 24.h),
                   actions,
-                  // Details
-                  _buildDetailRow(
-                    'Date',
-                    _bookingDateLabel(booking, date),
+                  const Divider(height: 28),
+                  Text('Booking details',
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+                  SizedBox(height: 12.h),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: _buildDetailRow('Date', _bookingDateLabel(booking, date))),
+                      SizedBox(width: 12.w),
+                      Expanded(child: _buildDetailRow('Time Slot', facilityTimeSlot(booking['timeSlot']?.toString() ?? 'Not specified'))),
+                    ],
                   ),
-                  _buildDetailRow(
-                    'Time Slot',
-                    facilityTimeSlot(booking['timeSlot']?.toString() ?? 'Not specified'),
-                  ),
-                  _buildDetailRow(
-                    'Number of People',
-                    facilityPeopleLabel(booking['numberOfPeople']),
-                  ),
-                  _buildDetailRow(
-                    'Booking Type',
-                    booking['bookingType'] ?? 'Daily',
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: _buildDetailRow('Number of People', facilityPeopleLabel(booking['numberOfPeople']))),
+                      SizedBox(width: 12.w),
+                      Expanded(child: _buildDetailRow('Booking Type', booking['bookingType'] == 'daily' || booking['bookingType'] == null ? 'Single booking' : facilityStatus(booking['bookingType']))),
+                    ],
                   ),
                   if ((booking['notes'] as String?)?.isNotEmpty ?? false)
                     _buildDetailRow('Notes', booking['notes'] ?? ''),
                   _buildDetailRow('Booked On', _formatDateTime(created)),
-                  SizedBox(height: 20.h),
+                  const Divider(height: 24),
+                  footer,
+                  SizedBox(height: 12.h),
                   SizedBox(
                     width: double.infinity,
                     child: ElevatedButton(
@@ -469,7 +475,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
           SizedBox(height: 4.h),
           Text(
             value,
-            style: TextStyle(fontSize: 14.sp, fontWeight: FontWeight.w500),
+            style: TextStyle(fontSize: 14.sp, fontWeight: FontWeight.w600, color: Theme.of(context).colorScheme.onSurface),
           ),
         ],
       ),

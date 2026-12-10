@@ -17,10 +17,12 @@ class ResidentFacilityBookingActions extends StatefulWidget {
     this.onCompleted,
     this.builder,
     this.showAmount = true,
+    this.detailsBuilder,
   });
   final void Function(String message)? onCompleted;
   final Widget Function(BuildContext, Map<String, dynamic>, Widget)? builder;
   final bool showAmount;
+  final Widget Function(BuildContext, Map<String, dynamic>, Widget, Widget)? detailsBuilder;
   final String bookingId;
   final FirebaseFirestore? firestore;
   final String? uid;
@@ -248,25 +250,59 @@ class _ResidentFacilityBookingActionsState
           ['pending', 'approved', 'confirmed'].contains(b['status']) &&
           b['cancellationStatus'] != 'requested';
       Widget body(num? refunded) {
+        final compact = widget.detailsBuilder != null;
+        final amount = b['amountMinor'] as num? ?? (b['price'] as num? ?? 0) * 100;
+        final payment = facilityPaymentStatus(b, expired: expired);
         final content = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
+            if (!compact)
+              Text(
               '${(b['amountMinor'] as num? ?? (b['price'] as num? ?? 0) * 100) == 0 ? 'Free booking' : 'Paid booking'} · Booking: ${facilityStatus(expired ? 'expired' : facilityBookingStatus(b))} · Payment: ${facilityStatus(facilityPaymentStatus(b, expired: expired))}',
             ),
+            if (compact) ...[
+              if (widget.showAmount && amount > 0)
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF0E4778),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Booking amount',
+                        style: TextStyle(color: Colors.white)),
+                      const SizedBox(height: 4),
+                      Text(facilityMoney(amount).replaceFirst(RegExp(r'\.00$'), ''),
+                        style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold)),
+                    ],
+                  ),
+                ),
+              const SizedBox(height: 12),
+              Text('Payment status',
+                style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold)),
+              const SizedBox(height: 4),
+              Text(payment == 'payment_reported' && expired
+                ? 'Payment reported — reconciliation required'
+                : facilityStatus(payment),
+                style: TextStyle(color: Theme.of(context).colorScheme.onSurface)),
+              const SizedBox(height: 8),
+            ],
             if (expiry != null && b['paymentStatus'] == 'awaiting_payment')
               Text(
                 'Reservation expiry: ${facilityDate(expiry)} (device local time)',
               ),
             if ((b['amountMinor'] as num? ?? (b['price'] as num? ?? 0) * 100) >
                     0 &&
-                (widget.showAmount || b['paymentStatus'] == 'paid'))
+                ((!compact && widget.showAmount) || b['paymentStatus'] == 'paid'))
               Text(
-                '${widget.showAmount ? 'Booking amount: ${facilityMoney(b['amountMinor'] as num? ?? (b['price'] as num? ?? 0) * 100)}' : ''}${widget.showAmount && b['paymentStatus'] == 'paid' ? ' · ' : ''}${b['paymentStatus'] == 'paid' ? 'Exceptional refunds: ${refunded == null ? 'Unavailable' : facilityMoney(refunded)}' : ''}',
+                '${!compact && widget.showAmount ? 'Booking amount: ${facilityMoney(b['amountMinor'] as num? ?? (b['price'] as num? ?? 0) * 100)}' : ''}${!compact && widget.showAmount && b['paymentStatus'] == 'paid' ? ' · ' : ''}${b['paymentStatus'] == 'paid' ? 'Exceptional refunds: ${refunded == null ? 'Unavailable' : facilityMoney(refunded)}' : ''}',
               ),
             if (b['paymentStatus'] == 'paid' && b['paymentMethod'] != null)
               Text('Payment method: ${facilityStatus(b['paymentMethod'])}'),
-            if (eligible)
+            if (!compact && eligible)
               Row(
                 children: [
                   Expanded(
@@ -311,7 +347,16 @@ class _ResidentFacilityBookingActionsState
               const Text(
                 'Reservation retained pending verification until booking start.',
               ),
-            if (b['paymentReport'] is Map)
+            if (compact && b['paymentReport'] is Map) ...[
+              const SizedBox(height: 12),
+              Text('Payment report', style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold)),
+              Text(facilityStatus(b['paymentReport']['status'])),
+              if (b['paymentReport']['transactionReference'] != null) ...[
+                const SizedBox(height: 8),
+                Text('Transaction reference', style: Theme.of(context).textTheme.bodySmall),
+                SelectableText(b['paymentReport']['transactionReference'].toString()),
+              ],
+            ] else if (b['paymentReport'] is Map)
               if (b['paymentStatus'] == 'paid') ...[
                 if (b['paymentReport']['transactionReference'] != null)
                   Text(
@@ -341,7 +386,42 @@ class _ResidentFacilityBookingActionsState
               Text(error, style: const TextStyle(color: Colors.red)),
           ],
         );
-        return widget.builder?.call(context, b, content) ?? content;
+        final footer = !eligible ? const SizedBox.shrink() : Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.red.shade700,
+                        side: BorderSide(color: Colors.red.shade700),
+                        minimumSize: const Size(0, 48),
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                      ),
+                      onPressed: busy ? null : () => act(b, false),
+                      child: const Text('Cancel Booking', textAlign: TextAlign.center),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 48),
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                      ),
+                      onPressed:
+                          busy ||
+                              ((b['amountMinor'] as num? ??
+                                          (b['price'] as num? ?? 0) * 100) >
+                                      0 &&
+                                  b['paymentStatus'] != 'paid')
+                          ? null
+                          : () => act(b, true),
+                      child: const Text('Reschedule', textAlign: TextAlign.center),
+                    ),
+                  ),
+                ],
+              );
+        return widget.detailsBuilder?.call(context, b, content, footer) ??
+            widget.builder?.call(context, b, content) ?? content;
       }
 
       if (b['facilityTransactionId'] == null) return body(0);
