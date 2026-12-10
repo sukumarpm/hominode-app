@@ -691,7 +691,7 @@ class _FacilityBookingActionsState extends State<FacilityBookingActions> {
         final report = b['paymentReport'] is Map
             ? Map<String, dynamic>.from(b['paymentReport'] as Map)
             : null;
-        final paymentKey = b['paymentStatus'] == 'paid' ? 'paid' : expired ? 'expired' : b['paymentStatus'];
+        final paymentKey = facilityPaymentStatus(b, expired: expired);
         final reportedAt = _millis(report?['reportedAtMs']);
         final verifiedAt = _millis(b['paymentVerifiedAt']);
         final cancellationReason = b['cancellationReason']?.toString().trim();
