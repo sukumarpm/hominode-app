@@ -53,13 +53,14 @@ String? facilityPaymentStatus(Map<String, dynamic> booking, {required bool expir
   final reportStatus = report is Map ? report['status'] : null;
   if (payment == 'paid') return 'paid';
   if (payment == 'report_rejected' || reportStatus == 'rejected') return 'report_rejected';
-  if (reportStatus == 'reported' || payment == 'payment_reported') return 'payment_reported';
+  if (reportStatus == 'reported' || payment == 'payment_reported') return expired ? 'report_expired' : 'payment_reported';
   if (expired && ['awaiting_payment', 'expired'].contains(payment)) return 'payment_not_reported';
   return payment;
 }
 
 String facilityStatus(dynamic value) => switch (value) {
   'payment_not_reported' => 'Not reported',
+  'report_expired' => 'Reported — not verified before expiry',
   'pending' => 'Pending',
   'confirmed' => 'Confirmed',
   'approved' => 'Approved',
@@ -132,15 +133,12 @@ String facilityPaymentMethod(dynamic value) {
 
 String facilityPeople(int count) => count == 1 ? '1 person' : '$count people';
 
-/// Mirrors the Admin eligibility rule: reported payments hold the reservation
-/// until booking start; otherwise the payment deadline applies.
+/// Unverified reservations expire at the stored deadline, even if reported.
 bool facilityReservationExpired(Map<String, dynamic> b, [DateTime? now]) {
   final status = b['status']?.toString().toLowerCase();
   if (status == 'expired') return true;
   if (status != null && !['pending', 'approved', 'confirmed'].contains(status)) return false;
-  final raw = b['paymentStatus'] == 'payment_reported'
-      ? b['bookingStartAt']
-      : b['reservationExpiresAt'];
+  final raw = b['reservationExpiresAt'];
   if (!['awaiting_payment', 'payment_reported'].contains(b['paymentStatus']) ||
       raw is! Timestamp) {
     return false;
