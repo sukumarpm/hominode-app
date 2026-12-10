@@ -46,7 +46,20 @@ String facilityReportText(dynamic raw) {
       : 'Gross collections: ${facilityMoney(v['grossReceivedMinor'] as int)} · Facility refunds: ${facilityMoney(v['facilityRefundsMinor'] as int)} · Net collections: ${facilityMoney(v['netCollectionsMinor'] as int)}';
 }
 
+/// Payment evidence and reservation expiry are independent display states.
+String? facilityPaymentStatus(Map<String, dynamic> booking, {required bool expired}) {
+  final payment = booking['paymentStatus']?.toString();
+  final report = booking['paymentReport'];
+  final reportStatus = report is Map ? report['status'] : null;
+  if (payment == 'paid') return 'paid';
+  if (payment == 'report_rejected' || reportStatus == 'rejected') return 'report_rejected';
+  if (reportStatus == 'reported' || payment == 'payment_reported') return 'payment_reported';
+  if (expired && ['awaiting_payment', 'expired'].contains(payment)) return 'payment_not_reported';
+  return payment;
+}
+
 String facilityStatus(dynamic value) => switch (value) {
+  'payment_not_reported' => 'Not reported',
   'pending' => 'Pending',
   'confirmed' => 'Confirmed',
   'approved' => 'Approved',
