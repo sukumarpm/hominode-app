@@ -489,6 +489,24 @@ void main() {
     expect(find.text('Cancel Booking'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
+  testWidgets('expired booking with late report preserves independent payment status', (tester) async {
+    final b = {...booking(), 'status': 'expired', 'paymentStatus': 'awaiting_payment',
+      'paymentReport': {'status': 'reported', 'transactionReference': 'late-reference'}};
+    expect(facilityPaymentStatus(b, expired: true), 'payment_reported');
+    expect(facilityPaymentStatus({...b, 'paymentStatus': 'paid'}, expired: true), 'paid');
+    expect(facilityPaymentStatus({...b, 'paymentStatus': 'report_rejected'}, expired: true), 'report_rejected');
+    expect(facilityPaymentStatus({...b, 'paymentReport': null}, expired: true), 'payment_not_reported');
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: ResidentFacilityBookingActions(
+      bookingId: 'b', uid: 'resident', firestore: _Db(b),
+    ))));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Booking: Expired'), findsOneWidget);
+    expect(find.textContaining('Payment: Payment reported'), findsOneWidget);
+    expect(find.textContaining('Payment: Expired'), findsNothing);
+    expect(find.text('Reported transaction reference: late-reference'), findsOneWidget);
+    expect(find.byType(FacilityPaymentCard), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
   testWidgets('expired and foreign bookings have no modification controls', (
     tester,
   ) async {
