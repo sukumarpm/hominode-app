@@ -99,7 +99,19 @@ List<Map<String, dynamic>> statementFacilityRefunds(
 }
 
 /// Display-only status; the underlying reservation remains active until Admin acts.
-String facilityBookingStatus(Map<String, dynamic> booking) {
+bool facilityReservationExpired(Map<String, dynamic> booking, [DateTime? now]) {
+  final status = booking['status']?.toString().toLowerCase();
+  if (status == 'expired') return true;
+  if (!['pending', 'approved', 'confirmed'].contains(status)) return false;
+  final payment = booking['paymentStatus'];
+  if (!['awaiting_payment', 'payment_reported'].contains(payment)) return false;
+  final raw = booking[payment == 'payment_reported' ? 'bookingStartAt' : 'reservationExpiresAt'];
+  final deadline = raw is Timestamp ? raw.toDate() : raw is DateTime ? raw : null;
+  return deadline != null && !deadline.isAfter(now ?? DateTime.now());
+}
+
+String facilityBookingStatus(Map<String, dynamic> booking, [DateTime? now]) {
+  if (facilityReservationExpired(booking, now)) return 'expired';
   final status = (booking['status']?.toString() ?? 'pending').trim().toLowerCase();
   return booking['cancellationStatus'] == 'requested' &&
           ['pending', 'approved', 'confirmed'].contains(status)
