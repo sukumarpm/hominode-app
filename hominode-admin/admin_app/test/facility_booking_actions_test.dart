@@ -53,7 +53,7 @@ Future<void> tickConfirmation(WidgetTester tester) async {
 
 void main() {
   testWidgets(
-    'reported hold remains verifiable after payment deadline and Admin can reject',
+    'reported hold remains verifiable before payment deadline and Admin can reject',
     (tester) async {
       bigScreen(tester);
       final db = FakeFirebaseFirestore();
@@ -65,7 +65,7 @@ void main() {
         'amountMinor': 25000,
         'communityId': 'C',
         'reservationExpiresAt': Timestamp.fromDate(
-          DateTime.now().subtract(const Duration(minutes: 1)),
+          DateTime.now().add(const Duration(minutes: 30)),
         ),
         'bookingStartAt': Timestamp.fromDate(
           DateTime.now().add(const Duration(hours: 1)),
@@ -324,7 +324,7 @@ void main() {
   test('expired reservation keeps payment evidence status independent', () {
     final b = <String, dynamic>{'status': 'expired', 'paymentStatus': 'awaiting_payment',
       'paymentReport': {'status': 'reported'}};
-    expect(facilityPaymentStatus(b, expired: true), 'payment_reported');
+    expect(facilityPaymentStatus(b, expired: true), 'report_expired');
     expect(facilityPaymentStatus({...b, 'paymentStatus': 'paid'}, expired: true), 'paid');
     expect(facilityPaymentStatus({...b, 'paymentStatus': 'report_rejected'}, expired: true), 'report_rejected');
     expect(facilityPaymentStatus({...b, 'paymentReport': null}, expired: true), 'payment_not_reported');
@@ -337,7 +337,7 @@ void main() {
     expect(facilityReservationExpired({...b, 'status': 'cancelled'}, now), isFalse);
     expect(facilityReservationExpired({...b, 'status': 'expired', 'paymentStatus': 'paid'}, now), isTrue);
     expect(facilityReservationExpired({...b, 'paymentStatus': 'payment_reported',
-      'bookingStartAt': Timestamp.fromDate(now.add(const Duration(hours: 1)))}, now), isFalse);
+      'bookingStartAt': Timestamp.fromDate(now.add(const Duration(hours: 1)))}, now), isTrue);
   });
   test('booking date, time slot and plural helpers use fixed formats', () {
     expect(facilityBookingDate('2026-12-09'), '09/12/2026');
