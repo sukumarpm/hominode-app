@@ -683,13 +683,7 @@ class _FacilityBookingActionsState extends State<FacilityBookingActions> {
                       : b['reservationExpiresAt'])
                   as Timestamp?)
               ?.toDate();
-      final expired =
-          [
-            'awaiting_payment',
-            'payment_reported',
-          ].contains(b['paymentStatus']) &&
-          expiry != null &&
-          !expiry.isAfter(DateTime.now());
+      final expired = facilityReservationExpired(b);
       Widget body(int? refunded) {
         final remaining = refunded == null
             ? null
@@ -697,7 +691,7 @@ class _FacilityBookingActionsState extends State<FacilityBookingActions> {
         final report = b['paymentReport'] is Map
             ? Map<String, dynamic>.from(b['paymentReport'] as Map)
             : null;
-        final paymentKey = expired ? 'expired' : b['paymentStatus'];
+        final paymentKey = b['paymentStatus'] == 'paid' ? 'paid' : expired ? 'expired' : b['paymentStatus'];
         final reportedAt = _millis(report?['reportedAtMs']);
         final verifiedAt = _millis(b['paymentVerifiedAt']);
         final cancellationReason = b['cancellationReason']?.toString().trim();
@@ -721,7 +715,7 @@ class _FacilityBookingActionsState extends State<FacilityBookingActions> {
               busy ? null : () => run('verify', b, remaining),
               primary: true,
             ),
-          if (['pending', 'confirmed', 'approved'].contains(b['status']))
+          if ((!expired || b['cancellationStatus'] == 'requested') && ['pending', 'confirmed', 'approved'].contains(b['status']))
             _action(
               'Cancel booking',
               busy ? null : () => run('cancel', b, remaining),
