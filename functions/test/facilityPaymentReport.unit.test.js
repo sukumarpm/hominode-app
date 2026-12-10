@@ -8,14 +8,27 @@ test('server preparation uses trusted amount, community and stable reference',as
  const f=await setup();await f.ref(`communityPaymentConfigs/${f.C}`).set({directUpi:{enabled:true,vpa:'community@upi',payeeName:'Community'}});
  const args={db:f.db,auth:auth(f.R),now:f.now,data:{bookingId:f.b.bookingId}};const a=await prepare(args),b=await prepare(args);assert.equal(a.paymentReference,b.paymentReference);const u=new URL(a.paymentUri);assert.equal(u.searchParams.get('am'),'250.00');assert.equal(u.searchParams.get('pa'),'community@upi');await assert.rejects(prepare({...args,auth:auth('foreign')}));
 });
-test('timely report cannot extend the hard deadline; capacity releases at exact expiry',async()=>{
- const f=await setup();await f.report();const original=await f.read(`bookings/${f.b.bookingId}`);
- f.clock(f.b.reservationExpiresAtMs-1);await f.report();assert.equal((await f.availability()).dates['2030-01-15'].slots['10:00 AM - 11:00 AM'].available,false);
- f.clock(f.b.reservationExpiresAtMs);await assert.rejects(f.report(),/expired/);
- await assert.rejects(reject({db:f.db,auth:auth(f.A),now:f.now,data:{bookingId:f.b.bookingId,reason:'Not received'}}),/expired/);
- assert.equal((await f.read(`bookings/${f.b.bookingId}`)).paymentReport.reportedAtMs,original.paymentReport.reportedAtMs);
+test('timely payment report protects capacity after three hours and permits Admin verification',async()=>{
+ const f=await fixture();f.clock(f.now()-7200000);const b=await f.create();
+ const args={db:f.db,auth:auth(f.R),now:f.now,data:{bookingId:b.bookingId,transactionReference:'UTR-123'}};
+ await report(args);
+ const original=await f.read(`bookings/${b.bookingId}`);
+ f.clock(b.reservationExpiresAtMs+60000);
+ const expired=await f.expire(b.bookingId);
+ assert.equal(expired.changed,false);
+ assert.equal((await f.read(`bookings/${b.bookingId}`)).status,'pending');
+ assert.equal((await f.availability()).dates['2030-01-15'].slots['10:00 AM - 11:00 AM'].available,false);
+ assert.equal((await report(args)).alreadyReported,true);
+ assert.equal((await f.read(`bookings/${b.bookingId}`)).paymentReport.reportedAtMs,original.paymentReport.reportedAtMs);
+ await f.verify(b.bookingId);
+ assert.equal((await f.read(`bookings/${b.bookingId}`)).status,'confirmed');
+});
+test('Admin can reject a reported payment after three hours and release the slot',async()=>{
+ const f=await fixture();f.clock(f.now()-7200000);const b=await f.create();
+ await report({db:f.db,auth:auth(f.R),now:f.now,data:{bookingId:b.bookingId,transactionReference:'UTR-123'}});
+ f.clock(b.reservationExpiresAtMs+60000);
+ await reject({db:f.db,auth:auth(f.A),now:f.now,data:{bookingId:b.bookingId,reason:'Not received'}});
  assert.equal((await f.availability()).dates['2030-01-15'].slots['10:00 AM - 11:00 AM'].available,true);
- await assert.rejects(f.verify(f.b.bookingId),/reconciliation/);assert.equal([...f.db.values.keys()].filter(k=>k.startsWith('bills/')).length,0);
 });
 test('late reports and verification are blocked at deadline and 100ms after it',async()=>{
  for(const delta of [0,100]){
