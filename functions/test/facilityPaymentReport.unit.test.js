@@ -12,6 +12,7 @@ test('timely report cannot extend the hard deadline; capacity releases at exact 
  const f=await setup();await f.report();const original=await f.read(`bookings/${f.b.bookingId}`);
  f.clock(f.b.reservationExpiresAtMs-1);await f.report();assert.equal((await f.availability()).dates['2030-01-15'].slots['10:00 AM - 11:00 AM'].available,false);
  f.clock(f.b.reservationExpiresAtMs);await assert.rejects(f.report(),/expired/);
+ await assert.rejects(reject({db:f.db,auth:auth(f.A),now:f.now,data:{bookingId:f.b.bookingId,reason:'Not received'}}),/expired/);
  assert.equal((await f.read(`bookings/${f.b.bookingId}`)).paymentReport.reportedAtMs,original.paymentReport.reportedAtMs);
  assert.equal((await f.availability()).dates['2030-01-15'].slots['10:00 AM - 11:00 AM'].available,true);
  await assert.rejects(f.verify(f.b.bookingId),/reconciliation/);assert.equal([...f.db.values.keys()].filter(k=>k.startsWith('bills/')).length,0);
