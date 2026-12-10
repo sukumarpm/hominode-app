@@ -55,9 +55,9 @@ async function verifyFacilityPaymentCore({db, auth, data, now = Date.now}) {
       return retrySettlement(db, tx, existing, request);
     }
     const terminal = ['cancelled','canceled','expired','rejected'].includes(booking.status);
-    const late = terminal || data.receivedAtMs>reservation.expiresAt(booking) || reservation.expired(booking, nowMs) || reservation.startOfBooking(booking,booking.bookingTimeZone)<=nowMs;
+    const late = terminal || data.receivedAtMs>=reservation.expiresAt(booking) || reservation.expired(booking, nowMs) || reservation.startOfBooking(booking,booking.bookingTimeZone)<=nowMs;
     if(data.recordLateReceipt!==undefined&&typeof data.recordLateReceipt!=='boolean')fail('Invalid late receipt confirmation.','invalid-argument');
-    if(late&&data.recordLateReceipt!==true){if(!terminal && (reservation.expired(booking,nowMs)||reservation.startOfBooking(booking,booking.bookingTimeZone)<=nowMs)){tx.update(bookingRef,{status:'expired',updatedAt:FieldValue.serverTimestamp()});return {unavailable:true};}reconciliation();}
+    if(late){if(!terminal && (reservation.expired(booking,nowMs)||reservation.startOfBooking(booking,booking.bookingTimeZone)<=nowMs)){tx.update(bookingRef,{status:'expired',updatedAt:FieldValue.serverTimestamp()});return {unavailable:true};}reconciliation();}
     if (!late && (booking.status !== 'pending' || !['awaiting_payment','payment_reported'].includes(booking.paymentStatus))) {
       if (['cancelled', 'canceled', 'expired', 'rejected'].includes(booking.status)) return {unavailable: true};
       fail('Reservation is not awaiting payment.');
@@ -122,7 +122,8 @@ async function verifyFacilityPaymentCore({db, auth, data, now = Date.now}) {
       sourceId: recordRef.id, sourceState: data.paymentMethod === 'upi' ? 'approved' : 'received', method: data.paymentMethod},
       entries: [{bill, billId, ref: billRef, outstandingAmountMinor: booking.amountMinor}], history, recordRef,
       uid: actor.uid, nowMs, beforeWrites: () => {
-        if (!late && (reservation.expired(booking, reservation.trustedNow(now)) || reservation.startOfBooking(booking,booking.bookingTimeZone)<=reservation.trustedNow(now))) reconciliation();
+        const checkMs = reservation.trustedNow(now);
+        if (reservation.expired(booking, checkMs) || reservation.startOfBooking(booking,booking.bookingTimeZone)<=checkMs) reconciliation();
       }, newBill: {ref: billRef, data: bill}, facilityVerification,
       ...(data.paymentMethod !== 'cash' ? {bankCreditGuard: {
         ref: db.collection('communityBankCreditGuardsV2').doc(`bank_credit_v2_${hash([communityId, reference])}`),
