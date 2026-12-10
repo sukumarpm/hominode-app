@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:hominode_time/community_time.dart';
+import 'facility_booking_info.dart';
 
 DateTime? bookingInstant(Object? value) => value is Timestamp
     ? value.toDate()
@@ -14,7 +15,8 @@ String bookingCategory(Map<String, dynamic> booking, DateTime now) {
   if (['cancelled', 'canceled', 'rejected'].contains(status)) {
     return 'cancelled';
   }
-  if (['completed', 'expired'].contains(status)) return 'completed';
+  if (facilityReservationExpired(booking, now)) return 'expired';
+  if (status == 'completed') return 'completed';
   final zone = CommunityTime.canonical(booking['bookingTimeZone'] as String?);
   final date = bookingInstant(booking['date']);
   if (date == null) throw const FormatException('Booking date is missing.');
