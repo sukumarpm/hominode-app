@@ -20,7 +20,7 @@ test('free bookings confirm with no financial records; paid bookings hold withou
   await f.ref(`amenities/${f.M}`).update({isFree:false});
   const paid=await f.create();
   assert.equal(paid.status,'pending'); assert.equal(paid.paymentStatus,'awaiting_payment');
-  assert.equal(paid.reservationExpiresAtMs,f.now()+3600000);
+  assert.equal(paid.reservationExpiresAtMs,Math.min(f.now()+10800000,Date.parse('2030-01-15T02:00:00Z')));
   assert.equal(financial(f.db).length,0);
 });
 for(const method of ['cash','bank_transfer','upi']) test(`${method}: atomic paid ad_hoc bill, invoice, receipt and report reconcile`,async()=>{
@@ -64,7 +64,9 @@ test('concurrent verification and different request keys settle once; changed te
   await assert.rejects(f.verify(b.bookingId,{paymentReference:'changed'}),/idempotency_conflict/);
 });
 test('expiry releases capacity without a cleanup job, and near-start holds expire at start',async()=>{
-  const f=await fixture(), b=await f.create();
+  const f=await fixture();f.clock(f.now()-7200000);const b=await f.create();
+  assert.equal(b.reservationExpiresAtMs,f.now()+10800000);
+  f.clock(b.reservationExpiresAtMs-1);
   assert.equal((await f.availability()).dates['2030-01-15'].fullyBooked,true);
   f.clock(b.reservationExpiresAtMs);
   assert.equal((await f.availability()).dates['2030-01-15'].fullyBooked,false);
