@@ -167,6 +167,7 @@ class _FacilityPaymentCardState extends State<FacilityPaymentCard> {
           billId: widget.bookingId,
           flexibleAmountsEnabled: false,
           isFacilityPayment: true,
+          facilityPaymentDeadline: widget.deadline,
           onSubmitProof: () => report(),
           onSubmitPreparedProof: (p) => report(p.callbackReference),
           preparePayment: (id, amount, flexible) async {
