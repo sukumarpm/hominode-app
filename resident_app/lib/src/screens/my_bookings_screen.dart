@@ -47,7 +47,9 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
   ) {
     final now = DateTime.now();
     return bookings
-        .where((booking) => bookingCategory(booking, now) == _selectedTab)
+        .where((booking) => _selectedTab == 'rejected'
+            ? facilityPaymentStatus(booking, expired: facilityReservationExpired(booking)) == 'report_rejected'
+            : bookingCategory(booking, now) == _selectedTab)
         .toList();
   }
 
@@ -82,6 +84,8 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
                   _buildTabButton('cancelled'.tr(), 'cancelled'),
                   SizedBox(width: 4.w),
                   _buildTabButton('Expired', 'expired'),
+                  SizedBox(width: 4.w),
+                  _buildTabButton('Rejected', 'rejected'),
                 ],
               ),
             ),
