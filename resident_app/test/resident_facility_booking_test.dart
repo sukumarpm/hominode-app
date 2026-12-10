@@ -354,6 +354,7 @@ void main() {
     (tester) async {
       Map<String, dynamic>? sent;
       final calls = <String>[];
+      bool failAvailability = true;
       await tester.pumpWidget(
         ScreenUtilInit(
           designSize: const Size(800, 600),
@@ -374,6 +375,13 @@ void main() {
                   calls.add(name);
                   if (name == 'getAmenityAvailability') {
                     expect(payload['numberOfPeople'], 3);
+                    if (failAvailability) {
+                      failAvailability = false;
+                      throw FirebaseFunctionsException(
+                        code: 'unavailable',
+                        message: 'UNAVAILABLE',
+                      );
+                    }
                     final key = DateTime.fromMillisecondsSinceEpoch(
                       payload['startDateMs'] as int,
                       isUtc: true,
@@ -401,6 +409,14 @@ void main() {
       expect(calls, ['getAmenityAvailability']);
       final confirm = find.widgetWithText(FilledButton, 'Confirm Rescheduling');
       expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
+      expect(find.textContaining('10:00 AM - 11:00 AM · Not verified'), findsOneWidget);
+      expect(find.textContaining('Unable to check slot availability'), findsOneWidget);
+      final refresh = find.text('Refresh availability');
+      await tester.ensureVisible(refresh);
+      await tester.tap(refresh);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('10:00 AM - 11:00 AM · Available'), findsOneWidget);
+      expect(find.textContaining('Unable to check slot availability'), findsNothing);
       tester
           .widget<CalendarGrid>(find.byType(CalendarGrid))
           .onDateSelected(DateTime(2030, 1, 16));
