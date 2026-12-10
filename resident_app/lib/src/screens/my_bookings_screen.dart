@@ -198,7 +198,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
 
   Widget _buildBookingCard(BuildContext context, Map<String, dynamic> booking) {
     final date = booking['date'] as DateTime;
-    final status = booking['status'] as String;
+    final status = facilityBookingStatus(booking);
     final statusColor = _getStatusColor(status);
 
     return Card(
@@ -257,6 +257,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
                     ),
                   ),
                   Container(
+                    constraints: BoxConstraints(maxWidth: 130.w),
                     padding: EdgeInsets.symmetric(
                       horizontal: 8.w,
                       vertical: 4.h,
@@ -266,7 +267,8 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
                       borderRadius: BorderRadius.circular(6.r),
                     ),
                     child: Text(
-                      status.toUpperCase(),
+                      facilityStatus(status).toUpperCase(),
+                      textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 11.sp,
                         fontWeight: FontWeight.w600,
@@ -322,6 +324,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
         },
         builder: (context, current, actions) {
           final booking = {...original, ...current};
+          final displayStatus = facilityBookingStatus(booking);
           final date =
               bookingInstant(current['date']) ?? original['date'] as DateTime;
           final created =
@@ -369,16 +372,16 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
                               ),
                               decoration: BoxDecoration(
                                 color: _getStatusColor(
-                                  booking['status'],
+                                  displayStatus,
                                 ).withOpacity(0.1),
                                 borderRadius: BorderRadius.circular(4.r),
                               ),
                               child: Text(
-                                (booking['status'] as String).toUpperCase(),
+                                facilityStatus(displayStatus).toUpperCase(),
                                 style: TextStyle(
                                   fontSize: 11.sp,
                                   fontWeight: FontWeight.w600,
-                                  color: _getStatusColor(booking['status']),
+                                  color: _getStatusColor(displayStatus),
                                 ),
                               ),
                             ),
@@ -465,6 +468,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
       case 'confirmed':
       case 'completed':
         return const Color(0xFF10B981);
+      case 'cancellation_requested':
       case 'pending':
         return const Color(0xFFF59E0B);
       case 'cancelled':
