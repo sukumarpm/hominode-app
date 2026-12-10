@@ -105,8 +105,8 @@ class _ResidentBookingRescheduleSheetState
       if (mounted && id == request) {
         setState(
           () => error = e is FirebaseFunctionsException
-              ? e.message ?? e.code
-              : e.toString(),
+              ? 'Unable to check slot availability (${e.code}). Please retry.'
+              : 'Unable to check slot availability. Please retry.',
         );
       }
     } finally {
@@ -243,6 +243,8 @@ class _ResidentBookingRescheduleSheetState
                                       ? 'Current reservation'
                                       : loading
                                       ? 'Checking…'
+                                      : availability[s]?['available'] is! bool
+                                      ? 'Not verified'
                                       : selected
                                       ? 'Selected'
                                       : canSelect
