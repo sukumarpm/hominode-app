@@ -404,6 +404,41 @@ class _BookingModalState extends State<BookingModal> {
     }
   }
 
+  Widget _reservationSection(
+    BuildContext context,
+    IconData icon,
+    String title,
+    String message,
+  ) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(icon, size: 22, color: Theme.of(context).colorScheme.primary),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: Theme.of(
+                  context,
+                ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                message,
+                style: Theme.of(
+                  context,
+                ).textTheme.bodySmall?.copyWith(height: 1.5),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
   Future<void> _handleConfirm() async {
     if (!_canConfirm) return;
 
@@ -416,6 +451,7 @@ class _BookingModalState extends State<BookingModal> {
           : amenity?.subscriptionPackages?[_getPackageType()];
       if (payable == null) throw StateError('Facility price unavailable.');
       if (payable > 0) {
+        final payableAmountLabel = _selectedPriceLabel.split('/').first.trim();
         String instructions =
             'Contact Community Admin for payment instructions.';
         try {
@@ -429,7 +465,9 @@ class _BookingModalState extends State<BookingModal> {
               upi['vpa'] is String &&
               upi['payeeName'] is String) {
             instructions =
-                'Community Direct UPI: ${upi['vpa']} · Payee: ${upi['payeeName']}. Contact Admin for other methods.';
+                'Community Direct UPI: ${upi['vpa']}\n'
+                'Payee: ${upi['payeeName']}\n'
+                'Contact Admin for other payment methods.';
           }
         } catch (_) {
           instructions =
@@ -440,8 +478,73 @@ class _BookingModalState extends State<BookingModal> {
           context: context,
           builder: (context) => AlertDialog(
             title: const Text('Paid reservation'),
-            content: Text(
-              'Payable: $_selectedPriceLabel\n$instructions\nCommunity Admin must verify actual payment before confirmation. The reservation expires after 60 minutes or at booking start, whichever is first. Payments are non-refundable by default.',
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.primaryContainer,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Payable amount',
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(
+                                color: Theme.of(context).colorScheme.onPrimary,
+                              ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          payableAmountLabel,
+                          style: Theme.of(context).textTheme.headlineSmall
+                              ?.copyWith(
+                                fontWeight: FontWeight.bold,
+                                color: Theme.of(context).colorScheme.onPrimary,
+                              ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  _reservationSection(
+                    context,
+                    Icons.account_balance_wallet_outlined,
+                    'Payment details',
+                    instructions,
+                  ),
+                  const Divider(height: 24),
+                  _reservationSection(
+                    context,
+                    Icons.schedule,
+                    'Payment deadline',
+                    'Complete payment and submit payment details within '
+                        '3 hours or before the booking starts, whichever comes first.',
+                  ),
+                  const SizedBox(height: 16),
+                  _reservationSection(
+                    context,
+                    Icons.verified_user_outlined,
+                    'Admin verification',
+                    'Once payment details are submitted on time, your slot '
+                        'remains reserved until Admin verification or the booking '
+                        'start time. Admin verification is required for confirmation.',
+                  ),
+                  const SizedBox(height: 16),
+                  _reservationSection(
+                    context,
+                    Icons.info_outline,
+                    'Refund policy',
+                    'Payments are non-refundable by default.',
+                  ),
+                ],
+              ),
             ),
             actions: [
               TextButton(
@@ -450,7 +553,7 @@ class _BookingModalState extends State<BookingModal> {
               ),
               TextButton(
                 onPressed: () => Navigator.pop(context, true),
-                child: const Text('Reserve awaiting payment'),
+                child: const Text('Reserve slot'),
               ),
             ],
           ),
