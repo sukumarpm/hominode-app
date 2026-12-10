@@ -39,16 +39,18 @@ async function reportFacilityPaymentCore({db,auth,data,now=Date.now}){
  if(!reference||reference.length>200)fail('A transaction reference or cash voucher is required.','invalid-argument');
  return db.runTransaction(async tx=>{
   const booking=await owner(db,tx,auth,bookingId),nowMs=reservation.trustedNow(now);
+  if(booking.status!=='pending'||reservation.expired(booking,nowMs))fail('Reservation expired or closed. Make a new booking. If you transferred money, contact Community Admin.');
   if(booking.paymentReport){
    if(booking.paymentReport.paymentMethod!==paymentMethod||booking.paymentReport.transactionReference!==reference||booking.paymentReport.proofAssetId!==(data.proofAssetId||null))fail('A payment has already been reported. Contact Community Admin.','already-exists');
    return {bookingId,paymentStatus:booking.paymentStatus,retainsReservation:booking.status==='pending'&&booking.paymentStatus==='payment_reported'&&!reservation.expired(booking,nowMs),alreadyReported:true};
   }
-  if(booking.paymentStatus==='paid')fail('Payment is already verified.');
+  if(booking.paymentStatus!=='awaiting_payment'||booking.cancellationStatus==='requested')fail('Reservation is no longer eligible for payment reporting.');
   if(data.proofAssetId){
    const asset=(await tx.get(db.collection('storageImageUploads').doc(id(data.proofAssetId)))).data();
    if(asset?.state!=='ready'||asset.feature!=='facility_payment'||asset.resourceId!==bookingId||asset.ownerId!==auth.uid||asset.communityId!==booking.communityId)fail('Invalid private payment proof.','permission-denied');
   }
-  const retainsReservation=booking.status==='pending'&&booking.paymentStatus==='awaiting_payment'&&!reservation.expired(booking,nowMs);
+  if(reservation.expired(booking,reservation.trustedNow(now)))fail('Reservation expired. Make a new booking. If you transferred money, contact Community Admin.');
+  const retainsReservation=true;
   const report={paymentMethod,status:'reported',reportedAtMs:nowMs,transactionReference:reference,proofAssetId:data.proofAssetId||null,retainsReservation,paymentReference:referenceFor(booking.communityId,bookingId)};
   tx.update(db.collection('bookings').doc(bookingId),{paymentReport:report,paymentStatus:retainsReservation?'payment_reported':booking.paymentStatus,status:!retainsReservation&&booking.status==='pending'?'expired':booking.status,updatedAt:FieldValue.serverTimestamp()});
   tx.create(db.collection('auditLogs').doc(`facility_report_${bookingId}`),buildAuditLog({actorUid:auth.uid,actorRole:'resident',communityId:booking.communityId,action:'facility.payment.report',targetType:'booking',targetId:bookingId,summary:'Resident reported payment; verification required',metadata:{retainsReservation,transactionReference:reference}}));
