@@ -475,7 +475,7 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
-  testWidgets('expired reservation allows only previous payment reporting', (tester) async {
+  testWidgets('expired reservation prohibits all payment reporting', (tester) async {
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: ResidentFacilityBookingActions(
       bookingId: 'b', uid: 'resident',
       firestore: _Db({...booking(), 'status': 'pending', 'paymentStatus': 'awaiting_payment',
@@ -483,7 +483,8 @@ void main() {
     ))));
     await tester.pumpAndSettle();
     expect(find.textContaining('Booking: Expired'), findsOneWidget);
-    expect(find.text('Report previous payment'), findsOneWidget);
+    expect(find.text('Report previous payment'), findsNothing);
+    expect(find.byType(FacilityPaymentCard), findsNothing);
     expect(find.byType(DirectUpiPaymentCard), findsNothing);
     expect(find.text('Reschedule'), findsNothing);
     expect(find.text('Cancel Booking'), findsNothing);
@@ -492,7 +493,7 @@ void main() {
   testWidgets('expired booking with late report preserves independent payment status', (tester) async {
     final b = {...booking(), 'status': 'expired', 'paymentStatus': 'awaiting_payment',
       'paymentReport': {'status': 'reported', 'transactionReference': 'late-reference'}};
-    expect(facilityPaymentStatus(b, expired: true), 'payment_reported');
+    expect(facilityPaymentStatus(b, expired: true), 'report_expired');
     expect(facilityPaymentStatus({...b, 'paymentStatus': 'paid'}, expired: true), 'paid');
     expect(facilityPaymentStatus({...b, 'paymentStatus': 'report_rejected'}, expired: true), 'report_rejected');
     expect(facilityPaymentStatus({...b, 'paymentReport': null}, expired: true), 'payment_not_reported');
@@ -501,7 +502,7 @@ void main() {
     ))));
     await tester.pumpAndSettle();
     expect(find.textContaining('Booking: Expired'), findsOneWidget);
-    expect(find.textContaining('Payment: Payment reported'), findsOneWidget);
+    expect(find.textContaining('Payment: Reported — not verified before expiry'), findsOneWidget);
     expect(find.textContaining('Payment: Expired'), findsNothing);
     expect(find.text('Reported transaction reference: late-reference'), findsOneWidget);
     expect(find.byType(FacilityPaymentCard), findsNothing);
