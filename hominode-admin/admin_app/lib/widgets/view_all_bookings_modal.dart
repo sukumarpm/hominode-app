@@ -1,3 +1,4 @@
+import 'dart:async';
 import '../services/facility_finance.dart';
 import 'facility_booking_actions.dart';
 import 'package:flutter/material.dart';
@@ -14,7 +15,23 @@ class ViewAllBookingsModal extends StatefulWidget {
 class _ViewAllBookingsModalState extends State<ViewAllBookingsModal> {
   final AmenityService _amenityService = AmenityService();
   final Map<String, Future<String?>> _buildingNames = {};
-  String _selectedFilter = 'all'; // all, pending, approved, rejected, cancelled
+  String _selectedFilter = 'all';
+  late final Stream<List<AmenityBookingModel>> _bookings = _amenityService.getBookings();
+  Timer? _expiryTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _expiryTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _expiryTimer?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -81,6 +98,8 @@ class _ViewAllBookingsModalState extends State<ViewAllBookingsModal> {
                       _buildFilterChip('Rejected', 'rejected'),
                       SizedBox(width: 8.w),
                       _buildFilterChip('Cancelled', 'cancelled'),
+                      SizedBox(width: 8.w),
+                      _buildFilterChip('Expired', 'expired'),
                     ],
                   ),
                 ),
@@ -90,7 +109,7 @@ class _ViewAllBookingsModalState extends State<ViewAllBookingsModal> {
           // Bookings List
           Expanded(
             child: StreamBuilder<List<AmenityBookingModel>>(
-              stream: _amenityService.getBookings(),
+              stream: _bookings,
               builder: (context, snapshot) {
                 if (snapshot.connectionState == ConnectionState.waiting) {
                   return const Center(child: CircularProgressIndicator());
@@ -121,7 +140,7 @@ class _ViewAllBookingsModalState extends State<ViewAllBookingsModal> {
                 // Apply filter
                 if (_selectedFilter != 'all') {
                   bookings = bookings
-                      .where((b) => b.status.toLowerCase() == _selectedFilter)
+                      .where((b) => b.effectiveStatus == _selectedFilter)
                       .toList();
                 }
 
@@ -210,7 +229,7 @@ class _ViewAllBookingsModalState extends State<ViewAllBookingsModal> {
         : booking.statusColor;
     final paymentStatus = booking.paymentStatus == null
         ? 'Not required'
-        : facilityStatus(expired ? 'expired' : booking.paymentStatus);
+        : facilityStatus(booking.paymentStatus == 'paid' ? 'paid' : expired ? 'expired' : booking.paymentStatus);
     final cancellationStatus =
         booking.financialData['cancellationStatus'] == null
         ? 'Not requested'
