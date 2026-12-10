@@ -197,6 +197,7 @@ class _ViewAllBookingsModalState extends State<ViewAllBookingsModal> {
                   itemCount: bookings.length,
                   itemBuilder: (context, index) {
                     return Padding(
+                      key: ValueKey(bookings[index].id),
                       padding: EdgeInsets.only(bottom: 16.h),
                       child: _buildFullBookingCard(bookings[index]),
                     );
@@ -417,7 +418,11 @@ class _ViewAllBookingsModalState extends State<ViewAllBookingsModal> {
             ),
             SizedBox(height: 10.h),
           ],
-          if (managed) FacilityBookingActions(bookingId: booking.id),
+          if (managed)
+            FacilityBookingActions(
+              key: ValueKey(booking.id),
+              bookingId: booking.id,
+            ),
           if (booking.financialData['facilityFinancialVersion'] != 1 &&
               booking.financialData['cancellationStatus'] != 'requested' &&
               booking.status == 'pending') ...[
