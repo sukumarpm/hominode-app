@@ -91,6 +91,14 @@ class _ViewAllBookingsModalState extends State<ViewAllBookingsModal> {
                     children: [
                       _buildFilterChip('All', 'all'),
                       SizedBox(width: 8.w),
+                      _buildFilterChip('Awaiting verification', 'payment_reported'),
+                      SizedBox(width: 8.w),
+                      _buildFilterChip('Awaiting payment', 'awaiting_payment'),
+                      SizedBox(width: 8.w),
+                      _buildFilterChip('Cancellation requested', 'cancellation_requested'),
+                      SizedBox(width: 8.w),
+                      _buildFilterChip('Late payment reconciliation', 'late_payment'),
+                      SizedBox(width: 8.w),
                       _buildFilterChip('Pending', 'pending'),
                       SizedBox(width: 8.w),
                       _buildFilterChip('Approved', 'approved'),
@@ -140,7 +148,22 @@ class _ViewAllBookingsModalState extends State<ViewAllBookingsModal> {
                 // Apply filter
                 if (_selectedFilter != 'all') {
                   bookings = bookings
-                      .where((b) => b.effectiveStatus == _selectedFilter)
+                      .where((b) {
+                        final data = b.financialData;
+                        final expired = facilityReservationExpired(data);
+                        final payment = facilityPaymentStatus(data, expired: expired);
+                        final closed = expired || ['cancelled', 'expired', 'completed'].contains(b.effectiveStatus);
+                        final cancellation = data['cancellationStatus'] == 'requested';
+                        switch (_selectedFilter) {
+                          case 'payment_reported': return !closed && !cancellation && payment == 'payment_reported';
+                          case 'awaiting_payment': return !closed && !cancellation && payment == 'awaiting_payment';
+                          case 'cancellation_requested': return cancellation;
+                          case 'late_payment': return closed && payment == 'payment_reported';
+                          case 'rejected': return payment == 'report_rejected' || b.effectiveStatus == 'rejected';
+                          case 'approved': return ['approved', 'confirmed'].contains(b.effectiveStatus);
+                          default: return b.effectiveStatus == _selectedFilter;
+                        }
+                      })
                       .toList();
                 }
 
@@ -517,7 +540,7 @@ class _ViewAllBookingsModalState extends State<ViewAllBookingsModal> {
               if (booking.bookingType != null) ...[
                 _buildDetailRow(
                   'Booking type',
-                  _normalizeText(booking.bookingType!),
+                  booking.bookingType == 'daily' ? 'Single booking' : _normalizeText(booking.bookingType!),
                 ),
                 SizedBox(height: 6.h),
               ],
