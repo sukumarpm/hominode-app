@@ -122,6 +122,9 @@ String facilityPeople(int count) => count == 1 ? '1 person' : '$count people';
 /// Mirrors the Admin eligibility rule: reported payments hold the reservation
 /// until booking start; otherwise the payment deadline applies.
 bool facilityReservationExpired(Map<String, dynamic> b, [DateTime? now]) {
+  final status = b['status']?.toString().toLowerCase();
+  if (status == 'expired') return true;
+  if (status != null && !['pending', 'approved', 'confirmed'].contains(status)) return false;
   final raw = b['paymentStatus'] == 'payment_reported'
       ? b['bookingStartAt']
       : b['reservationExpiresAt'];
