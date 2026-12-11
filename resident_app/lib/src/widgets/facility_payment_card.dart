@@ -158,7 +158,7 @@ class _FacilityPaymentCardState extends State<FacilityPaymentCard> {
   @override
   Widget build(BuildContext context) => Column(
     children: [
-      if (widget.canPay)
+      if (widget.canPay && !widget.expired)
         DirectUpiPaymentCard(
           billId: widget.bookingId,
           flexibleAmountsEnabled: false,
@@ -182,7 +182,148 @@ class _FacilityPaymentCardState extends State<FacilityPaymentCard> {
           },
         ),
       if (widget.expired)
-        const Text('Already transferred money? Contact Community Admin to arrange a refund. This reservation cannot be restored.'),
+        _ExpiredRefundCard(key: ValueKey(widget.bookingId), bookingId: widget.bookingId, invoke: widget.invoke),
     ],
   );
+}
+
+class _ExpiredRefundCard extends StatefulWidget {
+  const _ExpiredRefundCard({super.key, required this.bookingId, required this.invoke});
+  final String bookingId;
+  final Future<dynamic> Function(String, Map<String, dynamic>) invoke;
+  @override
+  State<_ExpiredRefundCard> createState() => _ExpiredRefundCardState();
+}
+
+class _ExpiredRefundCardState extends State<_ExpiredRefundCard> {
+  Map<String, dynamic>? request;
+  bool loading = true;
+  String? error;
+
+  Future<Map<String, dynamic>> call(String name, Map<String, dynamic> data) async {
+    final result = await widget.invoke(name, data);
+    return Map<String, dynamic>.from(result is Map ? result : result.data);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    refresh();
+  }
+
+  Future<void> refresh() async {
+    if (!mounted) return;
+    setState(() { loading = true; error = null; });
+    try {
+      final result = await call('getExpiredFacilityRefund', {'bookingId': widget.bookingId});
+      if (mounted) setState(() {
+        request = result['request'] == null ? null : Map<String, dynamic>.from(result['request'] as Map);
+      });
+    } catch (e) {
+      if (mounted) setState(() => error = e.toString());
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  Future<void> submitRequest() async {
+    final submitted = await showDialog<bool>(
+      context: context, barrierDismissible: false,
+      builder: (_) => _ExpiredRefundDialog(bookingId: widget.bookingId, invoke: call),
+    );
+    if (submitted == true && mounted) await refresh();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final r = request;
+    const labels = {'awaiting_verification':'Awaiting Admin verification','refund_pending':'Refund pending','refunded':'Refunded','rejected':'Rejected'};
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Text('Already transferred money? Request a refund from Community Admin. This reservation cannot be restored.'),
+      if (loading) const LinearProgressIndicator()
+      else if (error != null) Text(error!)
+      else if (r == null)
+        FilledButton(onPressed: submitRequest, child: const Text('Request refund'))
+      else ...[
+        const SizedBox(height: 8),
+        Text('Refund request: ${labels[r['status']] ?? r['status']}', style: const TextStyle(fontWeight: FontWeight.bold)),
+        Text('Amount: ₹${(((r['verifiedAmountMinor'] ?? r['amountMinor']) as num)/100).toStringAsFixed(2)}'),
+        if (r['rejectionReason'] != null) Text('Reason: ${r['rejectionReason']}'),
+        if (r['refund'] is Map) ...[
+          Text('Refund reference: ${r['refund']['payoutReference']}'),
+          Text('Refunded: ${DateTime.fromMillisecondsSinceEpoch(r['refund']['payoutAtMs'] as int).toLocal()}'),
+        ],
+      ],
+      TextButton(onPressed: loading ? null : refresh, child: const Text('Refresh refund status')),
+    ]);
+  }
+}
+
+class _ExpiredRefundDialog extends StatefulWidget {
+  const _ExpiredRefundDialog({required this.bookingId, required this.invoke});
+  final String bookingId;
+  final Future<Map<String, dynamic>> Function(String, Map<String, dynamic>) invoke;
+  @override
+  State<_ExpiredRefundDialog> createState() => _ExpiredRefundDialogState();
+}
+class _ExpiredRefundDialogState extends State<_ExpiredRefundDialog> {
+  final amount = TextEditingController();
+  final reference = TextEditingController();
+  String method = 'upi';
+  DateTime? at;
+  bool busy = false;
+  String? error;
+
+  @override
+  void dispose() { amount.dispose(); reference.dispose(); super.dispose(); }
+
+  Future<void> pick() async {
+    final now = DateTime.now();
+    final day = await showDatePicker(context: context, initialDate: at ?? now, firstDate: DateTime(2000), lastDate: now);
+    if (day == null || !mounted) return;
+    final time = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(at ?? now));
+    if (time != null && mounted) setState(() => at = DateTime(day.year, day.month, day.day, time.hour, time.minute));
+  }
+
+  Future<void> submit() async {
+    if (busy) return;
+    final raw = amount.text.trim();
+    final pieces = raw.split('.');
+    final whole = RegExp(r'^\d+(\.\d{1,2})?$').hasMatch(raw) ? int.tryParse(pieces.first) : null;
+    final minor = whole == null || whole > 90071992547409 ? null : whole * 100 + (pieces.length == 2 ? int.parse(pieces[1].padRight(2,'0')) : 0);
+    if (minor == null || minor <= 0 || minor > 9007199254740991 || reference.text.trim().isEmpty || at == null || at!.isAfter(DateTime.now())) {
+      setState(() => error = 'Enter the actual amount, transaction reference and past payment time.');
+      return;
+    }
+    setState(() { busy = true; error = null; });
+    try {
+      await widget.invoke('requestExpiredFacilityRefund', {
+        'bookingId':widget.bookingId,'amountMinor':minor,'paymentMethod':method,
+        'paymentReference':reference.text.trim(),'paidAtMs':at!.millisecondsSinceEpoch,
+      });
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (e) {
+      if (mounted) setState(() { busy = false; error = e.toString(); });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(canPop: !busy, child: AlertDialog(
+    title: const Text('Request refund'),
+    content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+      const Text('Only request a refund for money actually transferred. Community Admin must verify receipt. Your booking remains expired.'),
+      TextField(controller: amount, enabled: !busy, keyboardType: const TextInputType.numberWithOptions(decimal:true), decoration: const InputDecoration(labelText:'Actual amount (INR)')),
+      DropdownButtonFormField<String>(initialValue: method, decoration: const InputDecoration(labelText:'Payment method'), items: const [
+        DropdownMenuItem(value:'upi',child:Text('UPI')),DropdownMenuItem(value:'bank_transfer',child:Text('Bank transfer')),DropdownMenuItem(value:'cash',child:Text('Cash')),
+      ], onChanged: busy ? null : (v)=>setState(()=>method=v!)),
+      TextField(controller: reference, enabled: !busy, maxLength: 200, decoration: const InputDecoration(labelText:'Transaction reference / cash voucher')),
+      TextButton(onPressed: busy ? null : pick, child: Text(at == null ? 'Select actual payment date and time' : at!.toString().substring(0,16))),
+      if (error != null) Text(error!,style:const TextStyle(color:Colors.red)),
+      if (busy) const LinearProgressIndicator(),
+    ])),
+    actions: [
+      TextButton(onPressed:busy?null:()=>Navigator.of(context).pop(false),child:const Text('Cancel')),
+      FilledButton(onPressed:busy?null:submit,child:const Text('Submit refund request')),
+    ],
+  ));
 }
