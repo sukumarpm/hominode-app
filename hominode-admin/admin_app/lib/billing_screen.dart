@@ -6,6 +6,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:excel/excel.dart' as xls;
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -3423,6 +3424,40 @@ class _BillingScreenState extends State<BillingScreen> {
     );
   }
 
+  // Reconciliation is community-wide as of generation, not filtered by bill dates.
+  Future<List<List<String>>> _facilityReconciliationExportRows(String communityId) async {
+    final response = await FirebaseFunctions.instanceFor(region: 'asia-southeast1')
+        .httpsCallable('listUnreportedFacilityReceipts')
+        .call({'communityId': communityId});
+    final data = response.data as Map;
+    if (data['success'] != true || data['receipts'] is! List) {
+      throw StateError('Facility reconciliation history unavailable.');
+    }
+    final receipts = (data['receipts'] as List).cast<Map>();
+    int received = 0, refunded = 0;
+    String money(int minor) => (minor / 100).toStringAsFixed(2);
+    for (final row in receipts) {
+      if (row['communityId'] != communityId || row['amountMinor'] is! int ||
+          (row['amountMinor'] as int) <= 0) {
+        throw StateError('Invalid facility reconciliation record.');
+      }
+      final amount = row['amountMinor'] as int;
+      received += amount;
+      if (row['refund'] != null) {
+        final refund = row['refund'] as Map;
+        if (refund['amountMinor'] != amount) {
+          throw StateError('Invalid facility refund amount.');
+        }
+        refunded += amount;
+      }
+    }
+    return [
+      ['Actual receipts (INR)', money(received)],
+      ['Completed refunds (INR)', money(refunded)],
+      ['Outstanding refundable liability (INR)', money(received - refunded)],
+    ];
+  }
+
   Future<void> _onExportPDF(List<BillModel> bills) async {
     if (bills.isEmpty) {
       if (mounted) {
@@ -3452,6 +3487,7 @@ class _BillingScreenState extends State<BillingScreen> {
       final generatedAt = DateTime.now();
       final currencyFormat = NumberFormat('#,##0.00');
       final reportPeriod = _getExportPeriodLabel(bills);
+      final reconciliation = await _facilityReconciliationExportRows(communityId);
       final logoBytes = await rootBundle.load('assets/branding/admin_transparent.png');
 
       final hominodeLogo = pw.MemoryImage(logoBytes.buffer.asUint8List());
@@ -3575,6 +3611,9 @@ class _BillingScreenState extends State<BillingScreen> {
                 ),
               ],
             ),
+            pw.SizedBox(height: 12),
+            pw.Text('Facility reconciliation (all community history as of generation; separate from filtered billing totals)', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 10)),
+            for (final row in reconciliation) pw.Text('${row[0]}: ${row[1]}', style: const pw.TextStyle(fontSize: 9)),
             pw.SizedBox(height: 18),
             pw.Table.fromTextArray(
               headers: const [
@@ -3733,6 +3772,7 @@ class _BillingScreenState extends State<BillingScreen> {
 
       final communityId = AdminTenantContext.instance.requireCommunityId();
 
+      final reconciliation = await _facilityReconciliationExportRows(communityId);
       final excel = xls.Excel.createExcel();
 
       // Rename default sheet.
@@ -3872,6 +3912,15 @@ class _BillingScreenState extends State<BillingScreen> {
       sheet.setColumnWidth(4, 12); // Status
       sheet.setColumnWidth(5, 16); // Due Date
       sheet.setColumnWidth(6, 16); // Paid Date
+
+      final reconciliationSheet = excel['Facility Reconciliation'];
+      reconciliationSheet.appendRow([xls.TextCellValue('All community history as of generation; separate from filtered billing totals')]);
+      reconciliationSheet.appendRow([]);
+      for (final row in reconciliation) {
+        reconciliationSheet.appendRow([xls.TextCellValue(row[0]), xls.DoubleCellValue(double.parse(row[1]))]);
+      }
+      reconciliationSheet.setColumnWidth(0, 48);
+      reconciliationSheet.setColumnWidth(1, 20);
 
       final bytes = excel.encode();
 
