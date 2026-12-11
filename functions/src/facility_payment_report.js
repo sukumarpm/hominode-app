@@ -44,6 +44,7 @@ async function reportFacilityPaymentCore({db,auth,data,now=Date.now}){
    return {bookingId,paymentStatus:booking.paymentStatus,retainsReservation:booking.status==='pending'&&booking.paymentStatus==='payment_reported'&&!reservation.expired(booking,nowMs),alreadyReported:true};
   }
   if(booking.paymentStatus==='paid')fail('Payment is already verified.');
+  if(booking.status!=='pending'||booking.paymentStatus!=='awaiting_payment'||reservation.expired(booking,nowMs))fail('Reservation is no longer eligible for payment reporting. Contact Community Admin for refund reconciliation.');
   if(data.proofAssetId){
    const asset=(await tx.get(db.collection('storageImageUploads').doc(id(data.proofAssetId)))).data();
    if(asset?.state!=='ready'||asset.feature!=='facility_payment'||asset.resourceId!==bookingId||asset.ownerId!==auth.uid||asset.communityId!==booking.communityId)fail('Invalid private payment proof.','permission-denied');
