@@ -23,6 +23,14 @@ function formatInrMinorUnits(value) {
 
 function presentation(eventType, event) {
   switch (eventType) {
+    case 'expired_facility_refund_requested':
+      return {title:'New expired booking refund request',message:'A resident requested a refund. Open Reports or Billing to verify the actual payment.'};
+    case 'expired_facility_refund_verified':
+      return {title:'Refund request verified',message:'Community Admin verified your payment. Your refund is pending.'};
+    case 'expired_facility_refund_rejected':
+      return {title:'Refund request rejected',message:'Open your expired booking to view the reason or contact Community Admin.'};
+    case 'expired_facility_refund_completed':
+      return {title:'Facility refund completed',message:'Community Admin confirmed your refund. Open your expired booking for details.'};
     case 'payment_proof_submitted':
       return {
         title: 'Payment proof submitted',
@@ -53,25 +61,27 @@ function presentation(eventType, event) {
 }
 
 function buildPaymentNotification(eventType, sourceId, event, nowMs) {
-  if (!['payment_proof_submitted', 'payment_proof_verified', 'payment_proof_rejected', 'offline_payment_settled', 'facility_payment_verified'].includes(eventType) ||
+  if (!['payment_proof_submitted', 'payment_proof_verified', 'payment_proof_rejected', 'offline_payment_settled', 'facility_payment_verified','expired_facility_refund_requested','expired_facility_refund_verified','expired_facility_refund_rejected','expired_facility_refund_completed'].includes(eventType) ||
       typeof sourceId !== 'string' || !sourceId || typeof event.communityId !== 'string' || !event.communityId ||
       typeof event.recipientUid !== 'string' || !event.recipientUid) {
     throw new TypeError('Invalid Billing V2 notification event.');
   }
   const {title, message} = presentation(eventType, event);
+  const role=eventType==='expired_facility_refund_requested'?'admin':'resident';
+  const route=eventType.startsWith('expired_facility_refund_')?'notifications':'billing';
   const id = eventIdFor(eventType, sourceId);
   const timestamp = Timestamp.fromMillis(nowMs);
   const notification = {
     communityId: event.communityId,
     recipientId: event.recipientUid,
-    audience: 'resident',
-    role: 'resident',
-    appId: 'resident',
+    audience: role,
+    role,
+    appId: role,
     title,
     message,
     type: 'payment',
     eventType,
-    data: {route: 'billing', eventType},
+    data: {route, eventType},
     isRead: false,
     deliveryStatus: 'pending',
     createdBy: 'system:billing-v2',
@@ -87,7 +97,8 @@ function buildPaymentNotification(eventType, sourceId, event, nowMs) {
     recipientUid: event.recipientUid,
     title,
     message,
-    route: 'billing',
+    route,
+    role,
     status: 'pending',
     createdAt: timestamp,
   };
@@ -175,8 +186,8 @@ async function dispatchPaymentV2NotificationCore({db, messaging, event, logger =
       messaging,
       recipientUid: claimed.recipientUid,
       communityId: claimed.communityId,
-      role: 'resident',
-      appId: 'resident',
+      role: claimed.eventType==='expired_facility_refund_requested'?'admin':'resident',
+      appId: claimed.eventType==='expired_facility_refund_requested'?'admin':'resident',
       notificationId: eventId,
       title: claimed.title,
       message: claimed.message,
