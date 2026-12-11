@@ -27,6 +27,7 @@ class _FacilityPaymentCardState extends State<FacilityPaymentCard> {
   }
 
   Future<void> report([String? returned]) async {
+    if (widget.expired || !widget.canPay) return;
     final late = widget.expired;
     final reference = TextEditingController(text: returned);
     String method = 'upi';
@@ -180,14 +181,8 @@ class _FacilityPaymentCardState extends State<FacilityPaymentCard> {
             );
           },
         ),
-      if (!widget.canPay) ...[
-        if (widget.expired)
-          const Text('Already transferred money? Report it for Admin reconciliation.'),
-        TextButton(
-          onPressed: () => report(),
-          child: Text(widget.expired ? 'Report previous payment' : 'I Have Paid — Report payment'),
-        ),
-      ],
+      if (widget.expired)
+        const Text('Already transferred money? Contact Community Admin to arrange a refund. This reservation cannot be restored.'),
     ],
   );
 }
