@@ -7,6 +7,7 @@ const {normalizedReference} = require('./payment_v2');
 const {id, fields} = require('./facility_payment');
 const reservation = require('./facility_reservation');
 const {signedTotal} = require('./facility_refund');
+const {createPaymentNotificationWrites}=require('./payment_v2_notifications');
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const fail = (message, code='failed-precondition') => { throw new RegistrationError(code,message); };
 const methods = ['cash','upi','bank_transfer'];
@@ -57,7 +58,7 @@ async function recordUnreportedFacilityReceiptCore({db,auth,data,now=Date.now}) 
     const requestHash=hash(request), receiptId=receiptIdFor(communityId,details.paymentMethod,details.paymentReference);
     const claimRef=db.collection(requests).doc(bookingId),claim=(await tx.get(claimRef)).data();
     const matchesClaim=claim && claim.status==='awaiting_verification' && claim.communityId===communityId && claim.residentId===residentId && claim.paymentReference===details.paymentReference && claim.paymentMethod===details.paymentMethod;
-    const linkClaim=()=>{if(matchesClaim)tx.update(claimRef,{status:'verified',receiptId,verifiedAtMs:nowMs,verifiedBy:actor.uid});};
+    const linkClaim=()=>{if(matchesClaim){tx.update(claimRef,{status:'verified',receiptId,verifiedAtMs:nowMs,verifiedBy:actor.uid});createPaymentNotificationWrites(tx,db,'expired_facility_refund_verified',bookingId,{communityId,recipientUid:residentId},nowMs);}};
     const ref=db.collection(collection).doc(receiptId);
     const existing=(await tx.get(ref)).data();
     if(existing){
@@ -101,6 +102,7 @@ async function confirmUnreportedFacilityRefundCore({db,auth,data,now=Date.now}) 
     if((await tx.get(guardRef)).exists) fail('Refund reference already recorded.','already-exists');
     const refund={...details,amountMinor:amount(receipt.amountMinor),requestHash,recordedBy:actor.uid,recordedAtMs:nowMs};
     tx.update(ref,{refund});
+    createPaymentNotificationWrites(tx,db,'expired_facility_refund_completed',receiptId,{communityId:receipt.communityId,recipientUid:receipt.residentId},nowMs);
     tx.create(guardRef,{communityId:receipt.communityId,reconciliationReceiptId:receiptId,requestHash});
     tx.create(db.collection('auditLogs').doc('refund_'+receiptId),buildAuditLog({actorUid:actor.uid,actorRole:'admin',communityId:receipt.communityId,action:'facility.unreported.refund',targetType:collection,targetId:receiptId,summary:'Full external refund confirmed',metadata:{amountMinor:refund.amountMinor}}));
     return {success:true,receiptId,alreadyRecorded:false};
@@ -160,7 +162,9 @@ async function requestExpiredFacilityRefundCore({db,auth,data,now=Date.now}) {
     const linked=receipt && receipt.bookingId===bookingId && receipt.residentId===uid && receipt.communityId===booking.communityId;
     const value={schemaVersion:1,bookingId,communityId:booking.communityId,residentId:uid,...claim,requestHash,
       status:linked?'verified':'awaiting_verification',createdAtMs:nowMs,...(linked?{receiptId}: {})};
+    const admins=linked?[]:(await tx.get(db.collection('admins').where('authorizedCommunityIds','array-contains',booking.communityId))).docs.filter(d=>d.data()?.uid===d.id&&d.data()?.role==='admin'&&d.data()?.isActive===true);
     tx.create(ref,value);
+    for(const admin of admins)createPaymentNotificationWrites(tx,db,'expired_facility_refund_requested',hash([bookingId,admin.id]),{communityId:booking.communityId,recipientUid:admin.id},nowMs);
     tx.create(db.collection('auditLogs').doc('expired_refund_request_'+bookingId),buildAuditLog({actorUid:uid,actorRole:'resident',communityId:booking.communityId,action:'facility.expired.refund.request',targetType:requests,targetId:bookingId,summary:'Resident requested refund for expired reservation',metadata:{bookingId}}));
     return {success:true,bookingId,alreadyRequested:false};
   });
@@ -175,6 +179,7 @@ async function rejectExpiredFacilityRefundCore({db,auth,data,now=Date.now}) {
     if(claim.status==='rejected'&&claim.rejectionReason===why)return {success:true,alreadyRejected:true};
     if(claim.status!=='awaiting_verification')fail('Only pending requests can be rejected.');
     tx.update(ref,{status:'rejected',rejectionReason:why,rejectedAtMs:nowMs,rejectedBy:actor.uid});
+    createPaymentNotificationWrites(tx,db,'expired_facility_refund_rejected',bookingId,{communityId:claim.communityId,recipientUid:claim.residentId},nowMs);
     tx.create(db.collection('auditLogs').doc('expired_refund_reject_'+bookingId),buildAuditLog({actorUid:actor.uid,actorRole:'admin',communityId:claim.communityId,action:'facility.expired.refund.reject',targetType:requests,targetId:bookingId,summary:'Expired reservation refund request rejected',metadata:{reason:why}}));
     return {success:true,alreadyRejected:false};
   });
