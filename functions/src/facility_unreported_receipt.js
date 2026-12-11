@@ -1,6 +1,6 @@
 const {createHash} = require('node:crypto');
 const {Timestamp} = require('firebase-admin/firestore');
-const {RegistrationError} = require('./register_resident');
+const {RegistrationError,verifiedPhoneAuth} = require('./register_resident');
 const {requireOperationalAdmin} = require('./resident_identity');
 const {buildAuditLog} = require('./audit_log');
 const {normalizedReference} = require('./payment_v2');
@@ -11,6 +11,14 @@ const hash = value => createHash('sha256').update(JSON.stringify(value)).digest(
 const fail = (message, code='failed-precondition') => { throw new RegistrationError(code,message); };
 const methods = ['cash','upi','bank_transfer'];
 const collection = 'facilityUnreportedReceipts';
+const requests = 'facilityExpiredRefundRequests';
+function eligible(booking,nowMs) {
+  return reservation.managed(booking) && Number.isSafeInteger(booking.amountMinor) && booking.amountMinor>0 && (booking.status==='expired'||(booking.status==='pending'&&reservation.expired(booking,nowMs))) && booking.paymentStatus!=='paid' && !booking.facilityBillId && !booking.facilitySettlementId && !booking.facilityTransactionId;
+}
+function receiptIdFor(communityId,paymentMethod,paymentReference) {
+  return 'facility_unreported_'+hash([communityId,paymentMethod==='cash'?'cash':'bank',paymentReference]);
+}
+
 function reference(value) {
   const ref = normalizedReference(value);
   if (!ref || ref.length > 200) fail('An actual transaction reference or cash voucher is required.','invalid-argument');
@@ -43,15 +51,18 @@ async function recordUnreportedFacilityReceiptCore({db,auth,data,now=Date.now}) 
     if(!booking) fail('Booking not found.','not-found');
     const communityId=id(booking.communityId), residentId=id(booking.userId);
     const actor=await requireOperationalAdmin(db,auth,communityId,tx);
-    if(!reservation.managed(booking) || !(booking.status==='expired' || (booking.status==='pending' && reservation.expired(booking,nowMs))) ||
-      booking.paymentStatus==='paid' || booking.facilityBillId || booking.facilitySettlementId || booking.facilityTransactionId)
+    if(!eligible(booking,nowMs))
       fail('Only expired, unsettled paid reservations qualify.');
     const request={communityId,residentId,bookingId,...details};
-    const requestHash=hash(request), receiptId='facility_unreported_'+hash([communityId,details.paymentMethod==='cash'?'cash':'bank',details.paymentReference]);
+    const requestHash=hash(request), receiptId=receiptIdFor(communityId,details.paymentMethod,details.paymentReference);
+    const claimRef=db.collection(requests).doc(bookingId),claim=(await tx.get(claimRef)).data();
+    const matchesClaim=claim && claim.status==='awaiting_verification' && claim.communityId===communityId && claim.residentId===residentId && claim.paymentReference===details.paymentReference && claim.paymentMethod===details.paymentMethod;
+    const linkClaim=()=>{if(matchesClaim)tx.update(claimRef,{status:'verified',receiptId,verifiedAtMs:nowMs,verifiedBy:actor.uid});};
     const ref=db.collection(collection).doc(receiptId);
     const existing=(await tx.get(ref)).data();
     if(existing){
       if(existing.requestHash!==requestHash) fail('Receipt reference already recorded.','already-exists');
+      linkClaim();
       return {success:true,receiptId,alreadyRecorded:true};
     }
     const residentGuard=db.collection('paymentReferenceGuardsV2').doc('payment_reference_v2_'+hash([communityId,residentId,details.paymentReference]));
@@ -64,6 +75,7 @@ async function recordUnreportedFacilityReceiptCore({db,auth,data,now=Date.now}) 
       fail('Payment reference already recorded.','already-exists');
     const value={schemaVersion:1,id:receiptId,...request,requestHash,currency:'INR',recordedBy:actor.uid,recordedAtMs:nowMs};
     tx.create(ref,value);
+    linkClaim();
     tx.create(residentGuard,{schemaVersion:2,communityId,residentId,referenceHash:hash(details.paymentReference),reconciliationReceiptId:receiptId,createdAt:Timestamp.fromMillis(nowMs)});
     if(details.paymentMethod!=='cash') tx.create(bankGuard,{schemaVersion:2,communityId,bankCreditReference:details.paymentReference,reconciliationReceiptId:receiptId,createdBy:actor.uid,createdAt:Timestamp.fromMillis(nowMs)});
     tx.create(db.collection('auditLogs').doc(receiptId),buildAuditLog({actorUid:actor.uid,actorRole:'admin',communityId,action:'facility.unreported.receipt',targetType:collection,targetId:receiptId,summary:'Actual receipt recorded as refundable liability',metadata:{bookingId,amountMinor:details.amountMinor}}));
@@ -120,4 +132,78 @@ function reconciliationActivity(receipts,periodOf,period) {
   const outstandingRefundableMinor=signedTotal(receipts.filter(r=>periodOf(r.receivedAtMs)<=period && (!r.refund || periodOf(r.refund.payoutAtMs)>period)).map(r=>r.amountMinor));
   return {receivedMinor,refundedMinor,netMovementMinor:signedTotal([receivedMinor,-refundedMinor]),outstandingRefundableMinor,receiptCount:incoming.length,refundCount:outgoing.length};
 }
-module.exports={recordUnreportedFacilityReceiptCore,confirmUnreportedFacilityRefundCore,listUnreportedFacilityReceiptsCore,readUnreportedReceipts,reconciliationActivity};
+async function requestExpiredFacilityRefundCore({db,auth,data,now=Date.now}) {
+  fields(data,['bookingId','amountMinor','paymentMethod','paymentReference','paidAtMs','proofAssetId']);
+  const bookingId=id(data.bookingId),nowMs=reservation.trustedNow(now);
+  const {uid}=verifiedPhoneAuth(auth);
+  const claim={amountMinor:amount(data.amountMinor),paymentMethod:method(data.paymentMethod),
+    paymentReference:reference(data.paymentReference),paidAtMs:date(data.paidAtMs,nowMs),
+    proofAssetId:data.proofAssetId?id(data.proofAssetId):null};
+  return db.runTransaction(async tx=>{
+    const {resident}=await require('./amenity_booking').requireOperationalResident(db,auth,tx);
+    const booking=(await tx.get(db.collection('bookings').doc(bookingId))).data();
+    if(!booking||booking.userId!==uid||booking.communityId!==resident.communityId)fail('Booking access denied.','permission-denied');
+    if(!eligible(booking,nowMs))fail('Only expired, unsettled paid reservations qualify.');
+    const ref=db.collection(requests).doc(bookingId),existing=(await tx.get(ref)).data();
+    const requestHash=hash(claim);
+    if(existing){
+      if(existing.residentId!==uid||existing.communityId!==booking.communityId)fail('Request access denied.','permission-denied');
+      if(existing.requestHash===requestHash)return {success:true,bookingId,alreadyRequested:true};
+      fail('A refund request already exists. Contact Community Admin.','already-exists');
+    }
+    if(claim.proofAssetId){
+      const asset=(await tx.get(db.collection('storageImageUploads').doc(claim.proofAssetId))).data();
+      if(asset?.state!=='ready'||asset.feature!=='facility_payment'||asset.resourceId!==bookingId||asset.ownerId!==uid||asset.communityId!==booking.communityId)fail('Invalid private payment proof.','permission-denied');
+    }
+    const receiptId=receiptIdFor(booking.communityId,claim.paymentMethod,claim.paymentReference);
+    const receipt=(await tx.get(db.collection(collection).doc(receiptId))).data();
+    const linked=receipt && receipt.bookingId===bookingId && receipt.residentId===uid && receipt.communityId===booking.communityId;
+    const value={schemaVersion:1,bookingId,communityId:booking.communityId,residentId:uid,...claim,requestHash,
+      status:linked?'verified':'awaiting_verification',createdAtMs:nowMs,...(linked?{receiptId}: {})};
+    tx.create(ref,value);
+    tx.create(db.collection('auditLogs').doc('expired_refund_request_'+bookingId),buildAuditLog({actorUid:uid,actorRole:'resident',communityId:booking.communityId,action:'facility.expired.refund.request',targetType:requests,targetId:bookingId,summary:'Resident requested refund for expired reservation',metadata:{bookingId}}));
+    return {success:true,bookingId,alreadyRequested:false};
+  });
+}
+async function rejectExpiredFacilityRefundCore({db,auth,data,now=Date.now}) {
+  fields(data,['bookingId','reason']);
+  const bookingId=id(data.bookingId),why=reason(data.reason),nowMs=reservation.trustedNow(now);
+  return db.runTransaction(async tx=>{
+    const ref=db.collection(requests).doc(bookingId),claim=(await tx.get(ref)).data();
+    if(!claim)fail('Refund request not found.','not-found');
+    const actor=await requireOperationalAdmin(db,auth,id(claim.communityId),tx);
+    if(claim.status==='rejected'&&claim.rejectionReason===why)return {success:true,alreadyRejected:true};
+    if(claim.status!=='awaiting_verification')fail('Only pending requests can be rejected.');
+    tx.update(ref,{status:'rejected',rejectionReason:why,rejectedAtMs:nowMs,rejectedBy:actor.uid});
+    tx.create(db.collection('auditLogs').doc('expired_refund_reject_'+bookingId),buildAuditLog({actorUid:actor.uid,actorRole:'admin',communityId:claim.communityId,action:'facility.expired.refund.reject',targetType:requests,targetId:bookingId,summary:'Expired reservation refund request rejected',metadata:{reason:why}}));
+    return {success:true,alreadyRejected:false};
+  });
+}
+async function refundRequestView(db,claim){
+  if(!claim)return null;
+  const receipt=claim.receiptId?(await db.collection(collection).doc(claim.receiptId).get()).data():null;
+  if(claim.receiptId&&(!receipt||receipt.communityId!==claim.communityId||receipt.residentId!==claim.residentId||receipt.bookingId!==claim.bookingId))fail('Refund request requires reconciliation.');
+  const {requestHash,verifiedBy,rejectedBy,...view}=claim;
+  return {...view,status:receipt?(receipt.refund?'refunded':'refund_pending'):claim.status,
+    ...(receipt?{verifiedAmountMinor:receipt.amountMinor}:{}),
+    ...(receipt?.refund?{refund:{amountMinor:receipt.refund.amountMinor,payoutAtMs:receipt.refund.payoutAtMs,payoutReference:receipt.refund.payoutReference,payoutMethod:receipt.refund.payoutMethod}}:{})};
+}
+async function getExpiredFacilityRefundCore({db,auth,data}){
+  fields(data,['bookingId']);
+  const bookingId=id(data.bookingId),{uid}=verifiedPhoneAuth(auth);
+  const booking=(await db.collection('bookings').doc(bookingId).get()).data();
+  const user=(await db.collection('users').doc(uid).get()).data();
+  if(!booking||booking.userId!==uid||user?.uid!==uid||user.role!=='resident'||user.communityId!==booking.communityId)fail('Booking access denied.','permission-denied');
+  const claim=(await db.collection(requests).doc(bookingId).get()).data();
+  if(claim&&(claim.residentId!==uid||claim.communityId!==booking.communityId))fail('Request access denied.','permission-denied');
+  return {success:true,request:await refundRequestView(db,claim)};
+}
+async function listExpiredFacilityRefundsCore({db,auth,data}){
+  fields(data,['communityId']);
+  const communityId=id(data.communityId);
+  await requireOperationalAdmin(db,auth,communityId);
+  const snap=await db.collection(requests).where('communityId','==',communityId).limit(20001).get();
+  if(snap.docs.length>20000)fail('Refund request history limit exceeded.');
+  return {success:true,requests:await Promise.all(snap.docs.map(doc=>refundRequestView(db,doc.data())))};
+}
+module.exports={recordUnreportedFacilityReceiptCore,confirmUnreportedFacilityRefundCore,listUnreportedFacilityReceiptsCore,readUnreportedReceipts,reconciliationActivity,requestExpiredFacilityRefundCore,rejectExpiredFacilityRefundCore,getExpiredFacilityRefundCore,listExpiredFacilityRefundsCore};
