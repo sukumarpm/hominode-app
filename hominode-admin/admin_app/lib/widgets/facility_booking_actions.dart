@@ -721,16 +721,6 @@ class _FacilityBookingActionsState extends State<FacilityBookingActions> {
               busy ? null : () => run('cancel', b, remaining),
               destructive: true,
             ),
-          if (b['facilityFinancialVersion'] == 1 &&
-              (b['amountMinor'] as num? ?? 0) > 0 &&
-              b['paymentStatus'] != 'paid' &&
-              (b['status'] == 'expired' ||
-                  b['status'] == 'cancelled' ||
-                  expired))
-            _action(
-              'Record late receipt',
-              busy ? null : () => run('late_verify', b, remaining),
-            ),
           if (report != null && report['status'] != 'rejected' && b['paymentStatus'] != 'paid' && b['paymentStatus'] != 'report_rejected')
             _action(
               'Reject report',
