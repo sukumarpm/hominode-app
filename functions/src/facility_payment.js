@@ -57,7 +57,7 @@ async function verifyFacilityPaymentCore({db, auth, data, now = Date.now}) {
     const terminal = ['cancelled','canceled','expired','rejected'].includes(booking.status);
     const late = terminal || data.receivedAtMs>reservation.expiresAt(booking) || reservation.expired(booking, nowMs) || reservation.startOfBooking(booking,booking.bookingTimeZone)<=nowMs;
     if(data.recordLateReceipt!==undefined&&typeof data.recordLateReceipt!=='boolean')fail('Invalid late receipt confirmation.','invalid-argument');
-    if(late&&data.recordLateReceipt!==true){if(!terminal && (reservation.expired(booking,nowMs)||reservation.startOfBooking(booking,booking.bookingTimeZone)<=nowMs)){tx.update(bookingRef,{status:'expired',updatedAt:FieldValue.serverTimestamp()});return {unavailable:true};}reconciliation();}
+    if(late || data.recordLateReceipt===true){if(!terminal && (reservation.expired(booking,nowMs)||reservation.startOfBooking(booking,booking.bookingTimeZone)<=nowMs)){tx.update(bookingRef,{status:'expired',updatedAt:FieldValue.serverTimestamp()});return {unavailable:true};}reconciliation();}
     if (!late && (booking.status !== 'pending' || !['awaiting_payment','payment_reported'].includes(booking.paymentStatus))) {
       if (['cancelled', 'canceled', 'expired', 'rejected'].includes(booking.status)) return {unavailable: true};
       fail('Reservation is not awaiting payment.');
