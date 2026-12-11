@@ -23,6 +23,7 @@ import 'services/admin_tenant_context.dart';
 import 'services/billing_service.dart';
 import 'services/invoice_generator_service.dart';
 import 'widgets/create_monthly_bill_modal.dart';
+import 'widgets/facility_reconciliation_screen.dart';
 import 'widgets/create_additional_bill_modal.dart';
 import 'widgets/create_billing_schedule_v2_dialog.dart';
 import 'widgets/standard_bottom_nav.dart';
@@ -3924,6 +3925,15 @@ class _BillingScreenState extends State<BillingScreen> {
   // BUILD METHOD
   // ============================================================================
 
+  void _openFacilityReconciliation() {
+    try {
+      final communityId = AdminTenantContext.instance.requireCommunityId();
+      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => FacilityReconciliationScreen(communityId: communityId)));
+    } catch (e) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     if (AdminDesktopPresentationScope.isActive(context)) {
@@ -3938,6 +3948,11 @@ class _BillingScreenState extends State<BillingScreen> {
             label: 'Refresh',
             icon: Icons.refresh,
             onPressed: _refreshBills,
+          ),
+          AdminDesktopPrimaryAction(
+            label: 'Facility reconciliation',
+            icon: Icons.account_balance_wallet_outlined,
+            onPressed: _openFacilityReconciliation,
           ),
           AdminDesktopPrimaryAction(
             label: 'Recurring Billing',
@@ -4064,6 +4079,10 @@ class _BillingScreenState extends State<BillingScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     _buildSectionHeader(),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: OutlinedButton.icon(onPressed: _openFacilityReconciliation, icon: const Icon(Icons.account_balance_wallet_outlined), label: const Text('Facility reconciliation')),
+                    ),
                     SizedBox(height: 12.h),
                     _buildKPICards(kpiData),
                     SizedBox(height: 16.h),
