@@ -276,6 +276,8 @@ async function getBillingV2FinancialReportCore({db, auth, data, now = Date.now, 
     if (account.availableCreditMinor > 0) residentsWithCreditCount++;
   }
 
+  const unreported = require('./facility_unreported_receipt');
+  const unreportedFacilityActivity = unreported.reconciliationActivity(await unreported.readUnreportedReceipts(db,input.communityId), ms => localBillingPeriodFromMillis(ms,community), input.billingPeriod);
   const facilityRefundActivity = input.includeFacilityRefunds ? refundActivity(
     (await readFacilityRefunds(db,input.communityId)).filter(r=>localBillingPeriodFromMillis(r.payoutAtMs,community)===input.billingPeriod),
     safeMoney(totalReceivedMinor,'overflow')) : null;
@@ -286,6 +288,7 @@ async function getBillingV2FinancialReportCore({db, auth, data, now = Date.now, 
     billingPeriod: input.billingPeriod,
     generatedAtMs: Math.trunc(nowMs),
     ...(facilityRefundActivity ? {facilityRefundActivity} : {}),
+    unreportedFacilityActivity,
     liabilitySummary: {
       billsCount: bills.length,
       billedMinor: safeMoney(billedMinor, 'overflow'),
