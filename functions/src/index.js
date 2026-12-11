@@ -807,6 +807,10 @@ exports.resolveResidentCommunity = appCheckedCallable(
 );
 
 exports.recordFacilityRefund = appCheckedCallable(recordFacilityRefundCore, 'Exceptional facility refund could not be recorded.');
+const unreportedFacility = require('./facility_unreported_receipt');
+exports.recordUnreportedFacilityReceipt = appCheckedCallable(unreportedFacility.recordUnreportedFacilityReceiptCore, 'Unreported facility receipt could not be recorded.');
+exports.confirmUnreportedFacilityRefund = appCheckedCallable(unreportedFacility.confirmUnreportedFacilityRefundCore, 'Unreported facility refund could not be recorded.');
+exports.listUnreportedFacilityReceipts = appCheckedCallable(unreportedFacility.listUnreportedFacilityReceiptsCore, 'Facility reconciliation history could not be loaded.');
 exports.verifyFacilityPayment = appCheckedCallable(verifyFacilityPaymentCore, 'Facility payment could not be verified.');
 exports.expireAmenityReservation = appCheckedCallable(expireAmenityReservationCore, 'Reservation expiry could not be updated.');
 exports.cancelAdminAmenityBooking = appCheckedCallable(cancelAdminAmenityBookingCore, 'Booking could not be cancelled.');
