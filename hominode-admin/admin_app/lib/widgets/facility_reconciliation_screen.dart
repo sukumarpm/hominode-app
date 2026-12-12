@@ -68,7 +68,7 @@ class _FacilityReconciliationScreenState
   Future<void> _reviewClaim(Map<String,dynamic> claim) async {
     final decision=await showDialog<String>(context:context,builder:(_)=>_RefundRequestReview(claim:claim,communityId:widget.communityId,invoke:_call));
     if(!mounted)return;
-    if(decision=='verify')await _edit(null,claim);
+    if(decision=='verified'){setState((){_view='pending';_historyLimit=5;});await _load();}
     if(decision=='rejected'){await _load();}
   }
   Future<void> _chooseBooking() async {
@@ -96,7 +96,7 @@ class _FacilityReconciliationScreenState
       if(_historyFilter!='rejected') ..._rows.where((r)=>r['refund']!=null).map((r)=>{'receipt':r,'at':r['refund']['payoutAtMs']}),
       if(_historyFilter!='refunded') ...rejected.map((r)=>{'claim':r,'at':r['rejectedAtMs']??r['paidAtMs']}),
     ]..sort((a,b)=>(b['at'] as num).compareTo(a['at'] as num));
-    final views={'requests':'New requests (${pending.length})','pending':'Pending refunds (${pendingReceipts.length})','history':'Refund history','manual':'Manual reconciliation'};
+    final views={'requests':'New requests (${pending.length})','pending':'Refunds to process (${pendingReceipts.length})','history':'Refund history','manual':'Record unreported payment'};
     return Scaffold(
       appBar: AppBar(title: const Text('Expired booking refunds'),
         actions: [IconButton(onPressed: _loading ? null : _load,
@@ -129,9 +129,9 @@ class _FacilityReconciliationScreenState
             if(pending.length>_requestLimit)TextButton(onPressed:()=>setState(()=>_requestLimit+=5),child:const Text('Show more requests')),
           ],
           if(_view=='pending')...[
-            const Text('Pending refunds',style:TextStyle(fontWeight:FontWeight.bold)),
+            const Text('Refunds to process',style:TextStyle(fontWeight:FontWeight.bold)),
             const Text('Return the verified amount externally before confirming a refund.'),
-            if(pendingReceipts.isEmpty&&_error==null)const Text('No pending refunds.'),
+            if(pendingReceipts.isEmpty&&_error==null)const Text('No verified payments awaiting refund.'),
             for(final row in pendingReceipts.take(_historyLimit))
               _receiptCard(row),
             if(pendingReceipts.length>_historyLimit)TextButton(onPressed:()=>setState(()=>_historyLimit+=5),child:const Text('Show more')),
@@ -150,7 +150,7 @@ class _FacilityReconciliationScreenState
             if(history.length>_historyLimit)TextButton(onPressed:()=>setState(()=>_historyLimit+=5),child:const Text('Show more')),
           ],
           if(_view=='manual')...[
-            const Text('Manual reconciliation',style:TextStyle(fontWeight:FontWeight.bold)),
+            const Text('Record unreported payment',style:TextStyle(fontWeight:FontWeight.bold)),
             const Text('Use only when a resident contacts Admin directly about an actual payment against an expired booking.'),
             const SizedBox(height:12),
             FilledButton(onPressed:_error!=null?null:_chooseBooking,child:const Text('Select expired booking')),
@@ -344,8 +344,29 @@ class _RefundRequestReview extends StatefulWidget {
   State<_RefundRequestReview> createState()=>_RefundRequestReviewState();
 }
 class _RefundRequestReviewState extends State<_RefundRequestReview>{
-  bool busy=false;
+  bool busy=false, confirmed=false, editing=false;
   String? error;
+  late final amount=TextEditingController(text:((widget.claim['amountMinor'] as num)/100).toStringAsFixed(2));
+  late DateTime at=DateTime.fromMillisecondsSinceEpoch(widget.claim['paidAtMs'] as int);
+  @override
+  void dispose(){amount.dispose();super.dispose();}
+  Future<void> pickDate() async {
+    final now=DateTime.now();
+    final day=await showDatePicker(context:context,initialDate:at.isAfter(now)?now:at,firstDate:DateTime(2000),lastDate:now);
+    if(day==null||!mounted)return;
+    final time=await showTimePicker(context:context,initialTime:TimeOfDay.fromDateTime(at));
+    if(time!=null&&mounted)setState((){at=DateTime(day.year,day.month,day.day,time.hour,time.minute);confirmed=false;});
+  }
+  Future<void> verify() async {
+    if(busy||!confirmed)return;
+    final raw=amount.text.trim(),parts=amount.text.trim().split('.');
+    final whole=RegExp(r'^\d+(\.\d{1,2})?$').hasMatch(raw)?int.tryParse(parts.first):null;
+    final minor=whole==null||whole>90071992547409?null:whole*100+(parts.length==2?int.parse(parts[1].padRight(2,'0')):0);
+    if(minor==null||minor<=0||minor>9007199254740991||at.isAfter(DateTime.now())){setState(()=>error='Enter a valid actual amount and past payment time.');return;}
+    setState((){busy=true;error=null;});
+    try{await widget.invoke('recordUnreportedFacilityReceipt',{'bookingId':widget.claim['bookingId'],'amountMinor':minor,'paymentMethod':widget.claim['paymentMethod'],'paymentReference':widget.claim['paymentReference'],'receivedAtMs':at.millisecondsSinceEpoch,'paymentReceived':true,'reason':'Verified resident refund request'});if(mounted)Navigator.pop(context,'verified');}
+    catch(e){if(mounted)setState((){error=e.toString();busy=false;});}
+  }
   late final booking=FirebaseFirestore.instance.collection('bookings').doc(widget.claim['bookingId'].toString()).get();
   Future<void> reject() async {
     if(busy)return;
@@ -386,13 +407,21 @@ class _RefundRequestReviewState extends State<_RefundRequestReview>{
       const Divider(),
       if(c['proofAssetId']!=null)OutlinedButton.icon(onPressed:busy?null:showProof,icon:const Icon(Icons.receipt_long_outlined),label:const Text('View payment proof'))else const Text('No payment proof attached.'),
       const SizedBox(height:8),
-      const Text('Verify actual receipt before accepting the claim. The booking stays expired.'),
+      const Text('Check actual receipt of money. The image is optional evidence. The booking stays expired.'),
+      TextButton(onPressed:busy?null:()=>setState((){editing=!editing;confirmed=false;}),child:Text(editing?'Hide corrections':'Correct amount or payment date')),
+      if(editing)...[
+        TextField(controller:amount,enabled:!busy,keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'Actual received amount (INR)'),onChanged:(_)=>setState(()=>confirmed=false)),
+        TextButton(onPressed:busy?null:pickDate,child:Text('Actual received date: ${at.toLocal().toString().substring(0,16)}')),
+      ],
+      Text('Actual amount to record: ₹${amount.text}'),
+      Text('Actual payment date: ${at.toLocal().toString().substring(0,16)}'),
+      CheckboxListTile(contentPadding:EdgeInsets.zero,value:confirmed,onChanged:busy?null:(v)=>setState(()=>confirmed=v??false),title:const Text('I confirm the money was actually received.')),
       if(error!=null)Text(error!,style:const TextStyle(color:Colors.red)),
       if(busy)const LinearProgressIndicator(),
     ])),actions:[
       TextButton(onPressed:busy?null:()=>Navigator.pop(context),child:const Text('Close')),
       TextButton(onPressed:busy?null:reject,child:const Text('Reject request')),
-      FilledButton(onPressed:busy?null:()=>Navigator.pop(context,'verify'),child:const Text('Verify payment')),
+      FilledButton(onPressed:busy||!confirmed?null:verify,child:const Text('Confirm payment received')),
     ]));
   }
 }
