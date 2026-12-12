@@ -307,8 +307,10 @@ class _RejectRefundDialogState extends State<_RejectRefundDialog>{
   Widget build(BuildContext context)=>AlertDialog(title:const Text('Reject refund request'),content:TextField(controller:reason,maxLength:500,decoration:const InputDecoration(labelText:'Reason'),onChanged:(_)=>setState((){})),actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Cancel')),TextButton(onPressed:reason.text.trim().isEmpty?null:()=>Navigator.pop(context,reason.text.trim()),child:const Text('Reject'))]);
 }
 class _ExpiredBookingPicker extends StatefulWidget{
-  const _ExpiredBookingPicker({required this.communityId});
+  const _ExpiredBookingPicker({required this.communityId,required this.excludedIds,required this.initialSearch});
   final String communityId;
+  final Set<String> excludedIds;
+  final String initialSearch;
   @override
   State<_ExpiredBookingPicker> createState()=>_ExpiredBookingPickerState();
 }
