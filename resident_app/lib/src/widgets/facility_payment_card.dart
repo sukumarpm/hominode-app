@@ -187,6 +187,7 @@ class _FacilityPaymentCardState extends State<FacilityPaymentCard> {
   );
 }
 
+String _refundDate(DateTime value) { final d=value.toLocal(); String p(int n)=>n.toString().padLeft(2,'0'); return '${p(d.day)}/${p(d.month)}/${d.year} ${p(d.hour)}:${p(d.minute)}'; }
 class _ExpiredRefundCard extends StatefulWidget {
   const _ExpiredRefundCard({super.key, required this.bookingId, required this.invoke});
   final String bookingId;
@@ -239,7 +240,9 @@ class _ExpiredRefundCardState extends State<_ExpiredRefundCard> {
     final r = request;
     const labels = {'awaiting_verification':'Awaiting Admin verification','refund_pending':'Refund pending','refunded':'Refunded','rejected':'Rejected'};
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Text('Already transferred money? Request a refund from Community Admin. This reservation cannot be restored.'),
+      Text('Booking reference: ${widget.bookingId.substring(0,widget.bookingId.length<8?widget.bookingId.length:8).toUpperCase()}'),
+      const Text('This reservation cannot be restored.'),
+      if(!loading&&error==null) Text(r==null?'Already transferred money? Request a refund from Community Admin.':r['status']=='rejected'?'Contact Community Admin if you need clarification regarding the rejected refund request.':r['status']=='awaiting_verification'?'Community Admin is reviewing your request.':r['status']=='refund_pending'?'Your payment was verified. Community Admin will process the refund.':'Community Admin has recorded the completed refund.'),
       if (loading) const LinearProgressIndicator()
       else if (error != null) Text(error!)
       else if (r == null)
@@ -251,7 +254,7 @@ class _ExpiredRefundCardState extends State<_ExpiredRefundCard> {
         if (r['rejectionReason'] != null) Text('Reason: ${r['rejectionReason']}'),
         if (r['refund'] is Map) ...[
           Text('Refund reference: ${r['refund']['payoutReference']}'),
-          Text('Refunded: ${DateTime.fromMillisecondsSinceEpoch(r['refund']['payoutAtMs'] as int).toLocal()}'),
+          Text('Refunded: ${_refundDate(DateTime.fromMillisecondsSinceEpoch(r['refund']['payoutAtMs'] as int))}'),
         ],
       ],
       TextButton(onPressed: loading ? null : refresh, child: const Text('Refresh refund status')),
@@ -327,12 +330,16 @@ class _ExpiredRefundDialogState extends State<_ExpiredRefundDialog> {
     title: const Text('Request refund'),
     content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
       const Text('Only request a refund for money actually transferred. Community Admin must verify receipt. Your booking remains expired.'),
+      const SizedBox(height:16),
       TextField(controller: amount, enabled: !busy, keyboardType: const TextInputType.numberWithOptions(decimal:true), decoration: const InputDecoration(labelText:'Actual amount (INR)')),
+      const SizedBox(height:12),
       DropdownButtonFormField<String>(initialValue: method, decoration: const InputDecoration(labelText:'Payment method'), items: const [
         DropdownMenuItem(value:'upi',child:Text('UPI')),DropdownMenuItem(value:'bank_transfer',child:Text('Bank transfer')),DropdownMenuItem(value:'cash',child:Text('Cash')),
       ], onChanged: busy ? null : (v)=>setState(()=>method=v!)),
+      const SizedBox(height:12),
       TextField(controller: reference, enabled: !busy, maxLength: 200, decoration: const InputDecoration(labelText:'Transaction reference / cash voucher')),
-      TextButton(onPressed: busy ? null : pick, child: Text(at == null ? 'Select actual payment date and time' : at!.toString().substring(0,16))),
+      OutlinedButton.icon(onPressed: busy ? null : pick, icon:const Icon(Icons.calendar_today_outlined), label: Text(at == null ? 'Select actual payment date and time' : _refundDate(at!))),
+      const Divider(height:24),
       const SizedBox(height:8),
       const Text('Payment proof (optional)'),
       TextButton(onPressed:busy?null:selectProof,child:Text(proof==null?'Attach payment proof':'Change payment proof')),
