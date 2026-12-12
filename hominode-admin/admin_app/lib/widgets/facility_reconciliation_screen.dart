@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
@@ -218,6 +219,21 @@ class _ReconciliationDialogState extends State<_ReconciliationDialog> {
         else ...[
           _field(_booking, 'Linked expired booking ID',readOnly:true),
           if(_review) const Text('Verify the actual payment before recording the receipt.'),
+          if(_review&&widget.claim?['proofAssetId']!=null)
+            OutlinedButton.icon(
+              onPressed:_busy?null:()=>showDialog<void>(context:context,builder:(context){
+                final result=widget.invoke('readStorageImage',{'assetId':widget.claim!['proofAssetId']});
+                return AlertDialog(title:const Text('Private payment proof'),
+                  content:FutureBuilder<dynamic>(future:result,builder:(context,snapshot){
+                    if(snapshot.hasError)return const Text('Proof access unavailable.');
+                    if(!snapshot.hasData)return const CircularProgressIndicator();
+                    return SingleChildScrollView(child:Image.memory(base64Decode(snapshot.data['base64'] as String),errorBuilder:(_,e,s)=>const Text('Proof could not be displayed.')));
+                  }),
+                  actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Close'))]);
+              }),
+              icon:const Icon(Icons.receipt_long_outlined),label:const Text('View payment proof')),
+          if(_review&&widget.claim?['proofAssetId']==null)const Text('No payment proof attached.'),
+
           _field(_amount, 'Actual amount (INR)', decimal: true),
         ],
         DropdownButtonFormField<String>(initialValue: _method,
