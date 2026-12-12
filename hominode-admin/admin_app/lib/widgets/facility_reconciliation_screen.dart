@@ -18,6 +18,8 @@ class _FacilityReconciliationScreenState
   List<Map<String, dynamic>> _rows = [];
   List<Map<String, dynamic>> _requests = [];
   int _requestLimit = 5, _historyLimit = 5;
+  String _view='requests';
+  String _historyFilter='all';
   bool _loading = true;
   String? _error;
 
@@ -57,59 +59,102 @@ class _FacilityReconciliationScreenState
       context: context, barrierDismissible: false,
       builder: (_) => _ReconciliationDialog(receipt: receipt, claim:claim, bookingId:bookingId, invoke: _call),
     );
-    if (result == true && mounted) await _load();
+    if (result == true && mounted) {
+      setState(() {_view=receipt!=null?'history':'pending';_historyLimit=5;_historyFilter='all';});
+      await _load();
+    }
   }
 
+  Future<void> _reviewClaim(Map<String,dynamic> claim) async {
+    final decision=await showDialog<String>(context:context,builder:(_)=>_RefundRequestReview(claim:claim,communityId:widget.communityId,invoke:_call));
+    if(!mounted)return;
+    if(decision=='verify')await _edit(null,claim);
+    if(decision=='rejected'){await _load();}
+  }
   Future<void> _chooseBooking() async {
     final selected=await showDialog<String>(context:context,builder:(_)=>_ExpiredBookingPicker(communityId:widget.communityId));
     if(selected!=null&&mounted) await _edit(null,null,selected);
   }
+  String _shortId(dynamic value){final s=value.toString();return s.substring(0,s.length<8?s.length:8).toUpperCase();}
+  Widget _receiptCard(Map<String,dynamic> row)=>Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    Text('Booking ${_shortId(row['bookingId'])}'),
+    Text('${_money(row['amountMinor'])} · ${row['refund']==null?'Refund pending':'Refunded'}'),
+    Text('Receipt: ${row['paymentReference']} · ${_date(row['receivedAtMs'])}'),
+    if(row['refund']!=null)Text('Refund: ${row['refund']['payoutReference']} · ${_date(row['refund']['payoutAtMs'])}')
+    else TextButton(onPressed:_error!=null?null:()=>_edit(row),child:const Text('Record full refund')),
+  ])));
   @override
   Widget build(BuildContext context) {
     final pending=_requests.where((r)=>r['status']=='awaiting_verification').toList();
     final due = _rows.where((r) => r['refund'] == null)
         .fold<num>(0, (sum, r) => sum + (r['amountMinor'] as num));
+    final pendingReceipts=_rows.where((r)=>r['refund']==null).toList();
+    final received=_rows.fold<num>(0,(total,r)=>total+(r['amountMinor'] as num));
+    final refunded=received-due;
+    final rejected=_requests.where((r)=>r['status']=='rejected').toList();
+    final history=<Map<String,dynamic>>[
+      if(_historyFilter!='rejected') ..._rows.where((r)=>r['refund']!=null).map((r)=>{'receipt':r,'at':r['refund']['payoutAtMs']}),
+      if(_historyFilter!='refunded') ...rejected.map((r)=>{'claim':r,'at':r['rejectedAtMs']??r['paidAtMs']}),
+    ]..sort((a,b)=>(b['at'] as num).compareTo(a['at'] as num));
+    final views={'requests':'New requests (${pending.length})','pending':'Pending refunds (${pendingReceipts.length})','history':'Refund history','manual':'Manual reconciliation'};
     return Scaffold(
       appBar: AppBar(title: const Text('Expired booking refunds'),
         actions: [IconButton(onPressed: _loading ? null : _load,
           icon: const Icon(Icons.refresh))]),
       body: _loading ? const Center(child: CircularProgressIndicator())
         : ListView(padding: const EdgeInsets.all(16), children: [
-          const Text('Review resident requests, verify money actually received, then confirm the completed external refund. Expired bookings cannot be restored.'),
-          const SizedBox(height: 12),
-          if (_error != null) Text(_error!, style: const TextStyle(color: Colors.red)),
-          if (_error == null) Text('Outstanding refundable liability: ${_money(due)}'),
-          const SizedBox(height: 12),
-          const Divider(),
-          Text('Requests awaiting verification (${pending.length})',style:const TextStyle(fontWeight:FontWeight.bold)),
-          if(pending.isEmpty&&_error==null) const Text('No new refund requests.'),
-          for(final claim in pending.take(_requestLimit))
-            Card(child:ListTile(title:Text('Booking ${claim['bookingId']}'),
-              subtitle:Text('Claimed: ${_money(claim['amountMinor'])}\n${claim['paymentReference']} · ${_date(claim['paidAtMs'])}'),
-              trailing:const Icon(Icons.chevron_right),
-              onTap:_error!=null?null:()=>_edit(null,claim))),
-          if(pending.length>_requestLimit) TextButton(onPressed:()=>setState(()=>_requestLimit+=5),child:const Text('Show more requests')),
-          const Divider(),
-          FilledButton(onPressed: _error != null ? null : _chooseBooking,
-            child: const Text('Manually record payment')),
-          const SizedBox(height: 16),
-          const Text('Reconciliation history', style: TextStyle(fontWeight: FontWeight.bold)),
-          if (_rows.isEmpty && _error == null) const Text('No reconciliation records.'),
-          for (final row in _rows.take(_historyLimit))
-            Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('Booking: ${row['bookingId']}'),
-                Text('Resident: ${row['residentId']}'),
-                Text('${_money(row['amountMinor'])} · ${row['refund'] == null ? 'Refund due' : 'Refunded'}'),
-                Text('Receipt: ${row['paymentReference']} · ${_date(row['receivedAtMs'])}'),
-                if (row['refund'] != null)
-                  Text('Refund: ${row['refund']['payoutReference']} · ${_date(row['refund']['payoutAtMs'])}')
-                else
-                  TextButton(onPressed: _error != null ? null : () => _edit(row),
-                    child: const Text('Record full refund')),
-              ],
-            ))),
-          if(_rows.length>_historyLimit) TextButton(onPressed:()=>setState(()=>_historyLimit+=5),child:const Text('Show more history')),
+          const Text('Verify actual payments against expired bookings and record completed external refunds. Bookings remain expired.'),
+          const SizedBox(height:12),
+          if(_error!=null)Text(_error!,style:const TextStyle(color:Colors.red)),
+          if(_error==null)Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Text('Awaiting verification: ${pending.length}'),
+            const Divider(),
+            Text('Refund pending: ${_money(due)}'),
+            Text('Total received: ${_money(received)}'),
+            Text('Total refunded: ${_money(refunded)}'),
+          ]))),
+          const SizedBox(height:12),
+          Wrap(spacing:8,runSpacing:8,children:[
+            for(final entry in views.entries)
+              ChoiceChip(label:Text(entry.value),selected:_view==entry.key,onSelected:(_)=>setState((){_view=entry.key;_historyLimit=5;_historyFilter='all';})),
+          ]),
+          const Divider(height:24),
+          if(_view=='requests')...[
+            const Text('Requests awaiting verification',style:TextStyle(fontWeight:FontWeight.bold)),
+            if(pending.isEmpty&&_error==null)const Text('No new refund requests.'),
+            for(final claim in pending.take(_requestLimit))
+              Card(child:ListTile(title:Text('Booking ${_shortId(claim['bookingId'])}'),
+                subtitle:Text('Claimed: ${_money(claim['amountMinor'])}\n${claim['paymentReference']} · ${_date(claim['paidAtMs'])}'),
+                trailing:const Icon(Icons.chevron_right),onTap:_error!=null?null:()=>_reviewClaim(claim))),
+            if(pending.length>_requestLimit)TextButton(onPressed:()=>setState(()=>_requestLimit+=5),child:const Text('Show more requests')),
+          ],
+          if(_view=='pending')...[
+            const Text('Pending refunds',style:TextStyle(fontWeight:FontWeight.bold)),
+            const Text('Return the verified amount externally before confirming a refund.'),
+            if(pendingReceipts.isEmpty&&_error==null)const Text('No pending refunds.'),
+            for(final row in pendingReceipts.take(_historyLimit))
+              _receiptCard(row),
+            if(pendingReceipts.length>_historyLimit)TextButton(onPressed:()=>setState(()=>_historyLimit+=5),child:const Text('Show more')),
+          ],
+          if(_view=='history')...[
+            const Text('Refund history',style:TextStyle(fontWeight:FontWeight.bold)),
+            DropdownButtonFormField<String>(initialValue:_historyFilter,items:const [
+              DropdownMenuItem(value:'all',child:Text('Completed and rejected')),
+              DropdownMenuItem(value:'refunded',child:Text('Refunded')),
+              DropdownMenuItem(value:'rejected',child:Text('Rejected')),
+            ],onChanged:(v)=>setState((){_historyFilter=v!;_historyLimit=5;})),
+            if(history.isEmpty&&_error==null)const Text('No matching history records.'),
+            for(final item in history.take(_historyLimit))
+              if(item['receipt']!=null)_receiptCard(Map<String,dynamic>.from(item['receipt'] as Map))
+              else Card(child:ListTile(title:Text('Booking ${_shortId(item['claim']['bookingId'])} · Rejected'),subtitle:Text('Claimed ${_money(item['claim']['amountMinor'])}\n${item['claim']['rejectionReason']??''}'))),
+            if(history.length>_historyLimit)TextButton(onPressed:()=>setState(()=>_historyLimit+=5),child:const Text('Show more')),
+          ],
+          if(_view=='manual')...[
+            const Text('Manual reconciliation',style:TextStyle(fontWeight:FontWeight.bold)),
+            const Text('Use only when a resident contacts Admin directly about an actual payment against an expired booking.'),
+            const SizedBox(height:12),
+            FilledButton(onPressed:_error!=null?null:_chooseBooking,child:const Text('Select expired booking')),
+          ],
         ]),
     );
   }
@@ -142,14 +187,6 @@ class _ReconciliationDialogState extends State<_ReconciliationDialog> {
     _booking.text=widget.bookingId??widget.claim?['bookingId']?.toString()??'';
     if(_review){final c=widget.claim!;_amount.text=((c['amountMinor'] as num)/100).toStringAsFixed(2);_reference.text=c['paymentReference'].toString();_method=c['paymentMethod'].toString();_at=DateTime.fromMillisecondsSinceEpoch(c['paidAtMs'] as int);_reason.text='Verified resident refund request';}
   }
-  Future<void> _reject() async {
-    if(_busy)return;
-    final reason=await showDialog<String>(context:context,builder:(_)=>const _RejectRefundDialog());
-    if(reason==null||!mounted)return;
-    setState(()=>_busy=true);
-    try{await widget.invoke('rejectExpiredFacilityRefund',{'bookingId':_booking.text,'reason':reason});if(mounted)Navigator.of(context).pop(true);}catch(e){if(mounted)setState((){_busy=false;_error=e.toString();});}
-  }
-
   @override
   void dispose() {
     _booking.dispose(); _amount.dispose(); _reference.dispose(); _reason.dispose();
@@ -212,28 +249,13 @@ class _ReconciliationDialogState extends State<_ReconciliationDialog> {
   Widget build(BuildContext context) => PopScope(
     canPop: !_busy,
     child: AlertDialog(
-      title: Text(_refund ? 'Confirm full refund' : 'Record unreported receipt'),
+      title: Text(_refund ? 'Confirm full refund' : 'Verify actual payment'),
       content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
         if (_refund)
           Text('Refund ₹${((widget.receipt!['amountMinor'] as num)/100).toStringAsFixed(2)}')
         else ...[
           _field(_booking, 'Linked expired booking ID',readOnly:true),
           if(_review) const Text('Verify the actual payment before recording the receipt.'),
-          if(_review&&widget.claim?['proofAssetId']!=null)
-            OutlinedButton.icon(
-              onPressed:_busy?null:()=>showDialog<void>(context:context,builder:(context){
-                final result=widget.invoke('readStorageImage',{'assetId':widget.claim!['proofAssetId']});
-                return AlertDialog(title:const Text('Private payment proof'),
-                  content:FutureBuilder<dynamic>(future:result,builder:(context,snapshot){
-                    if(snapshot.hasError)return const Text('Proof access unavailable.');
-                    if(!snapshot.hasData)return const CircularProgressIndicator();
-                    return SingleChildScrollView(child:Image.memory(base64Decode(snapshot.data['base64'] as String),errorBuilder:(_,e,s)=>const Text('Proof could not be displayed.')));
-                  }),
-                  actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Close'))]);
-              }),
-              icon:const Icon(Icons.receipt_long_outlined),label:const Text('View payment proof')),
-          if(_review&&widget.claim?['proofAssetId']==null)const Text('No payment proof attached.'),
-
           _field(_amount, 'Actual amount (INR)', decimal: true),
         ],
         DropdownButtonFormField<String>(initialValue: _method,
@@ -255,7 +277,6 @@ class _ReconciliationDialogState extends State<_ReconciliationDialog> {
         if (_busy) const LinearProgressIndicator(),
       ])),
       actions: [
-        if(_review) TextButton(onPressed:_busy?null:_reject,child:const Text('Reject request')),
         TextButton(onPressed: _busy ? null : () => Navigator.of(context).pop(false), child: const Text('Cancel')),
         FilledButton(onPressed: _busy || !_confirmed ? null : _save,
           child: Text(_refund ? 'Confirm refund' : 'Record receipt')),
@@ -312,4 +333,66 @@ class _ExpiredBookingPickerState extends State<_ExpiredBookingPicker>{
     })),
   ])),actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Cancel'))]);
   int _compareDates(dynamic a,dynamic b)=>(a??'').toString().compareTo((b??'').toString());
+}
+
+class _RefundRequestReview extends StatefulWidget {
+  const _RefundRequestReview({required this.claim,required this.communityId,required this.invoke});
+  final Map<String,dynamic> claim;
+  final String communityId;
+  final Future<dynamic> Function(String,Map<String,dynamic>) invoke;
+  @override
+  State<_RefundRequestReview> createState()=>_RefundRequestReviewState();
+}
+class _RefundRequestReviewState extends State<_RefundRequestReview>{
+  bool busy=false;
+  String? error;
+  late final booking=FirebaseFirestore.instance.collection('bookings').doc(widget.claim['bookingId'].toString()).get();
+  Future<void> reject() async {
+    if(busy)return;
+    final reason=await showDialog<String>(context:context,builder:(_)=>const _RejectRefundDialog());
+    if(reason==null||!mounted)return;
+    setState(()=>busy=true);
+    try{await widget.invoke('rejectExpiredFacilityRefund',{'bookingId':widget.claim['bookingId'],'reason':reason});if(mounted)Navigator.pop(context,'rejected');}
+    catch(e){if(mounted)setState((){error=e.toString();busy=false;});}
+  }
+  void showProof(){
+    final result=widget.invoke('readStorageImage',{'assetId':widget.claim['proofAssetId']});
+    showDialog<void>(context:context,builder:(context)=>AlertDialog(title:const Text('Private payment proof'),content:FutureBuilder<dynamic>(future:result,builder:(context,snapshot){
+      if(snapshot.hasError)return const Text('Proof access unavailable.');
+      if(!snapshot.hasData)return const CircularProgressIndicator();
+      return SingleChildScrollView(child:Image.memory(base64Decode(snapshot.data['base64'] as String),errorBuilder:(_,e,s)=>const Text('Proof could not be displayed.')));
+    }),actions:[TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Close'))]));
+  }
+  @override
+  Widget build(BuildContext context){
+    final c=widget.claim;
+    return PopScope(canPop:!busy,child:AlertDialog(title:const Text('Review refund request'),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+      FutureBuilder<DocumentSnapshot<Map<String,dynamic>>>(future:booking,builder:(context,snapshot){
+        final d=snapshot.data?.data();
+        if(d==null||d['communityId']!=widget.communityId)return Text('Booking: ${c['bookingId']}');
+        return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Text(d['amenityName']?.toString()??'Facility',style:const TextStyle(fontWeight:FontWeight.bold)),
+          Text('${d['residentName']??d['userName']??'Resident'} · ${d['flatLabel']??d['unitLabel']??d['flatNumber']??''}'),
+          Text('${d['bookingDateKey']??''} · ${d['timeSlot']??''}'),
+          Text('Booking: ${c['bookingId']}'),
+          if(d['amountMinor'] is num)Text('Booking amount: ₹${((d['amountMinor'] as num)/100).toStringAsFixed(2)}'),
+        ]);
+      }),
+      const Divider(),
+      Text('Claimed payment: ₹${((c['amountMinor'] as num)/100).toStringAsFixed(2)}'),
+      Text('Method: ${c['paymentMethod']}'),
+      Text('Reference: ${c['paymentReference']}'),
+      Text('Payment date: ${DateTime.fromMillisecondsSinceEpoch(c['paidAtMs'] as int).toLocal().toString().substring(0,16)}'),
+      const Divider(),
+      if(c['proofAssetId']!=null)OutlinedButton.icon(onPressed:busy?null:showProof,icon:const Icon(Icons.receipt_long_outlined),label:const Text('View payment proof'))else const Text('No payment proof attached.'),
+      const SizedBox(height:8),
+      const Text('Verify actual receipt before accepting the claim. The booking stays expired.'),
+      if(error!=null)Text(error!,style:const TextStyle(color:Colors.red)),
+      if(busy)const LinearProgressIndicator(),
+    ])),actions:[
+      TextButton(onPressed:busy?null:()=>Navigator.pop(context),child:const Text('Close')),
+      TextButton(onPressed:busy?null:reject,child:const Text('Reject request')),
+      FilledButton(onPressed:busy?null:()=>Navigator.pop(context,'verify'),child:const Text('Verify payment')),
+    ]));
+  }
 }
