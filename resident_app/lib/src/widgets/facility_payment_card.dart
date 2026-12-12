@@ -273,6 +273,14 @@ class _ExpiredRefundDialogState extends State<_ExpiredRefundDialog> {
   DateTime? at;
   bool busy = false;
   String? error;
+  XFile? proof;
+  String? proofAssetId;
+  Future<void> selectProof() async {
+    try {
+      final file=await ImagePicker().pickImage(source:ImageSource.gallery);
+      if(file!=null&&mounted)setState((){proof=file;proofAssetId=null;});
+    }catch(e){if(mounted)setState(()=>error=e.toString());}
+  }
 
   @override
   void dispose() { amount.dispose(); reference.dispose(); super.dispose(); }
@@ -297,9 +305,16 @@ class _ExpiredRefundDialogState extends State<_ExpiredRefundDialog> {
     }
     setState(() { busy = true; error = null; });
     try {
+      if(proof!=null&&proofAssetId==null){
+        final file=proof!;
+        final name=file.name.toLowerCase();
+        final asset=await FirebaseImageUploadService().upload(feature:'facility_payment',resourceId:widget.bookingId,contentType:name.endsWith('.png')?'image/png':name.endsWith('.webp')?'image/webp':'image/jpeg',bytes:await file.readAsBytes());
+        proofAssetId=asset.assetId;
+      }
       await widget.invoke('requestExpiredFacilityRefund', {
         'bookingId':widget.bookingId,'amountMinor':minor,'paymentMethod':method,
         'paymentReference':reference.text.trim(),'paidAtMs':at!.millisecondsSinceEpoch,
+        if(proofAssetId!=null)'proofAssetId':proofAssetId,
       });
       if (mounted) Navigator.of(context).pop(true);
     } catch (e) {
@@ -318,6 +333,13 @@ class _ExpiredRefundDialogState extends State<_ExpiredRefundDialog> {
       ], onChanged: busy ? null : (v)=>setState(()=>method=v!)),
       TextField(controller: reference, enabled: !busy, maxLength: 200, decoration: const InputDecoration(labelText:'Transaction reference / cash voucher')),
       TextButton(onPressed: busy ? null : pick, child: Text(at == null ? 'Select actual payment date and time' : at!.toString().substring(0,16))),
+      const SizedBox(height:8),
+      const Text('Payment proof (optional)'),
+      TextButton(onPressed:busy?null:selectProof,child:Text(proof==null?'Attach payment proof':'Change payment proof')),
+      if(proof!=null)...[
+        FutureBuilder(future:proof!.readAsBytes(),builder:(context,snapshot)=>snapshot.hasData?Image.memory(snapshot.data!,height:140,fit:BoxFit.contain,errorBuilder:(_,e,s)=>const Text('Preview unavailable')):const Text('Payment proof selected')),
+        TextButton(onPressed:busy?null:()=>setState((){proof=null;proofAssetId=null;}),child:const Text('Remove proof')),
+      ],
       if (error != null) Text(error!,style:const TextStyle(color:Colors.red)),
       if (busy) const LinearProgressIndicator(),
     ])),
