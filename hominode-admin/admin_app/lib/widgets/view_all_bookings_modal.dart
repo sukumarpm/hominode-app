@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'package:cloud_functions/cloud_functions.dart';
+import '../services/admin_service.dart';
+import 'facility_reconciliation_screen.dart';
 import '../services/facility_finance.dart';
 import 'facility_booking_actions.dart';
 import 'package:flutter/material.dart';
@@ -18,10 +21,33 @@ class _ViewAllBookingsModalState extends State<ViewAllBookingsModal> {
   String _selectedFilter = 'all';
   late final Stream<List<AmenityBookingModel>> _bookings = _amenityService.getBookings();
   Timer? _expiryTimer;
+  late Future<Map<String,Map<String,dynamic>>> _refunds;
+  Future<Map<String,Map<String,dynamic>>> _loadRefunds() async {
+    final communityId=AdminService().requireCurrentCommunityId();
+    final functions=FirebaseFunctions.instanceFor(region:'asia-southeast1');
+    final results=await Future.wait([functions.httpsCallable('listExpiredFacilityRefunds').call({'communityId':communityId}),functions.httpsCallable('listUnreportedFacilityReceipts').call({'communityId':communityId})]);
+    final map=<String,Map<String,dynamic>>{};
+    for(final row in results[0].data['requests'] as List){final r=Map<String,dynamic>.from(row as Map);map[r['bookingId'].toString()]=r;}
+    for(final row in results[1].data['receipts'] as List){final r=Map<String,dynamic>.from(row as Map);map[r['bookingId'].toString()]={...r,'status':r['refund']==null?'refund_pending':'refunded'};}
+    return map;
+  }
+  Widget _refundSummary(AmenityBookingModel booking)=>FutureBuilder<Map<String,Map<String,dynamic>>>(future:_refunds,builder:(context,snapshot){
+    final r=snapshot.data?[booking.id];
+    final labels={'awaiting_verification':'Awaiting verification','verified':'Refund pending','refund_pending':'Refund pending','refunded':'Refunded','rejected':'Rejected'};
+    final status=snapshot.hasError?'Unavailable':!snapshot.hasData?'Loading…':r==null?'Not requested':labels[r['status']]??r['status'].toString();
+    return Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Text('Refund status: $status',style:const TextStyle(fontWeight:FontWeight.bold)),
+      if(r!=null&&(r['verifiedAmountMinor']??r['amountMinor']) is num)Text('Amount: ₹${(((r['verifiedAmountMinor']??r['amountMinor']) as num)/100).toStringAsFixed(2)}'),
+      if(r?['refund'] is Map)...[Text('Refund reference: ${r!['refund']['payoutReference']}'),Text('Refunded: ${DateTime.fromMillisecondsSinceEpoch(r['refund']['payoutAtMs'] as int).toLocal().toString().substring(0,16)}')],
+      if(r?['status']=='rejected'&&r?['rejectionReason']!=null)Text('Reason: ${r!['rejectionReason']}'),
+      TextButton(onPressed:()async{final communityId=AdminService().requireCurrentCommunityId();await Navigator.of(context).push(MaterialPageRoute(builder:(_)=>FacilityReconciliationScreen(communityId:communityId,initialBookingId:booking.id)));if(mounted)setState(()=>_refunds=_loadRefunds());},child:const Text('Open refund management')),
+    ])));
+  });
 
   @override
   void initState() {
     super.initState();
+    _refunds=_loadRefunds();
     _expiryTimer = Timer.periodic(const Duration(seconds: 15), (_) {
       if (mounted) setState(() {});
     });
@@ -418,6 +444,7 @@ class _ViewAllBookingsModalState extends State<ViewAllBookingsModal> {
             ),
             SizedBox(height: 10.h),
           ],
+          if (managed && (expired || booking.status=='expired')) _refundSummary(booking),
           if (managed)
             FacilityBookingActions(
               key: ValueKey(booking.id),
