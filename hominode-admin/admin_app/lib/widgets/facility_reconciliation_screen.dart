@@ -4,8 +4,9 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
 class FacilityReconciliationScreen extends StatefulWidget {
-  const FacilityReconciliationScreen({super.key, required this.communityId});
+  const FacilityReconciliationScreen({super.key, required this.communityId,this.initialBookingId});
   final String communityId;
+  final String? initialBookingId;
 
   @override
   State<FacilityReconciliationScreen> createState() =>
@@ -21,6 +22,7 @@ class _FacilityReconciliationScreenState
   String _view='requests';
   String _historyFilter='all';
   bool _loading = true;
+  bool _initialHandled=false;
   String? _error;
 
   Future<dynamic> _call(String name, Map<String, dynamic> data) async =>
@@ -41,7 +43,14 @@ class _FacilityReconciliationScreenState
           .map((e) => Map<String, dynamic>.from(e as Map)).toList();
       final claims = await _call('listExpiredFacilityRefunds', {'communityId':widget.communityId});
       final requests = (claims['requests'] as List).map((e)=>Map<String,dynamic>.from(e as Map)).toList();
-      if (mounted) setState(() { _rows = rows; _requests = requests; });
+      if (mounted) setState(() { _rows = rows; _requests = requests;
+        if(!_initialHandled&&widget.initialBookingId!=null){
+          _initialHandled=true;
+          final receipts=rows.where((r)=>r['bookingId']==widget.initialBookingId);
+          final claims=requests.where((r)=>r['bookingId']==widget.initialBookingId);
+          _view=receipts.isNotEmpty?(receipts.first['refund']==null?'pending':'history'):claims.isNotEmpty?(claims.first['status']=='rejected'?'history':'requests'):'manual';
+        }
+      });
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
     } finally {
@@ -72,7 +81,7 @@ class _FacilityReconciliationScreenState
     if(decision=='rejected'){await _load();}
   }
   Future<void> _chooseBooking() async {
-    final selected=await showDialog<String>(context:context,builder:(_)=>_ExpiredBookingPicker(communityId:widget.communityId));
+    final selected=await showDialog<String>(context:context,builder:(_)=>_ExpiredBookingPicker(communityId:widget.communityId,excludedIds:_rows.map((r)=>r['bookingId'].toString()).toSet(),initialSearch:widget.initialBookingId??''));
     if(selected!=null&&mounted) await _edit(null,null,selected);
   }
   String _shortId(dynamic value){final s=value.toString();return s.substring(0,s.length<8?s.length:8).toUpperCase();}
@@ -304,7 +313,12 @@ class _ExpiredBookingPicker extends StatefulWidget{
   State<_ExpiredBookingPicker> createState()=>_ExpiredBookingPickerState();
 }
 class _ExpiredBookingPickerState extends State<_ExpiredBookingPicker>{
-  String search='';
+  late String search=widget.initialSearch.toLowerCase();
+  late final searchController=TextEditingController(text:widget.initialSearch);
+  DateTime? bookingDate;
+  @override
+  void dispose(){searchController.dispose();super.dispose();}
+  String dateKey(DateTime d)=>'${d.year}-${d.month.toString().padLeft(2,'0')}-${d.day.toString().padLeft(2,'0')}';
   int page=0;
   late final future=FirebaseFirestore.instance.collection('bookings').where('communityId',isEqualTo:widget.communityId).get();
   bool eligible(Map<String,dynamic> d){
@@ -316,14 +330,15 @@ class _ExpiredBookingPickerState extends State<_ExpiredBookingPicker>{
   }
   @override
   Widget build(BuildContext context)=>AlertDialog(title:const Text('Select expired booking'),content:SizedBox(width:420,child:Column(mainAxisSize:MainAxisSize.min,children:[
-    TextField(decoration:const InputDecoration(labelText:'Booking, resident, unit or date'),onChanged:(v)=>setState((){search=v.toLowerCase().trim();page=0;})),
+    TextField(controller:searchController,decoration:const InputDecoration(labelText:'Booking, resident, unit or date'),onChanged:(v)=>setState((){search=v.toLowerCase().trim();page=0;})),
+    Row(children:[Expanded(child:TextButton(onPressed:()async{final d=await showDatePicker(context:context,initialDate:bookingDate??DateTime.now(),firstDate:DateTime(2000),lastDate:DateTime(2100));if(d!=null&&mounted)setState((){bookingDate=d;page=0;});},child:Text(bookingDate==null?'Booking date':dateKey(bookingDate!)))),TextButton(onPressed:()=>setState((){bookingDate=null;search='';searchController.clear();page=0;}),child:const Text('Clear filters'))]),
     Flexible(child:FutureBuilder<QuerySnapshot<Map<String,dynamic>>>(future:future,builder:(context,snapshot){
       if(snapshot.hasError)return Text(snapshot.error.toString());
       if(!snapshot.hasData)return const Center(child:CircularProgressIndicator());
       final rows=snapshot.data!.docs.where((b){
         final d=b.data();
         final text=[b.id,d['amenityName'],d['residentName'],d['userName'],d['flatLabel'],d['flatNumber'],d['unitLabel'],d['bookingDateKey']].join(' ').toLowerCase();
-        return eligible(d)&&search.split(RegExp(r'\s+')).every(text.contains);
+        return !widget.excludedIds.contains(b.id)&&(bookingDate==null||d['bookingDateKey']==dateKey(bookingDate!))&&eligible(d)&&search.split(RegExp(r'\s+')).every(text.contains);
       }).toList()..sort((a,b)=>_compareDates(b.data()['bookingDateKey'],a.data()['bookingDateKey']));
       return ListView(shrinkWrap:true,children:[
         if(rows.isEmpty)const Text('No matching expired bookings.'),
