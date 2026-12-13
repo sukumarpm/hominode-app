@@ -61,7 +61,6 @@ class StaffVendorService {
         'photoUrl': photoUrl,
         'aadharFrontUrl': aadharFrontUrl,
         'aadharBackUrl': aadharBackUrl,
-        'updatedAt': FieldValue.serverTimestamp(),
         },
       });
       final docRef = _firestore.collection(_staffCollection).doc(
@@ -105,7 +104,6 @@ class StaffVendorService {
         'address': address,
         'joiningDateMs': joiningDate?.millisecondsSinceEpoch,
         'salary': salary,
-        'updatedAt': FieldValue.serverTimestamp(),
         },
       });
       final docRef = _firestore.collection(_staffCollection).doc(
@@ -293,7 +291,6 @@ class StaffVendorService {
         'contractStartDateMs': contractStartDate?.millisecondsSinceEpoch,
         'contractEndDateMs': contractEndDate?.millisecondsSinceEpoch,
         'services': services ?? [],
-        'updatedAt': FieldValue.serverTimestamp(),
         },
       });
       final docRef = _firestore.collection(_vendorCollection).doc(
@@ -341,7 +338,6 @@ class StaffVendorService {
         'contractStartDateMs': contractStartDate?.millisecondsSinceEpoch,
         'contractEndDateMs': contractEndDate?.millisecondsSinceEpoch,
         'services': services ?? [],
-        'updatedAt': FieldValue.serverTimestamp(),
         },
       });
       final docRef = _firestore.collection(_vendorCollection).doc(
