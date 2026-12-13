@@ -614,8 +614,131 @@ class _SuperAdminSubscriptionCardState
     }
   }
 
-  Widget _buildCommercialContent(BuildContext context, CommunitySubscription subscription) {
-    const capacities = {
+  Future<void> _commercialForm(CommunitySubscription? subscription) async {
+    final editing = subscription != null;
+    final formKey = GlobalKey<FormState>();
+    var plan = subscription?.planId ?? 'essential';
+    var schedule = 'yearly';
+    var discount = '0';
+    final values = <String, String>{
+      for (final key in _capacities.keys)
+        key: editing && subscription.limits.containsKey(key)
+            ? subscription.limits[key]?.toString() ?? 'unlimited'
+            : '',
+    };
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Text(editing ? 'Edit capacity limits' : 'Commercial allocation'),
+          content: SizedBox(
+            width: 420,
+            child: SingleChildScrollView(
+              child: Form(
+                key: formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (!editing) ...[
+                      const Text('Commercial activation is currently disabled. Pricing is determined by the server. Start date will be the allocation time.'),
+                      DropdownButtonFormField<String>(
+                        initialValue: plan,
+                        decoration: const InputDecoration(labelText: 'Plan'),
+                        items: const [
+                          DropdownMenuItem(value: 'promotional', child: Text('Promotional')),
+                          DropdownMenuItem(value: 'essential', child: Text('Essential')),
+                          DropdownMenuItem(value: 'premium', child: Text('Premium')),
+                        ],
+                        onChanged: (value) {
+                          if (value != null) setDialogState(() => plan = value);
+                        },
+                      ),
+                      if (plan != 'promotional') ...[
+                        DropdownButtonFormField<String>(
+                          initialValue: schedule,
+                          decoration: const InputDecoration(labelText: 'Payment schedule'),
+                          items: const [
+                            DropdownMenuItem(value: 'yearly', child: Text('Yearly')),
+                            DropdownMenuItem(value: 'half-yearly', child: Text('Half-yearly')),
+                          ],
+                          onChanged: (value) {
+                            if (value != null) schedule = value;
+                          },
+                        ),
+                        TextFormField(
+                          initialValue: discount,
+                          decoration: const InputDecoration(labelText: 'Discount (%)'),
+                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          onChanged: (value) => discount = value,
+                          validator: (value) {
+                            final raw = (value ?? '').trim();
+                            final number = double.tryParse(raw);
+                            if (number == null || !number.isFinite || number < 0 || number > 100 ||
+                                !RegExp(r'^\d+(\.\d{1,2})?$').hasMatch(raw)) {
+                              return 'Enter 0–100, up to two decimal places.';
+                            }
+                            return null;
+                          },
+                        ),
+                      ],
+                    ],
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 12),
+                      child: Text('Leave blank to use the plan default. Enter a nonnegative whole number or unlimited. Reducing limits does not delete existing records.'),
+                    ),
+                    for (final entry in _capacities.entries)
+                      TextFormField(
+                        initialValue: values[entry.key],
+                        decoration: InputDecoration(labelText: entry.value),
+                        onChanged: (value) => values[entry.key] = value,
+                        validator: (value) {
+                          final raw = (value ?? '').trim().toLowerCase();
+                          if (raw.isEmpty || raw == 'unlimited') return null;
+                          final number = int.tryParse(raw);
+                          if (number == null || number < 0 || number > 9007199254740991) {
+                            return 'Enter a whole number or unlimited.';
+                          }
+                          return null;
+                        },
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: () {
+                if (formKey.currentState?.validate() == true) Navigator.pop(dialogContext, true);
+              },
+              child: Text(editing ? 'Save limits' : 'Submit allocation'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final overrides = <String, int?>{};
+    for (final entry in values.entries) {
+      final raw = entry.value.trim().toLowerCase();
+      if (raw.isNotEmpty) {
+        overrides[entry.key] = raw == 'unlimited' ? null : int.parse(raw);
+      }
+    }
+    await _run(() => editing
+        ? _service.updateCommercialCapacity(widget.communityId, overrides)
+        : _service.assignCommercialSubscription(
+            communityId: widget.communityId,
+            planId: plan,
+            startsAtMs: DateTime.now().millisecondsSinceEpoch,
+            capacityOverrides: overrides,
+            discountBps: plan == 'promotional' ? 0 : (double.parse(discount) * 100).round(),
+            paymentSchedule: plan == 'promotional' ? 'none' : schedule,
+          ));
+  }
+
+  static const _capacities = {
       'maxBuildings': 'Buildings',
       'maxUnits': 'Residential units',
       'maxFacilities': 'Facilities',
@@ -623,7 +746,9 @@ class _SuperAdminSubscriptionCardState
       'maxStaffVendors': 'Staff / vendors / security',
       'maxAdminMobileDevices': 'Admin Mobile installations',
       'maxSecurityMobileDevices': 'Security Mobile installations',
-    };
+  };
+
+  Widget _buildCommercialContent(BuildContext context, CommunitySubscription subscription) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -635,7 +760,8 @@ class _SuperAdminSubscriptionCardState
         _Row(label: 'Contract ends', value: _date(subscription.contractEndsAtMs)),
         const Divider(),
         Text('Capacity limits', style: Theme.of(context).textTheme.titleSmall),
-        for (final entry in capacities.entries)
+        OutlinedButton(onPressed: _busy ? null : () => _commercialForm(subscription), child: const Text('Edit capacity limits')),
+        for (final entry in _capacities.entries)
           _Row(
             label: entry.value,
             value: !subscription.limits.containsKey(entry.key)
@@ -678,8 +804,9 @@ class _SuperAdminSubscriptionCardState
           FilledButton.icon(
             onPressed: _busy ? null : _create,
             icon: const Icon(Icons.add_card),
-            label: const Text('Create subscription'),
+            label: const Text('Create legacy subscription'),
           ),
+          OutlinedButton(onPressed: _busy ? null : () => _commercialForm(null), child: const Text('Prepare commercial allocation')),
         ],
       );
     }
