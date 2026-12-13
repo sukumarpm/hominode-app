@@ -11,7 +11,13 @@ class CommunitySubscription {
     required this.endsAtMs,
     required this.features,
     required this.limits,
+    this.schemaVersion = 1,
+    this.contractEndsAtMs,
   });
+
+  final int schemaVersion;
+  final int? contractEndsAtMs;
+  bool get isCommercial => schemaVersion == 2;
 
   final String communityId;
   final String planId;
@@ -24,6 +30,8 @@ class CommunitySubscription {
 
   factory CommunitySubscription.fromMap(Map<String, dynamic> data) {
     return CommunitySubscription(
+      schemaVersion: (data['schemaVersion'] as num?)?.toInt() ?? 1,
+      contractEndsAtMs: (data['contractEndsAtMs'] as num?)?.toInt(),
       communityId: (data['communityId'] ?? '').toString(),
       planId: (data['planId'] ?? '').toString(),
       planName: (data['planName'] ?? '').toString(),
@@ -85,6 +93,19 @@ class SubscriptionService {
     }
 
     return CommunitySubscription.fromMap(Map<String, dynamic>.from(data));
+  }
+
+  Future<Map<String, dynamic>> listMobileInstallations(String communityId, String role) async {
+    final response = await _functions.httpsCallable('listMobileInstallations').call({
+      'communityId': communityId, 'role': role,
+    });
+    return Map<String, dynamic>.from(response.data as Map);
+  }
+
+  Future<void> revokeMobileInstallation(String communityId, String role, String installationKey) async {
+    await _functions.httpsCallable('revokeMobileInstallation').call({
+      'communityId': communityId, 'role': role, 'installationKey': installationKey,
+    });
   }
 
   Future<void> createSubscription({
