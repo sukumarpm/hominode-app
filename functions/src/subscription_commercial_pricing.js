@@ -4,7 +4,7 @@ const {RegistrationError, verifiedPhoneAuth} = require("./register_resident");
 const {calculateCommercialPrice} = require("./subscription_commercial_plans");
 
 const DEFAULT_PRICING = Object.freeze({
-  annualPricesMinor: Object.freeze({essential: 499900, premium: 799900}),
+  annualPricesMinor: Object.freeze({essential: 718800, premium: 1078800}),
   halfYearlySurchargeBps: 1000,
 });
 function validatePricing(data) {
