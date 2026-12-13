@@ -1,3 +1,4 @@
+const {requireCommunityCapacity} = require('./subscription_capacity_guard');
 const {FieldValue} = require("firebase-admin/firestore");
 const {RegistrationError} = require("./register_resident");
 const {requireOperationalAdmin} = require("./resident_identity");
@@ -165,6 +166,9 @@ async function reconcileBuildingCore({db, auth, data}) {
     // Server transaction query reads protect the full set, not a client-side snapshot.
     const flatsSnapshot = await transaction.get(db.collection("flats").where("buildingId", "==", input.buildingId));
     const plan = planReconciliation(input, flatsSnapshot.docs.map((doc) => ({id: doc.id, data: doc.data()})), building);
+    await requireCommunityCapacity(db, transaction, input.communityId, {
+      maxUnits: plan.additions.length - plan.removed.length,
+    });
     const writes = [];
     const timestamp = FieldValue.serverTimestamp();
     const clustered = input.structureType !== 'apartment_building';
@@ -238,6 +242,9 @@ async function createBuildingCore({db, auth, data}) {
   return db.runTransaction(async (transaction) => {
     const actor = await requireOperationalAdmin(db, auth, input.communityId, transaction);
     const plan = planReconciliation(input, [], {structureType: input.structureType});
+    await requireCommunityCapacity(db, transaction, input.communityId, {
+      maxBuildings: 1, maxUnits: plan.additions.length,
+    });
     const timestamp = FieldValue.serverTimestamp();
     transaction.create(buildingRef, {
       buildingId: buildingRef.id, name: input.name, buildingName: input.name, communityId: input.communityId,
