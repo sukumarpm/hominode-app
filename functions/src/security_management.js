@@ -1,3 +1,4 @@
+const {requireCommunityCapacity} = require('./subscription_capacity_guard');
 const { FieldValue } = require("firebase-admin/firestore");
 const { RegistrationError, verifiedPhoneAuth } = require("./register_resident");
 const { normalizeCommunityId } = require("./tenant_management");
@@ -230,7 +231,9 @@ async function createSecurityStaffCore({
   try {
     await assertNoConflictingProfile(db, user.uid);
 
-    await securityRef.create({
+    await db.runTransaction(async tx => {
+      await requireCommunityCapacity(db, tx, input.communityId, {maxStaffVendors: 1});
+      tx.create(securityRef, {
       uid: user.uid,
 
       communityId: input.communityId,
@@ -251,6 +254,7 @@ async function createSecurityStaffCore({
 
       updatedBy: actor.uid,
       updatedAt: FieldValue.serverTimestamp(),
+      });
     });
 
     await auditSecurityAction({
