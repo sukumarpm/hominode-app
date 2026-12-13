@@ -59,10 +59,13 @@ class AdminTenantSession {
     ActiveTenantStore? store,
     Future<TenantConfig> Function(String id)? tenantLoader,
     AdminTenantContext? context,
+    Future<void> Function(String)? authorizeInstallation,
   }) : _store = store ?? SharedPreferencesActiveTenantStore(),
        _tenantLoader = tenantLoader ?? TenantRegistryService().getTenantById,
-       _context = context ?? AdminTenantContext.instance;
+       _context = context ?? AdminTenantContext.instance,
+       _authorize = authorizeInstallation ?? _authorizeInstallation;
 
+  final Future<void> Function(String) _authorize;
   final ActiveTenantStore _store;
   final Future<TenantConfig> Function(String id) _tenantLoader;
   final AdminTenantContext _context;
@@ -84,7 +87,7 @@ class AdminTenantSession {
         .where((tenant) => tenant.communityId == persisted)
         .firstOrNull;
     if (restored != null) {
-      _context.selectTenant(restored);
+      await selectTenant(restored);
       return AdminTenantResolution.selected;
     }
     if (persisted != null) await _store.remove(profile.uid);
@@ -97,11 +100,16 @@ class AdminTenantSession {
   }
 
   Future<void> selectTenant(TenantConfig tenant) async {
-    _context.selectTenant(tenant);
     final uid = _context.adminUid;
     if (uid == null) {
       throw StateError('Admin tenant session is not initialized.');
     }
+    if (!_context.authorizedCommunityIds.contains(tenant.communityId)) {
+      throw StateError('Community is not authorized.');
+    }
+    await _authorize(tenant.communityId);
+    if (_context.adminUid != uid) throw StateError('Admin session changed.');
     await _store.write(uid, tenant.communityId);
+    _context.selectTenant(tenant);
   }
 }
