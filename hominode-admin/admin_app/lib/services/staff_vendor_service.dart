@@ -1,3 +1,4 @@
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'admin_service.dart';
 
@@ -32,13 +33,21 @@ class StaffVendorService {
     String? aadharBackUrl,
     String? password,
   }) async {
+    if (password != null && password.isNotEmpty) {
+      throw ArgumentError('Use Security Management to register phone OTP security accounts.');
+    }
     try {
       final adminId = _adminService.getCurrentAdminId();
       if (adminId == null) throw Exception('Admin not logged in');
 
       print('StaffVendorService: Adding staff member with documents - $name');
 
-      final docRef = await _firestore.collection(_staffCollection).add({
+      final response = await FirebaseFunctions.instanceFor(
+        region: 'asia-southeast1',
+      ).httpsCallable('createDirectoryRecord').call({
+        'kind': 'staff',
+        'communityId': _adminService.requireCurrentCommunityId(),
+        'fields': {
         'name': name,
         'role': role,
         'phone': phone,
@@ -47,22 +56,17 @@ class StaffVendorService {
         'aadharNumber': aadharNumber,
         'emergencyContact': emergencyContact,
         'emergencyPhone': emergencyPhone,
-        'joiningDate': joiningDate != null
-            ? Timestamp.fromDate(joiningDate)
-            : null,
+        'joiningDateMs': joiningDate?.millisecondsSinceEpoch,
         'salary': salary,
         'photoUrl': photoUrl,
         'aadharFrontUrl': aadharFrontUrl,
         'aadharBackUrl': aadharBackUrl,
-        'password': password,
-        'status': 'pending', // pending, present, absent, onLeave, offDuty
-        'lastCheckIn': null,
-        'lastCheckOut': null,
-        'adminId': adminId, // Link to admin
-        'communityId': _adminService.requireCurrentCommunityId(),
-        'createdAt': FieldValue.serverTimestamp(),
         'updatedAt': FieldValue.serverTimestamp(),
+        },
       });
+      final docRef = _firestore.collection(_staffCollection).doc(
+        (response.data as Map)['recordId'] as String,
+      );
 
       print('StaffVendorService: Staff member added with ID: ${docRef.id}');
       return docRef.id;
@@ -88,24 +92,25 @@ class StaffVendorService {
 
       print('StaffVendorService: Adding staff member - $name');
 
-      final docRef = await _firestore.collection(_staffCollection).add({
+      final response = await FirebaseFunctions.instanceFor(
+        region: 'asia-southeast1',
+      ).httpsCallable('createDirectoryRecord').call({
+        'kind': 'staff',
+        'communityId': _adminService.requireCurrentCommunityId(),
+        'fields': {
         'name': name,
         'role': role,
         'phone': phone,
         'email': email,
         'address': address,
-        'joiningDate': joiningDate != null
-            ? Timestamp.fromDate(joiningDate)
-            : null,
+        'joiningDateMs': joiningDate?.millisecondsSinceEpoch,
         'salary': salary,
-        'status': 'pending', // pending, present, absent, onLeave, offDuty
-        'lastCheckIn': null,
-        'lastCheckOut': null,
-        'adminId': adminId, // Link to admin
-        'communityId': _adminService.requireCurrentCommunityId(),
-        'createdAt': FieldValue.serverTimestamp(),
         'updatedAt': FieldValue.serverTimestamp(),
+        },
       });
+      final docRef = _firestore.collection(_staffCollection).doc(
+        (response.data as Map)['recordId'] as String,
+      );
 
       print('StaffVendorService: Staff member added with ID: ${docRef.id}');
       return docRef.id;
@@ -269,7 +274,12 @@ class StaffVendorService {
 
       print('StaffVendorService: Adding vendor with documents - $businessName');
 
-      final docRef = await _firestore.collection(_vendorCollection).add({
+      final response = await FirebaseFunctions.instanceFor(
+        region: 'asia-southeast1',
+      ).httpsCallable('createDirectoryRecord').call({
+        'kind': 'vendor',
+        'communityId': _adminService.requireCurrentCommunityId(),
+        'fields': {
         'businessName': businessName,
         'category': category,
         'contactPerson': contactPerson,
@@ -280,21 +290,15 @@ class StaffVendorService {
         'photoUrl': photoUrl,
         'aadharFrontUrl': aadharFrontUrl,
         'aadharBackUrl': aadharBackUrl,
-        'contractStartDate': contractStartDate != null
-            ? Timestamp.fromDate(contractStartDate)
-            : null,
-        'contractEndDate': contractEndDate != null
-            ? Timestamp.fromDate(contractEndDate)
-            : null,
+        'contractStartDateMs': contractStartDate?.millisecondsSinceEpoch,
+        'contractEndDateMs': contractEndDate?.millisecondsSinceEpoch,
         'services': services ?? [],
-        'rating': 0.0,
-        'totalServices': 0,
-        'status': 'active',
-        'adminId': adminId, // Link to admin
-        'communityId': _adminService.requireCurrentCommunityId(),
-        'createdAt': FieldValue.serverTimestamp(),
         'updatedAt': FieldValue.serverTimestamp(),
+        },
       });
+      final docRef = _firestore.collection(_vendorCollection).doc(
+        (response.data as Map)['recordId'] as String,
+      );
 
       print('StaffVendorService: Vendor added with ID: ${docRef.id}');
       return docRef.id;
@@ -322,28 +326,27 @@ class StaffVendorService {
 
       print('StaffVendorService: Adding vendor - $businessName');
 
-      final docRef = await _firestore.collection(_vendorCollection).add({
+      final response = await FirebaseFunctions.instanceFor(
+        region: 'asia-southeast1',
+      ).httpsCallable('createDirectoryRecord').call({
+        'kind': 'vendor',
+        'communityId': _adminService.requireCurrentCommunityId(),
+        'fields': {
         'businessName': businessName,
         'category': category,
         'contactPerson': contactPerson,
         'phone': phone,
         'email': email,
         'address': address,
-        'contractStartDate': contractStartDate != null
-            ? Timestamp.fromDate(contractStartDate)
-            : null,
-        'contractEndDate': contractEndDate != null
-            ? Timestamp.fromDate(contractEndDate)
-            : null,
+        'contractStartDateMs': contractStartDate?.millisecondsSinceEpoch,
+        'contractEndDateMs': contractEndDate?.millisecondsSinceEpoch,
         'services': services ?? [],
-        'rating': 0.0,
-        'totalServices': 0,
-        'status': 'active',
-        'adminId': adminId, // Link to admin
-        'communityId': _adminService.requireCurrentCommunityId(),
-        'createdAt': FieldValue.serverTimestamp(),
         'updatedAt': FieldValue.serverTimestamp(),
+        },
       });
+      final docRef = _firestore.collection(_vendorCollection).doc(
+        (response.data as Map)['recordId'] as String,
+      );
 
       print('StaffVendorService: Vendor added with ID: ${docRef.id}');
       return docRef.id;
