@@ -612,13 +612,25 @@ function securityCanAccessCommunity(communityId) {
       allow create, update, delete: if false;
     }
 
+    // Commercial capacity-controlled creation must use trusted callables.
+    function legacySubscriptionCreationAllowed(communityId) {
+      let path = /databases/$(database)/documents/subscriptions/$(communityId);
+      return !exists(path) || get(path).data.get('schemaVersion', 1) != 2;
+    }
+
+    match /subscriptionConfiguration/{documentId} {
+      allow read: if validSuperAdmin();
+      allow write: if false;
+    }
+
     match /subscriptions/{communityId} {
       // Community members may read only the subscription document scoped to
       // their own active community. Super Admin may inspect every community.
       allow get: if validSuperAdmin()
         || adminCanAccessCommunity(communityId)
-        || residentCanAccessCommunity(communityId)
-        || securityCanAccessCommunity(communityId);
+        || (resource.data.get('schemaVersion', 1) != 2
+          && (residentCanAccessCommunity(communityId)
+            || securityCanAccessCommunity(communityId)));
 
       allow list: if validSuperAdmin();
       allow create, update, delete: if false;
@@ -844,7 +856,7 @@ function securityCanAccessCommunity(communityId) {
 
       allow create: if adminCanAccessCommunity(
         request.resource.data.communityId
-      );
+      ) && legacySubscriptionCreationAllowed(request.resource.data.communityId);
 
       allow update: if adminCanAccessCommunity(
           resource.data.communityId
@@ -879,6 +891,7 @@ function securityCanAccessCommunity(communityId) {
       allow create: if adminCanAccessCommunity(
           request.resource.data.communityId
         )
+        && legacySubscriptionCreationAllowed(request.resource.data.communityId)
         && exists(/databases/$(database)/documents/buildings/$(request.resource.data.buildingId))
         && get(/databases/$(database)/documents/buildings/$(request.resource.data.buildingId)).data.communityId
           == request.resource.data.communityId
@@ -2353,6 +2366,8 @@ function securityCanAccessCommunity(communityId) {
         && (canAccessCommunity(resource.data.communityId) || residentOwns(resource.data));
       allow create: if (adminManagedCollection() || residentOwnedCollection())
         && adminCanAccessCommunity(request.resource.data.communityId)
+        && (!(collectionName in ['staff', 'vendors'])
+          || legacySubscriptionCreationAllowed(request.resource.data.communityId))
         && contentReferencesMatch(request.resource.data, request.resource.data.communityId);
       allow create: if marketplaceCollectionAllowed(request.resource.data)
         && residentOwnedCollection()
@@ -2607,6 +2622,7 @@ function validAmenityPricing(data) {
   && adminCanAccessCommunity(
     request.resource.data.communityId
   )
+  && legacySubscriptionCreationAllowed(request.resource.data.communityId)
   && buildingInAmenityCommunity(request.resource.data)
   && validAmenityPricing(request.resource.data);
 
