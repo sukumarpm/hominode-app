@@ -54,4 +54,65 @@ async function authorizeMobileInstallationCore({db,auth,app,data}) {
     return {authorized:true,restricted:limit!==null,communityId,installationKey:key,limit,used:used+(existing?0:1)};
   });
 }
-module.exports={authorizeMobileInstallationCore,installationKey};
+function validateManagementInput(data, revoke = false) {
+  if (!data || typeof data !== "object" || Array.isArray(data) ||
+      Object.keys(data).some(k=>!(revoke?["communityId","role","installationKey"]:["communityId","role"]).includes(k)) ||
+      typeof data.communityId !== "string" || !data.communityId.trim() ||
+      data.communityId !== data.communityId.trim() || data.communityId.includes("/") ||
+      [".",".."].includes(data.communityId) || !["admin","security"].includes(data.role) ||
+      (revoke && (typeof data.installationKey !== "string" || !/^[a-f0-9]{64}$/.test(data.installationKey))))
+    throw new RegistrationError("invalid-argument","Invalid installation management request.");
+  return data;
+}
+async function requireDeviceManager(db,tx,auth,communityId) {
+  const {uid,phoneNumber}=verifiedPhoneAuth(auth);
+  const admin=await tx.get(db.collection("admins").doc(uid));
+  const p=admin.data();
+  if (!admin.exists || p.uid!==uid || p.phoneNumber!==phoneNumber || p.role!=="superAdmin" || p.isActive!==true)
+    throw new RegistrationError("permission-denied","An active Super Admin is required.");
+  const community=await tx.get(db.collection("communities").doc(communityId));
+  if (!community.exists) throw new RegistrationError("not-found","Community not found.");
+  const subscription=await tx.get(db.collection("subscriptions").doc(communityId));
+  if (!subscription.exists || subscription.data().schemaVersion!==2)
+    throw new RegistrationError("failed-precondition","A commercial subscription is required.");
+  return {uid,subscription:subscription.data()};
+}
+async function listMobileInstallationsCore({db,auth,data}) {
+  const {communityId,role}=validateManagementInput(data);
+  return db.runTransaction(async tx=>{
+    const {subscription}=await requireDeviceManager(db,tx,auth,communityId);
+    const ref=db.collection("subscriptionDeviceRegistries").doc(communityId).collection("apps").doc(role);
+    const snapshot=await tx.get(ref);
+    const devices=snapshot.exists?snapshot.data().installations||{}:{};
+    const limit=resolveCommercialCapacity(subscription.planId,subscription.capacityOverrides)[role==="admin"?"maxAdminMobileDevices":"maxSecurityMobileDevices"];
+    const installations=Object.entries(devices).map(([installationKey,d])=>({
+      installationKey,platform:d.platform,registeredBy:d.registeredBy,
+      registeredAtMs:d.registeredAt?.toMillis()??null,revoked:d.revoked===true,
+      revokedAtMs:d.revokedAt?.toMillis()??null,revokedBy:d.revokedBy??null
+    }));
+    return {communityId,role,limit,used:installations.filter(d=>!d.revoked).length,installations};
+  });
+}
+async function revokeMobileInstallationCore({db,auth,data}) {
+  const {communityId,role,installationKey}=validateManagementInput(data,true);
+  return db.runTransaction(async tx=>{
+    const {uid}=await requireDeviceManager(db,tx,auth,communityId);
+    const ref=db.collection("subscriptionDeviceRegistries").doc(communityId).collection("apps").doc(role);
+    const snapshot=await tx.get(ref);
+    const device=snapshot.exists?snapshot.data().installations?.[installationKey]:null;
+    if (!device) throw new RegistrationError("not-found","Installation not found.");
+    if (device.revoked===true) return {revoked:true,alreadyRevoked:true};
+    tx.update(ref,{
+      ["installations."+installationKey+".revoked"]:true,
+      ["installations."+installationKey+".revokedAt"]:FieldValue.serverTimestamp(),
+      ["installations."+installationKey+".revokedBy"]:uid
+    });
+    tx.create(db.collection("subscriptionEvents").doc(),{
+      communityId,subscriptionId:communityId,type:"mobile_installation_revoked",
+      actorUid:uid,actorRole:"superAdmin",role,installationKey,schemaVersion:2,
+      createdAt:FieldValue.serverTimestamp()
+    });
+    return {revoked:true,alreadyRevoked:false};
+  });
+}
+module.exports={authorizeMobileInstallationCore,installationKey,listMobileInstallationsCore,revokeMobileInstallationCore};
