@@ -121,7 +121,50 @@ function calculateCommercialPrice({
   };
 }
 
+// Payment deadlines are exclusive UTC instants calculated from community-local
+// due dates by the assignment layer. Contract validity is a separate concept.
+const REMINDER_OFFSETS_DAYS = Object.freeze([-15, -3, 3]);
+const DAY_MS = 86400000;
+
+function resolvePaymentObligation(obligation, nowMs = Date.now()) {
+  const {amountMinor, verifiedPaidMinor = 0, originalDueAtMs,
+    extendedDueAtMs = null, sentReminderStages = []} = obligation;
+  const validAmount = (n) => Number.isSafeInteger(n) && n >= 0;
+  const validTime = (n) => Number.isSafeInteger(n) && n > 0;
+  if (!validAmount(amountMinor) || !validAmount(verifiedPaidMinor) ||
+      verifiedPaidMinor > amountMinor || !validTime(nowMs) ||
+      !validTime(originalDueAtMs) ||
+      (extendedDueAtMs !== null && (!validTime(extendedDueAtMs) ||
+        extendedDueAtMs <= originalDueAtMs)) ||
+      !Array.isArray(sentReminderStages) ||
+      sentReminderStages.some((n) => ![0, 1, 2].includes(n))) {
+    throw new TypeError("Invalid subscription payment obligation.");
+  }
+  const dueAtMs = extendedDueAtMs ?? originalDueAtMs;
+  const outstandingMinor = amountMinor - verifiedPaidMinor;
+  const overdue = outstandingMinor > 0 && nowMs >= dueAtMs;
+  const reminderSchedule = outstandingMinor === 0 ? [] :
+    REMINDER_OFFSETS_DAYS.map((days, stage) => ({
+      stage, atMs: dueAtMs + days * DAY_MS,
+    })).filter(({stage}) => !sentReminderStages.includes(stage));
+  // When a job was missed, send only the most relevant reached stage,
+  // never several overdue reminders in one run. Persist skipped stages too.
+  const reached = reminderSchedule.filter(({atMs}) => atMs <= nowMs);
+  const nextReminder = reached.length ? reached[reached.length - 1] : null;
+  return {
+    dueAtMs, outstandingMinor, overdue,
+    paymentStatus: outstandingMinor === 0 ? "paid" :
+      overdue ? "overdue" : extendedDueAtMs !== null ? "extension_granted" :
+      nowMs >= dueAtMs - 15 * DAY_MS ? "due_soon" : "pending",
+    restrictNewBills: overdue,
+    restrictNewPaidFacilityBookings: overdue,
+    reminderSchedule, nextReminder,
+    skippedReminderStages: reached.slice(0, -1).map(({stage}) => stage),
+  };
+}
+
 module.exports = {
+  resolvePaymentObligation,
   calculateCommercialPrice,
   buildCommercialPlans,
   validateCapacityOverrides,
