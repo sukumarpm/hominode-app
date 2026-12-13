@@ -613,6 +613,9 @@ async function changeCommunitySubscriptionPlanCore({db, auth, data}) {
       throw new RegistrationError("not-found", "Community subscription was not found.");
     }
     const previous = snapshot.data();
+    if (previous.schemaVersion === 2) {
+      throw new RegistrationError("failed-precondition", "Use commercial subscription management for this record.");
+    }
     if (previous.planId === input.planId) {
       return {
         communityId: input.communityId,
@@ -665,6 +668,9 @@ async function extendCommunitySubscriptionCore({db, auth, data}) {
       throw new RegistrationError("not-found", "Community subscription was not found.");
     }
     const previous = snapshot.data();
+    if (previous.schemaVersion === 2) {
+      throw new RegistrationError("failed-precondition", "Use commercial subscription management for this record.");
+    }
     const existingStartsAtMs = previous.startsAt?.toMillis?.() ?? null;
     const existingEndsAtMs = previous.endsAt?.toMillis?.() ?? null;
 
@@ -730,6 +736,9 @@ async function setCommunitySubscriptionStatusCore({db, auth, data}) {
       throw new RegistrationError("not-found", "Community subscription was not found.");
     }
     const previous = snapshot.data();
+    if (previous.schemaVersion === 2) {
+      throw new RegistrationError("failed-precondition", "Use commercial subscription management for this record.");
+    }
 
     if (
       (input.status === "trial" || input.status === "grace") &&
@@ -804,6 +813,37 @@ async function resolveCommunitySubscriptionCore({db, communityId, transaction = 
   if (!snapshot.exists) return null;
 
   const subscription = snapshot.data();
+  if (subscription.schemaVersion === 2) {
+    const {buildCommercialPlans, resolveCommercialCapacity} = require("./subscription_commercial_plans");
+    const {commercialPaymentState} = require("./subscription_commercial_record");
+    const plans = buildCommercialPlans(PLAN_DEFINITIONS.essential.features);
+    const plan = Object.prototype.hasOwnProperty.call(plans, subscription.planId) ?
+      plans[subscription.planId] : null;
+    if (!plan) throw new RegistrationError("failed-precondition", "Unsupported commercial plan.");
+    const payment = commercialPaymentState(subscription);
+    const startsAtMs = toMillis(subscription.startsAt, "startsAt");
+    const contractEndsAtMs = toMillis(subscription.endsAt, "endsAt");
+    // Contract expiry blocks new commercial obligations, not essential services.
+    const contractEnded = contractEndsAtMs !== null && Date.now() >= contractEndsAtMs;
+    return {
+      communityId: canonicalCommunityId,
+      planId: subscription.planId,
+      planName: plan.name,
+      status: subscription.status,
+      startsAtMs,
+      endsAtMs: null,
+      contractEndsAtMs,
+      features: {...plan.features,
+        newBillGeneration: !payment.restrictNewBills && !contractEnded,
+        paidFacilityBooking: plan.features.paidFacilityBooking === true &&
+          !payment.restrictNewPaidFacilityBookings && !contractEnded,
+      },
+      limits: {...resolveCommercialCapacity(subscription.planId, subscription.capacityOverrides),
+        maxCommunityBankAccounts: subscription.planId === "premium" ? null :
+          PLAN_DEFINITIONS.essential.limits.maxCommunityBankAccounts},
+      schemaVersion: 2,
+    };
+  }
   const plan = PLAN_DEFINITIONS[subscription.planId];
   if (!plan) {
     throw new RegistrationError(
