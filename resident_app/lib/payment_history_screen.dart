@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 
+import 'receipt_screen.dart';
 import 'src/services/bill_firestore_service.dart';
 import 'src/utils/bill_reference.dart';
 import 'src/utils/payment_method.dart';
@@ -54,6 +55,7 @@ class _PaymentHistoryCard extends StatelessWidget {
     final month = _nonEmptyString(bill['month']);
     final year = _nonEmptyString(bill['year']);
     final status = _nonEmptyString(bill['status']);
+    final transactionId = _nonEmptyString(bill['transactionId']);
     final paymentReference =
         _nonEmptyString(bill['paymentReference']) ??
         _nonEmptyString(bill['transactionId']);
@@ -132,6 +134,18 @@ class _PaymentHistoryCard extends StatelessWidget {
               _DetailRow(
                 label: 'payment_reference'.tr(),
                 value: paymentReference,
+              ),
+            if (isV2 && transactionId != null)
+              TextButton.icon(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => ResidentBillingV2ReceiptScreen(
+                      transactionId: transactionId,
+                    ),
+                  ),
+                ),
+                icon: const Icon(Icons.receipt_long_outlined),
+                label: Text('view_receipt'.tr()),
               ),
           ],
         ),
