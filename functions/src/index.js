@@ -1012,8 +1012,10 @@ const {createFacilityCore} = require("./facility_creation");
 exports.createFacility = appCheckedCallable(createFacilityCore, "Unable to create facility.");
 const {createDirectoryRecordCore} = require("./staff_vendor_creation");
 exports.createDirectoryRecord = appCheckedCallable(createDirectoryRecordCore, "Unable to create staff or vendor record.");
-const {authorizeMobileInstallationCore} = require("./subscription_mobile_devices");
+const {authorizeMobileInstallationCore,listMobileInstallationsCore,revokeMobileInstallationCore} = require("./subscription_mobile_devices");
 exports.authorizeMobileInstallation = appCheckedCallable(authorizeMobileInstallationCore, "Unable to authorize mobile installation.");
+exports.listMobileInstallations = appCheckedCallable(listMobileInstallationsCore, "Unable to list mobile installations.");
+exports.revokeMobileInstallation = appCheckedCallable(revokeMobileInstallationCore, "Unable to revoke mobile installation.");
 exports.reconcileBuilding = appCheckedCallable(
   reconcileBuildingCore,
   "Unable to update building."
