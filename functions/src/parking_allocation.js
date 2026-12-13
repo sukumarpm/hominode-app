@@ -1,3 +1,4 @@
+const {requireCommunityCapacity} = require('./subscription_capacity_guard');
 const {FieldValue} = require("firebase-admin/firestore");
 const {RegistrationError, verifiedPhoneAuth} = require("./register_resident");
 const {requireOperationalAdmin, resolveFlatOccupant, operationalAccessFailure} = require("./resident_identity");
@@ -590,6 +591,7 @@ async function createParkingSlotCore({db, auth, data}) {
       slotNumber: input.slotNumber,
     });
 
+    await requireCommunityCapacity(db, transaction, communityId, {maxParkingSlots: 1});
     const slotRef = db.collection(PARKING_SLOTS_COLLECTION).doc();
     transaction.create(slotRef, {
       slotNumber: input.slotNumber,
