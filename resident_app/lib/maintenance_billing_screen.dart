@@ -1068,6 +1068,8 @@ class _MaintenanceBillingScreenState extends State<MaintenanceBillingScreen> {
   /// Individual payment history item
   Widget _buildPaymentHistoryItem(Map<String, dynamic> payment) {
     final isV2 = BillFirestoreService.isV2Bill(payment);
+    final transactionId = payment['transactionId'];
+    final hasVerifiedTransaction = transactionId is String && transactionId.trim().isNotEmpty;
     final month = isV2
         ? _displayBillingPeriod(payment['billingPeriod']?.toString())
         : payment['month'] as String? ?? 'unknown'.tr();
@@ -1191,16 +1193,20 @@ class _MaintenanceBillingScreenState extends State<MaintenanceBillingScreen> {
                     ),
                   ),
                   SizedBox(height: 4.h),
-                  if (!isV2)
+                  if (!isV2 || hasVerifiedTransaction)
                     InkWell(
                       onTap: () {
                         // Navigate to Receipt Screen
                         Navigator.push(
                           context,
                           MaterialPageRoute(
-                            builder: (context) => ReceiptScreen(
-                              receipt: Receipt.fromBill(payment),
-                            ),
+                            builder: (context) => isV2
+                                ? ResidentBillingV2ReceiptScreen(
+                                    transactionId: (transactionId as String).trim(),
+                                  )
+                                : ReceiptScreen(
+                                    receipt: Receipt.fromBill(payment),
+                                  ),
                           ),
                         );
                       },
