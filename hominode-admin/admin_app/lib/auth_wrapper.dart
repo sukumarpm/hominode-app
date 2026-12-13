@@ -184,7 +184,9 @@ class _AdminTenantFlowState extends State<_AdminTenantFlow> with WidgetsBindingO
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed || kIsWeb ||
         ![TargetPlatform.android, TargetPlatform.iOS].contains(defaultTargetPlatform) ||
-        !mounted || !AdminTenantContext.instance.hasSelectedCommunity) return;
+        !mounted || !AdminTenantContext.instance.hasSelectedCommunity) {
+      return;
+    }
     setState(() => _resolution = _session.resolve(widget.profile));
   }
 
