@@ -290,6 +290,11 @@ class _ResidentFacilityBookingActionsState
                 style: TextStyle(color: Theme.of(context).colorScheme.onSurface)),
               const SizedBox(height: 8),
             ],
+            if (compact && expired) ...[
+              const Divider(height: 24),
+              Text('Reservation status', style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold)),
+              const SizedBox(height: 8),
+            ],
             if (expiry != null && b['paymentStatus'] == 'awaiting_payment')
               if (!expired && b['status'] == 'pending' && b['cancellationStatus'] != 'requested')
                 _PaymentCountdown(deadline: expiry)
@@ -340,10 +345,14 @@ class _ResidentFacilityBookingActionsState
               const Text('Awaiting Community Admin confirmation.')
             else if (b['cancellationStatus'] != null)
               Text('Cancellation: ${facilityStatus(b['cancellationStatus'])}'),
-            if (expired)
+            if (expired) ...[
+              if (compact) const SizedBox(height: 8),
               const Text('Reservation expired. The time slot has been released.'),
-            if (expired && facilityPaymentStatus(b, expired: expired) == 'payment_reported')
+            ],
+            if (expired && facilityPaymentStatus(b, expired: expired) == 'payment_reported') ...[
+              if (compact) const SizedBox(height: 8),
               const Text('Payment report awaiting Admin reconciliation. Verification will not restore the reservation.'),
+            ],
             if (!expired && b['paymentStatus'] == 'payment_reported')
               const Text(
                 'Reservation retained pending verification until booking start.',
