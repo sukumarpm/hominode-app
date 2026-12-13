@@ -1,4 +1,5 @@
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:flutter/foundation.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -160,12 +161,32 @@ class _AdminTenantFlow extends StatefulWidget {
   State<_AdminTenantFlow> createState() => _AdminTenantFlowState();
 }
 
-class _AdminTenantFlowState extends State<_AdminTenantFlow> {
+class _AdminTenantFlowState extends State<_AdminTenantFlow> with WidgetsBindingObserver {
   late final AdminTenantSession _session =
       widget.session ?? AdminTenantSession();
-  late final Future<AdminTenantResolution> _resolution = _session.resolve(
+  late Future<AdminTenantResolution> _resolution = _session.resolve(
     widget.profile,
   );
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed || kIsWeb ||
+        ![TargetPlatform.android, TargetPlatform.iOS].contains(defaultTargetPlatform) ||
+        !mounted || !AdminTenantContext.instance.hasSelectedCommunity) return;
+    setState(() => _resolution = _session.resolve(widget.profile));
+  }
 
   @override
   Widget build(BuildContext context) => FutureBuilder<AdminTenantResolution>(
