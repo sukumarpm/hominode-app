@@ -1008,6 +1008,8 @@ const { deleteBuildingCore, validateBuildingDeletionCore } = require("./building
 exports.validateBuildingDeletion = appCheckedCallable(validateBuildingDeletionCore, "Unable to check building deletion.");
 exports.deleteBuilding = appCheckedCallable(deleteBuildingCore, "Unable to delete building.");
 exports.createBuilding = appCheckedCallable(createBuildingCore, "Unable to create building.");
+const {createFacilityCore} = require("./facility_creation");
+exports.createFacility = appCheckedCallable(createFacilityCore, "Unable to create facility.");
 exports.reconcileBuilding = appCheckedCallable(
   reconcileBuildingCore,
   "Unable to update building."
