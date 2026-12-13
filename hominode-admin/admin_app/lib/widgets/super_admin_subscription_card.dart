@@ -544,6 +544,76 @@ class _SuperAdminSubscriptionCardState
     );
   }
 
+  Future<void> _manageDevices(String role) async {
+    if (_busy) return;
+    final title = role == 'admin' ? 'Admin Mobile' : 'Security Mobile';
+    setState(() => _busy = true);
+    try {
+      final result = await _service.listMobileInstallations(widget.communityId, role);
+      if (!mounted) return;
+      final devices = (result['installations'] as List? ?? const [])
+          .map((item) => Map<String, dynamic>.from(item as Map))
+          .toList();
+      final selected = await showDialog<String>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text('$title installations'),
+          content: SizedBox(
+            width: 420,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text("Used: ${result['used']} / ${result['limit'] ?? 'Unlimited'}"),
+                  if (devices.isEmpty) const Text('No registered installations.'),
+                  for (final device in devices)
+                    ListTile(
+                      title: Text("${device['platform']} • ${device['revoked'] == true ? 'Revoked' : 'Active'}"),
+                      subtitle: Text("Registered: ${_date((device['registeredAtMs'] as num?)?.toInt())}\nAccount: ${device['registeredBy']}\nID: ${device['installationKey']}"),
+                      trailing: device['revoked'] == true ? null : TextButton(
+                        onPressed: () => Navigator.pop(dialogContext, device['installationKey'] as String),
+                        child: const Text('Revoke'),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Close')),
+          ],
+        ),
+      );
+      if (selected == null || !mounted) return;
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Revoke installation?'),
+          content: const Text('This releases one installation slot. The revoked installation will be denied at its next authorization check.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Revoke')),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+      await _service.revokeMobileInstallation(widget.communityId, role, selected);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Installation revoked.')));
+    } on FirebaseFunctionsException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message ?? 'Device management failed.')));
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Device management failed. Please retry.')));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Widget _buildCommercialContent(BuildContext context, CommunitySubscription subscription) {
     const capacities = {
       'maxBuildings': 'Buildings',
@@ -575,6 +645,15 @@ class _SuperAdminSubscriptionCardState
         const Divider(),
         _Row(label: 'New bills', value: subscription.features['newBillGeneration'] == true ? 'Enabled' : 'Restricted'),
         _Row(label: 'Paid bookings', value: subscription.features['paidFacilityBooking'] == true ? 'Enabled' : 'Restricted'),
+        const Divider(),
+        OutlinedButton(
+          onPressed: _busy ? null : () => _manageDevices('admin'),
+          child: const Text('Manage Admin Mobile installations'),
+        ),
+        OutlinedButton(
+          onPressed: _busy ? null : () => _manageDevices('security'),
+          child: const Text('Manage Security Mobile installations'),
+        ),
         OutlinedButton.icon(
           onPressed: _busy ? null : _refresh,
           icon: const Icon(Icons.refresh),
