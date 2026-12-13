@@ -544,6 +544,46 @@ class _SuperAdminSubscriptionCardState
     );
   }
 
+  Widget _buildCommercialContent(BuildContext context, CommunitySubscription subscription) {
+    const capacities = {
+      'maxBuildings': 'Buildings',
+      'maxUnits': 'Residential units',
+      'maxFacilities': 'Facilities',
+      'maxParkingSlots': 'Parking slots',
+      'maxStaffVendors': 'Staff / vendors / security',
+      'maxAdminMobileDevices': 'Admin Mobile installations',
+      'maxSecurityMobileDevices': 'Security Mobile installations',
+    };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Commercial subscription', style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 12),
+        _Row(label: 'Plan', value: subscription.planName.isEmpty ? subscription.planId : subscription.planName),
+        _Row(label: 'Status', value: _friendlyStatus(subscription.status)),
+        _Row(label: 'Started', value: subscription.startsAtMs == null ? '—' : _date(subscription.startsAtMs)),
+        _Row(label: 'Contract ends', value: _date(subscription.contractEndsAtMs)),
+        const Divider(),
+        Text('Capacity limits', style: Theme.of(context).textTheme.titleSmall),
+        for (final entry in capacities.entries)
+          _Row(
+            label: entry.value,
+            value: !subscription.limits.containsKey(entry.key)
+                ? 'Not available'
+                : subscription.limits[entry.key]?.toString() ?? 'Unlimited',
+          ),
+        const Divider(),
+        _Row(label: 'New bills', value: subscription.features['newBillGeneration'] == true ? 'Enabled' : 'Restricted'),
+        _Row(label: 'Paid bookings', value: subscription.features['paidFacilityBooking'] == true ? 'Enabled' : 'Restricted'),
+        OutlinedButton.icon(
+          onPressed: _busy ? null : _refresh,
+          icon: const Icon(Icons.refresh),
+          label: const Text('Refresh'),
+        ),
+      ],
+    );
+  }
+
   Widget _buildContent(
     BuildContext context,
     CommunitySubscription? subscription,
@@ -565,6 +605,9 @@ class _SuperAdminSubscriptionCardState
       );
     }
 
+    if (subscription.isCommercial) {
+      return _buildCommercialContent(context, subscription);
+    }
     final maxBankAccounts = subscription.limits['maxCommunityBankAccounts'];
 
     return Column(
