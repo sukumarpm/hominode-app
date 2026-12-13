@@ -1,3 +1,4 @@
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -173,6 +174,13 @@ class _AdminTenantFlowState extends State<_AdminTenantFlow> {
       if (snapshot.connectionState != ConnectionState.done) {
         return const SplashScreen();
       }
+      if (snapshot.hasError) {
+        final error = snapshot.error;
+        return _AccessDenied(message: error is FirebaseFunctionsException &&
+            ['resource-exhausted', 'permission-denied'].contains(error.code)
+            ? (error.message ?? 'Mobile installation is not authorized.')
+            : 'Could not verify this installation. Please sign in again.');
+      }
       switch (snapshot.data) {
         case AdminTenantResolution.selected:
           final destinationBuilder =
@@ -257,7 +265,19 @@ class _CommunitySelectionRequiredState
 
   Future<void> _select(TenantConfig tenant) async {
     setState(() => _selecting = true);
-    await widget.session.selectTenant(tenant);
+    try {
+      await widget.session.selectTenant(tenant);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _selecting = false);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(error is FirebaseFunctionsException &&
+            ['resource-exhausted', 'permission-denied'].contains(error.code)
+            ? (error.message ?? 'Mobile installation is not authorized.')
+            : 'Could not verify this installation. Please try again.'),
+      ));
+      return;
+    }
     if (mounted) {
       Navigator.of(
         context,
