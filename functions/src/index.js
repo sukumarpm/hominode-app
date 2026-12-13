@@ -1010,6 +1010,8 @@ exports.deleteBuilding = appCheckedCallable(deleteBuildingCore, "Unable to delet
 exports.createBuilding = appCheckedCallable(createBuildingCore, "Unable to create building.");
 const {createFacilityCore} = require("./facility_creation");
 exports.createFacility = appCheckedCallable(createFacilityCore, "Unable to create facility.");
+const {createDirectoryRecordCore} = require("./staff_vendor_creation");
+exports.createDirectoryRecord = appCheckedCallable(createDirectoryRecordCore, "Unable to create staff or vendor record.");
 exports.reconcileBuilding = appCheckedCallable(
   reconcileBuildingCore,
   "Unable to update building."
