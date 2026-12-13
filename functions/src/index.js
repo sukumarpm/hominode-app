@@ -850,6 +850,9 @@ exports.assignCommercialSubscription = appCheckedCallable(
   "Commercial subscription could not be assigned."
 );
 
+const {updateCommercialCapacityCore} = require("./subscription_commercial_assignment");
+exports.updateCommercialCapacity = appCheckedCallable(updateCommercialCapacityCore, "Commercial capacity could not be updated.");
+
 exports.seedSubscriptionPlans = appCheckedCallable(
   seedSubscriptionPlansCore,
   "Subscription plans could not be seeded."
