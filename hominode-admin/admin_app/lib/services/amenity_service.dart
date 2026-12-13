@@ -1,3 +1,4 @@
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
@@ -299,33 +300,16 @@ class AmenityService {
     }
 
     final fields = _facilityFields(input);
-    final building = (await _firestore.collection('buildings').doc(id).get())
-        .data();
-    if (building == null) throw StateError('Building no longer exists.');
-    if (building['communityId'] != communityId) {
-      throw StateError('Building is outside your selected community.');
-    }
-    final buildingName = [
-      building['buildingName'],
-      building['name'],
-      id,
-    ].whereType<String>().firstWhere((name) => name.trim().isNotEmpty).trim();
-    final profile = await _adminService.getAdminProfile();
     _checkCurrentCommunity(communityId);
-    final record = await _firestore.collection(_amenitiesCollection).add({
+    final response = await FirebaseFunctions.instanceFor(
+      region: 'asia-southeast1',
+    ).httpsCallable('createFacility').call({
       ...fields,
       'buildingId': id,
-      'buildingName': buildingName,
       'communityId': communityId,
-      'adminId': adminId,
-      'adminName': profile?['name'] ?? '',
-      'adminEmail': profile?['email'] ?? '',
-      'organization': profile?['organization'] ?? '',
-      'authorId': adminId,
-      'authorName': profile?['name'] ?? '',
-      'createdAt': FieldValue.serverTimestamp(),
-      'updatedAt': FieldValue.serverTimestamp(),
     });
+    final amenityId = (response.data as Map)['amenityId'] as String;
+    final record = _firestore.collection(_amenitiesCollection).doc(amenityId);
 
     final selectedImages = imageFiles ?? const <XFile>[];
     if (selectedImages.isNotEmpty) {
