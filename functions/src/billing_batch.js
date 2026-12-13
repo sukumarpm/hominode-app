@@ -1,3 +1,4 @@
+const {requireNewBillGeneration} = require('./subscription_billing_guard');
 const {createHash} = require('node:crypto');
 const {FieldValue, Timestamp} = require('firebase-admin/firestore');
 const {RegistrationError} = require('./register_resident');
@@ -257,6 +258,7 @@ async function ensureBatch(db, auth, input, now, source, dueDateValidationNowMs,
       }
       return; // Original local creation date and immutable revision survive retries.
     }
+    await requireNewBillGeneration(db, transaction, input.communityId, now());
     const nowMs = now();
     const validationNowMs = dueDateValidationNowMs ?? nowMs;
     const dates = validateDueDateV2(input.dueDateKey, actor.community, validationNowMs);
@@ -583,6 +585,7 @@ async function generateTarget(db, auth, input, batchId, flatId, requireAuthority
       return finish('reconciliation_required', {reason: 'unit_period_already_assigned',
         conflictingBatchId: assignment.data()?.billingBatchId || bill.data()?.billingBatchId || null, billIds: [billId]});
     }
+    await requireNewBillGeneration(db, transaction, input.communityId, now());
     // Report existing liability even if occupancy has since changed. All
     // charge types/statuses consume the old recurring liability; unknown
     // legacy periods are conservatively reported. Unchanged V1 writers do
