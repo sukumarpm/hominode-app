@@ -239,10 +239,16 @@ class _ExpiredRefundCardState extends State<_ExpiredRefundCard> {
   Widget build(BuildContext context) {
     final r = request;
     const labels = {'awaiting_verification':'Awaiting Admin verification','refund_pending':'Refund pending','refunded':'Refunded','rejected':'Rejected'};
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text('Booking reference: ${widget.bookingId.substring(0,widget.bookingId.length<8?widget.bookingId.length:8).toUpperCase()}'),
+    final colors = Theme.of(context).colorScheme;
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(border: Border.all(color: colors.outlineVariant), borderRadius: BorderRadius.circular(12)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('Refund details', style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold)),
+      const SizedBox(height: 8),
       const Text('This reservation cannot be restored.'),
-      if(!loading&&error==null) Text(r==null?'Already transferred money? Request a refund from Community Admin.':r['status']=='rejected'?'Contact Community Admin if you need clarification regarding the rejected refund request.':r['status']=='awaiting_verification'?'Community Admin is reviewing your request.':r['status']=='refund_pending'?'Your payment was verified. Community Admin will process the refund.':'Community Admin has recorded the completed refund.'),
       if (loading) const LinearProgressIndicator()
       else if (error != null) Text(error!)
       else if (r == null)
@@ -250,6 +256,7 @@ class _ExpiredRefundCardState extends State<_ExpiredRefundCard> {
       else ...[
         const SizedBox(height: 8),
         Text('Refund request: ${labels[r['status']] ?? r['status']}', style: const TextStyle(fontWeight: FontWeight.bold)),
+        const SizedBox(height: 6),
         Text('Amount: ₹${(((r['verifiedAmountMinor'] ?? r['amountMinor']) as num)/100).toStringAsFixed(2)}'),
         if (r['rejectionReason'] != null) Text('Reason: ${r['rejectionReason']}'),
         if (r['refund'] is Map) ...[
@@ -257,8 +264,13 @@ class _ExpiredRefundCardState extends State<_ExpiredRefundCard> {
           Text('Refunded: ${_refundDate(DateTime.fromMillisecondsSinceEpoch(r['refund']['payoutAtMs'] as int))}'),
         ],
       ],
+      if(!loading&&error==null) ...[
+        const Divider(height: 20),
+Text(r==null?'Already transferred money? Request a refund from Community Admin.':r['status']=='rejected'?'Contact Community Admin if you need clarification regarding the rejected refund request.':r['status']=='awaiting_verification'?'Community Admin is reviewing your request.':r['status']=='refund_pending'?'Your payment was verified. Community Admin will process the refund.':'Community Admin has recorded the completed refund.'),
+      ],
       TextButton(onPressed: loading ? null : refresh, child: const Text('Refresh refund status')),
-    ]);
+    ]),
+    );
   }
 }
 
