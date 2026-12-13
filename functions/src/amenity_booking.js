@@ -659,7 +659,7 @@ async function createAmenityBookingCore({ db, auth, data, now = Date.now }) {
     const {resident, community} = await requireOperationalResident(db, auth, transaction);
     const entitlement = await resolveCommunitySubscriptionCore({db, communityId: resident.communityId, transaction});
     if (entitlement?.communityId !== resident.communityId ||
-        !subscriptionCanUseFeature(entitlement, "facilityBooking")) {
+        !subscriptionCanUseFeature(entitlement, "facilityBooking", nowMs)) {
       throw new RegistrationError("permission-denied", "Your community subscription does not allow new facility bookings.");
     }
     const timeZone = requireCommunityTimeZone(community);
@@ -720,6 +720,13 @@ async function createAmenityBookingCore({ db, auth, data, now = Date.now }) {
       throw new RegistrationError('failed-precondition', 'Facility price must be an exact supported INR amount.');
     }
     const paid = priceMinor > 0;
+    // Use the authoritative resident-specific price, not a client price.
+    // Legacy subscriptions retain their existing facility access.
+    if (paid && entitlement.schemaVersion === 2 &&
+        !subscriptionCanUseFeature(entitlement, "paidFacilityBooking", nowMs)) {
+      throw new RegistrationError("failed-precondition",
+        "New paid facility bookings are temporarily unavailable for your community. Please contact your Community Admin.");
+    }
     const startMs = paid ? reservation.bookingStart(selectedDay.key, input.timeSlot, timeZone) : null;
     if (paid && startMs <= nowMs) throw new RegistrationError('failed-precondition', 'This facility slot has already started.');
     const expiryMs = paid ? Math.min(nowMs + 3 * 60 * 60 * 1000, startMs) : null;
