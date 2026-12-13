@@ -1,3 +1,4 @@
+const {requireNewBillGeneration} = require('./subscription_billing_guard');
 const {
     FieldValue,
     Timestamp,
@@ -330,6 +331,7 @@ async function createMaintenanceBillsCore({db, auth, data}) {
                 invoiceNumber: typeof existing.data().invoiceNumber === 'string' && existing.data().invoiceNumber.trim()
                     ? existing.data().invoiceNumber.trim() : null,
             };
+            await requireNewBillGeneration(db, transaction, input.communityId);
             const flatSnapshot = await transaction.get(db.collection('flats').doc(target.id));
             const flat = flatSnapshot.data();
             if (!flatSnapshot.exists || flat.communityId !== input.communityId || flat.status !== 'occupied' ||
