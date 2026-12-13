@@ -1,3 +1,4 @@
+const {requireNewBillGeneration} = require('./subscription_billing_guard');
 const {createHash} = require('node:crypto');
 const {Timestamp} = require('firebase-admin/firestore');
 const {RegistrationError} = require('./register_resident');
@@ -544,6 +545,7 @@ async function reserveBillingSchedulePeriodV2Core({db, auth, data, now = Date.no
       return;
     }
 
+    await requireNewBillGeneration(db, tx, input.communityId, nowMs);
     if (schedule.status !== 'active') fail('Only an active billing schedule can reserve a new period.', 'failed-precondition');
     if (assertGenerationFence(schedule)) {
       fail('Another billing period is already reserved for this schedule.', 'failed-precondition');
@@ -802,6 +804,7 @@ async function executeBillingSchedulePeriodV2Core({db, auth, data, now = Date.no
     if (!['reserved', 'executing'].includes(generation.status)) {
       fail('The billing period is not available for execution.', 'failed-precondition');
     }
+    await requireNewBillGeneration(db, tx, input.communityId, nowMs);
     assertGenerationFenceMatches(schedule, generation);
     if (generation.batchId != null && generation.batchId !== expectedBatchId) {
       fail('The generation is linked to a different billing batch.', 'failed-precondition');
