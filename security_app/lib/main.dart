@@ -328,7 +328,7 @@ class SecurityAuthGate extends StatefulWidget {
   State<SecurityAuthGate> createState() => _SecurityAuthGateState();
 }
 
-class _SecurityAuthGateState extends State<SecurityAuthGate> {
+class _SecurityAuthGateState extends State<SecurityAuthGate> with WidgetsBindingObserver {
   static const _authStartupTimeout = Duration(seconds: 30);
   static const _profileTimeout = Duration(seconds: 30);
 
@@ -345,6 +345,7 @@ class _SecurityAuthGateState extends State<SecurityAuthGate> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _subscribeToAuthChanges();
   }
 
@@ -423,7 +424,16 @@ class _SecurityAuthGateState extends State<SecurityAuthGate> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted && _currentUser != null &&
+        !kIsWeb && [TargetPlatform.android, TargetPlatform.iOS].contains(defaultTargetPlatform)) {
+      _retryProfile();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _authTimeout?.cancel();
     unawaited(_authSubscription?.cancel());
     super.dispose();
