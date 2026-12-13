@@ -92,6 +92,7 @@ Future<void> _authorizeSecurityInstallation(String communityId) async {
 }
 
 class AuthService {
+  final Future<void> Function(String) _authorizeInstallation;
   final FirebaseAuth _auth;
   final SecurityProfileStore _profileStore;
   final Future<void> Function() _deactivateNotifications;
@@ -101,7 +102,9 @@ class AuthService {
     FirebaseFirestore? firestore,
     SecurityProfileStore? profileStore,
     Future<void> Function()? deactivateNotifications,
-  }) : _auth = auth ?? FirebaseAuth.instance,
+    Future<void> Function(String)? authorizeInstallation,
+  }) : _authorizeInstallation = authorizeInstallation ?? _authorizeSecurityInstallation,
+       _auth = auth ?? FirebaseAuth.instance,
        _profileStore =
            profileStore ??
            _FirestoreSecurityProfileStore(
@@ -361,6 +364,18 @@ class AuthService {
       );
     }
 
+    ensureCurrentSession();
+    try {
+      await _authorizeInstallation(profile.communityId);
+    } on FirebaseFunctionsException catch (e) {
+      ensureCurrentSession();
+      if (e.code == 'resource-exhausted' || e.code == 'permission-denied') {
+        await _denySession(user, isCurrentSession, SecurityAuthException(
+          e.code, e.message ?? 'Mobile installation is not authorized.',
+        ));
+      }
+      throw const SecurityAuthException('installation-unavailable', 'Could not verify this installation. Please try again.');
+    }
     ensureCurrentSession();
     return profile;
   }
