@@ -1,3 +1,4 @@
+const {requireNewBillGeneration} = require('./subscription_billing_guard');
 // Additional bills are independent, explicitly authorized ad-hoc liabilities.
 // Never share the recurring monthly bill identifier or alter V2 settlement paths.
 const {createHash} = require('node:crypto');
@@ -100,6 +101,7 @@ async function createAdditionalBillCore({db, auth, data, now = Date.now}) {
           ? {invoiceNumber: existing.data().invoiceNumber.trim()} : {})};
     }
 
+    await requireNewBillGeneration(db, tx, input.communityId, now());
     const flatSnapshot = await tx.get(db.collection('flats').doc(input.flatId));
     const flat = flatSnapshot.data();
     if (!flatSnapshot.exists || flat.communityId !== input.communityId ||
