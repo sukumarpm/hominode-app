@@ -1,3 +1,4 @@
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'dart:typed_data';
@@ -78,8 +79,13 @@ class StaffQRService {
       print('StaffQRService: Creating staff member: $name with ID: $staffId');
 
       // Create staff document
-      await _firestore.collection('staff').doc(staffId).set({
-        'staffId': staffId,
+      await FirebaseFunctions.instanceFor(
+        region: 'asia-southeast1',
+      ).httpsCallable('createDirectoryRecord').call({
+        'kind': 'qrStaff',
+        'recordId': staffId,
+        'communityId': _adminService.requireCurrentCommunityId(),
+        'fields': {
         'name': name,
         'phone': phone,
         'role': role,
@@ -87,12 +93,7 @@ class StaffQRService {
         'gateName': gateName,
         'shiftTiming': shiftTiming,
         'photoUrl': photoUrl,
-        'qrCodeUrl': '', // Will be updated after generation
-        'adminId': adminId,
-        'communityId': _adminService.requireCurrentCommunityId(),
-        'status': 'active',
-        'createdAt': FieldValue.serverTimestamp(),
-        'updatedAt': FieldValue.serverTimestamp(),
+        },
       });
 
       print('StaffQRService: Staff member created successfully');
@@ -122,8 +123,13 @@ class StaffQRService {
       print('StaffQRService: Creating staff member: $name with ID: $staffId');
 
       // Create staff document
-      await _firestore.collection('staff').doc(staffId).set({
-        'staffId': staffId,
+      await FirebaseFunctions.instanceFor(
+        region: 'asia-southeast1',
+      ).httpsCallable('createDirectoryRecord').call({
+        'kind': 'qrStaff',
+        'recordId': staffId,
+        'communityId': _adminService.requireCurrentCommunityId(),
+        'fields': {
         'name': name,
         'phone': phone,
         'role': role,
@@ -131,12 +137,7 @@ class StaffQRService {
         'gateName': gateName,
         'shiftTiming': shiftTiming,
         'photoUrl': photoUrl,
-        'qrCodeUrl': '', // Will be updated after generation
-        'adminId': adminId,
-        'communityId': _adminService.requireCurrentCommunityId(),
-        'status': 'active',
-        'createdAt': FieldValue.serverTimestamp(),
-        'updatedAt': FieldValue.serverTimestamp(),
+        },
       });
 
       print('StaffQRService: Staff member created successfully');
