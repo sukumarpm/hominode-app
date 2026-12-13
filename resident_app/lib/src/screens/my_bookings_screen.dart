@@ -400,6 +400,8 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
                                 color: Theme.of(context).colorScheme.onSurface,
                               ),
                             ),
+                            SizedBox(height: 4.h),
+                            Text('Booking ID: ${_bookingReference(original)}', style: Theme.of(context).textTheme.bodySmall),
                             Container(
                               margin: EdgeInsets.only(top: 4.h),
                               padding: EdgeInsets.symmetric(
@@ -424,6 +426,11 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
                           ],
                         ),
                       ),
+                      IconButton(
+                        tooltip: 'Close booking details',
+                        onPressed: () => Navigator.pop(context),
+                        icon: const Icon(Icons.close),
+                      ),
                     ],
                   ),
                   SizedBox(height: 24.h),
@@ -432,7 +439,6 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
                   Text('Booking details',
                     style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
                   SizedBox(height: 12.h),
-                  _buildDetailRow('Booking ID', _bookingReference(original)),
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
