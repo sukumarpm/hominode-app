@@ -47,9 +47,9 @@ test("both operations require active matching Super Admin phone identity",async(
 });
 test("invalid price, surcharge, and extra fields are rejected",()=>{
   for(const data of [
-    {...DEFAULT_PRICING,annualPricesMinor:{essential:0,premium:799900}},
-    {...DEFAULT_PRICING,annualPricesMinor:{essential:499900.5,premium:799900}},
-    {...DEFAULT_PRICING,annualPricesMinor:{essential:499900,premium:799900,promotional:0}},
+    {...DEFAULT_PRICING,annualPricesMinor:{essential:0,premium:1078800}},
+    {...DEFAULT_PRICING,annualPricesMinor:{essential:718800.5,premium:1078800}},
+    {...DEFAULT_PRICING,annualPricesMinor:{essential:718800,premium:1078800,promotional:0}},
     {...DEFAULT_PRICING,halfYearlySurchargeBps:10001},
     {...DEFAULT_PRICING,halfYearlySurchargeBps:-1},
     {...DEFAULT_PRICING,halfYearlySurchargeBps:"1000"},
