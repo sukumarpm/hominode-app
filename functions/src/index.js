@@ -850,6 +850,10 @@ exports.assignCommercialSubscription = appCheckedCallable(
   "Commercial subscription could not be assigned."
 );
 
+const {getCommercialPricingCore, updateCommercialPricingCore} = require("./subscription_commercial_pricing");
+exports.getCommercialPricing = appCheckedCallable(getCommercialPricingCore, "Commercial pricing could not be loaded.");
+exports.updateCommercialPricing = appCheckedCallable(updateCommercialPricingCore, "Commercial pricing could not be updated.");
+
 const {updateCommercialCapacityCore} = require("./subscription_commercial_assignment");
 exports.updateCommercialCapacity = appCheckedCallable(updateCommercialCapacityCore, "Commercial capacity could not be updated.");
 
