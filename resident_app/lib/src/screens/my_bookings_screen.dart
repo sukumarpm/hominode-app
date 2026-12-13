@@ -216,9 +216,22 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
     );
   }
 
+  String _bookingReference(Map<String, dynamic> booking) {
+    final id = booking['id']?.toString() ?? '';
+    return id.substring(0, id.length < 8 ? id.length : 8).toUpperCase();
+  }
+
+  String _displayBookingStatus(Map<String, dynamic> booking) {
+    final status = facilityBookingStatus(booking);
+    return status == 'cancelled' &&
+        facilityPaymentStatus(booking, expired: facilityReservationExpired(booking)) == 'report_rejected'
+        ? 'rejected'
+        : status;
+  }
+
   Widget _buildBookingCard(BuildContext context, Map<String, dynamic> booking) {
     final date = booking['date'] as DateTime;
-    final status = facilityBookingStatus(booking);
+    final status = _displayBookingStatus(booking);
     final statusColor = _getStatusColor(status);
 
     return Card(
@@ -299,6 +312,8 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
                 ],
               ),
               SizedBox(height: 12.h),
+              Text('Booking ID: ${_bookingReference(booking)}', style: TextStyle(fontSize: 13.sp, color: const Color(0xFF64748B))),
+              SizedBox(height: 8.h),
               // Date and time
               Row(
                 children: [
@@ -344,7 +359,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
         },
         detailsBuilder: (context, current, actions, footer) {
           final booking = {...original, ...current};
-          final displayStatus = facilityBookingStatus(booking);
+          final displayStatus = _displayBookingStatus(booking);
           final date =
               bookingInstant(current['date']) ?? original['date'] as DateTime;
           final created =
@@ -417,6 +432,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
                   Text('Booking details',
                     style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
                   SizedBox(height: 12.h),
+                  _buildDetailRow('Booking ID', _bookingReference(original)),
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -497,6 +513,7 @@ class _MyBookingsScreenState extends State<MyBookingsScreen> {
       case 'cancellation_requested':
       case 'pending':
         return const Color(0xFFF59E0B);
+      case 'rejected':
       case 'cancelled':
         return const Color(0xFFEF4444);
       case 'expired':
