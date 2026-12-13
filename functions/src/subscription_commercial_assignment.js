@@ -66,4 +66,38 @@ async function assignCommercialSubscriptionCore({db, auth, data}) {
   });
 }
 
-module.exports = {assignCommercialSubscriptionCore};
+async function updateCommercialCapacityCore({db,auth,data}) {
+  const {uid,phoneNumber}=verifiedPhoneAuth(auth);
+  const {validateCapacityOverrides,resolveCommercialCapacity}=require("./subscription_commercial_plans");
+  if (!data || typeof data!=="object" || Array.isArray(data) ||
+      Object.keys(data).some(k=>!["communityId","capacityOverrides"].includes(k)) ||
+      !Object.hasOwn(data,"capacityOverrides")) {
+    throw new RegistrationError("invalid-argument","Invalid capacity update.");
+  }
+  const communityId=normalizeCommunityId(data.communityId);
+  if (!communityId || communityId!==data.communityId)
+    throw new RegistrationError("invalid-argument","Invalid community ID.");
+  let overrides;
+  try { overrides=validateCapacityOverrides(data.capacityOverrides); }
+  catch(error){throw new RegistrationError("invalid-argument",error.message);}
+  return db.runTransaction(async tx=>{
+    const admin=await tx.get(db.collection("admins").doc(uid));
+    const p=admin.data();
+    if (!admin.exists || p.uid!==uid || p.phoneNumber!==phoneNumber || p.role!=="superAdmin" || p.isActive!==true)
+      throw new RegistrationError("permission-denied","An active Super Admin is required.");
+    const ref=db.collection("subscriptions").doc(communityId);
+    const snapshot=await tx.get(ref);
+    if (!snapshot.exists || snapshot.data().schemaVersion!==2)
+      throw new RegistrationError("failed-precondition","A commercial subscription is required.");
+    const previous=snapshot.data();
+    const limits=resolveCommercialCapacity(previous.planId,overrides);
+    tx.update(ref,{capacityOverrides:overrides,limits,updatedAt:FieldValue.serverTimestamp(),updatedBy:uid});
+    tx.create(db.collection("subscriptionEvents").doc(),{
+      communityId,subscriptionId:communityId,type:"commercial_capacity_updated",
+      actorUid:uid,actorRole:"superAdmin",schemaVersion:2,
+      previous:previous.capacityOverrides??{},current:overrides,createdAt:FieldValue.serverTimestamp()
+    });
+    return {communityId,capacityOverrides:overrides,limits};
+  });
+}
+module.exports = {assignCommercialSubscriptionCore,updateCommercialCapacityCore};
