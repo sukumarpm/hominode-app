@@ -108,6 +108,31 @@ class SubscriptionService {
     });
   }
 
+  Future<void> assignCommercialSubscription({
+    required String communityId,
+    required String planId,
+    required int startsAtMs,
+    required Map<String, int?> capacityOverrides,
+    required int discountBps,
+    required String paymentSchedule,
+  }) async {
+    await _functions.httpsCallable('assignCommercialSubscription').call({
+      'communityId': communityId,
+      'planId': planId,
+      'startsAtMs': startsAtMs,
+      'capacityOverrides': capacityOverrides,
+      'discountBps': discountBps,
+      'paymentSchedule': paymentSchedule,
+    });
+  }
+
+  Future<void> updateCommercialCapacity(String communityId, Map<String, int?> overrides) async {
+    await _functions.httpsCallable('updateCommercialCapacity').call({
+      'communityId': communityId,
+      'capacityOverrides': overrides,
+    });
+  }
+
   Future<void> createSubscription({
     required String communityId,
     required String planId,
