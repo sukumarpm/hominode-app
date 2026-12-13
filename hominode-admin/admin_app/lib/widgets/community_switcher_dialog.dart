@@ -1,3 +1,4 @@
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 
 import '../services/admin_tenant_context.dart';
@@ -41,7 +42,18 @@ class CommunitySwitcherDialog extends StatelessWidget {
                 onTap: tenant.communityId == tenantContext.communityId
                     ? null
                     : () async {
-                        await AdminTenantSession().selectTenant(tenant);
+                        try {
+                          await AdminTenantSession().selectTenant(tenant);
+                        } catch (error) {
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                            content: Text(error is FirebaseFunctionsException &&
+                                ['resource-exhausted', 'permission-denied'].contains(error.code)
+                                ? (error.message ?? 'Mobile installation is not authorized.')
+                                : 'Could not verify this installation. Please try again.'),
+                          ));
+                          return;
+                        }
                         if (context.mounted) Navigator.pop(context, true);
                       },
               ),
