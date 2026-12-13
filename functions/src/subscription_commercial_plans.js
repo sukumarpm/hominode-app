@@ -80,7 +80,49 @@ function resolveCommercialCapacity(planId, overrides = {}) {
   };
 }
 
+// Prices come from trusted central configuration, never client-supplied amounts.
+// Rates are integer basis points (100 = 1%). Round half up to the nearest paise.
+function calculateCommercialPrice({
+  planId, annualPriceMinor, discountBps = 0, halfYearlySurchargeBps = 0,
+  paymentSchedule,
+}) {
+  if (!["promotional", "essential", "premium"].includes(planId)) {
+    throw new TypeError("Unsupported commercial plan.");
+  }
+  const promotional = planId === "promotional";
+  const schedule = paymentSchedule ?? (promotional ? "none" : "yearly");
+  const validRate = (rate) => Number.isSafeInteger(rate) && rate >= 0 && rate <= 10000;
+  if (!validRate(discountBps) || !validRate(halfYearlySurchargeBps)) {
+    throw new TypeError("Invalid subscription percentage.");
+  }
+  if (!Number.isSafeInteger(annualPriceMinor) || annualPriceMinor < 0 ||
+      (promotional ? annualPriceMinor !== 0 : annualPriceMinor === 0)) {
+    throw new TypeError("Invalid standard annual price.");
+  }
+  if (promotional ? schedule !== "none" || discountBps !== 0 :
+      !["yearly", "half-yearly"].includes(schedule)) {
+    throw new TypeError("Invalid subscription payment schedule or discount.");
+  }
+  const roundedRate = (amount, rate) =>
+    Number((BigInt(amount) * BigInt(rate) + 5000n) / 10000n);
+  const discountMinor = roundedRate(annualPriceMinor, discountBps);
+  const discountedMinor = annualPriceMinor - discountMinor;
+  const surchargeBps = schedule === "half-yearly" ? halfYearlySurchargeBps : 0;
+  const surchargeMinor = roundedRate(discountedMinor, surchargeBps);
+  const totalMinor = discountedMinor + surchargeMinor;
+  if (!Number.isSafeInteger(totalMinor)) throw new TypeError("Subscription total exceeds supported range.");
+  const firstMinor = schedule === "half-yearly" ? Math.ceil(totalMinor / 2) : totalMinor;
+  return {
+    planId, currency: "INR", annualPriceMinor, discountBps, discountMinor,
+    discountedMinor, paymentSchedule: schedule, surchargeBps, surchargeMinor,
+    totalMinor,
+    installmentsMinor: promotional ? [] : schedule === "half-yearly" ?
+      [firstMinor, totalMinor - firstMinor] : [totalMinor],
+  };
+}
+
 module.exports = {
+  calculateCommercialPrice,
   buildCommercialPlans,
   validateCapacityOverrides,
   resolveCommercialCapacity,
