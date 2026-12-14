@@ -10,6 +10,7 @@ class SuperAdminHomeScreen extends StatefulWidget {
   static const communitiesRouteName = '/super-admin/communities';
   static const adminsRouteName = '/super-admin/admins';
   static const overviewRouteName = '/super-admin/platform-overview';
+  static const pricingRouteName = '/super-admin/subscription-pricing';
 
   @override
   State<SuperAdminHomeScreen> createState() => _SuperAdminHomeScreenState();
@@ -128,6 +129,11 @@ class _SuperAdminHomeScreenState extends State<SuperAdminHomeScreen> {
               context,
               SuperAdminHomeScreen.overviewRouteName,
             ),
+          ),
+          _DestinationCard(
+            title: 'Subscription Pricing',
+            icon: Icons.price_change_outlined,
+            onTap: () => Navigator.pushNamed(context, SuperAdminHomeScreen.pricingRouteName),
           ),
           const SizedBox(height: 12),
           Card(
