@@ -853,6 +853,8 @@ exports.assignCommercialSubscription = appCheckedCallable(
 const {getCommercialPricingCore, updateCommercialPricingCore} = require("./subscription_commercial_pricing");
 exports.getCommercialPricing = appCheckedCallable(getCommercialPricingCore, "Commercial pricing could not be loaded.");
 exports.updateCommercialPricing = appCheckedCallable(updateCommercialPricingCore, "Commercial pricing could not be updated.");
+const {recordCommercialSubscriptionPaymentCore} = require("./subscription_commercial_payment");
+exports.recordCommercialSubscriptionPayment = appCheckedCallable(recordCommercialSubscriptionPaymentCore, "Subscription payment could not be recorded.");
 
 const {updateCommercialCapacityCore} = require("./subscription_commercial_assignment");
 exports.updateCommercialCapacity = appCheckedCallable(updateCommercialCapacityCore, "Commercial capacity could not be updated.");
