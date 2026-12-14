@@ -56,7 +56,7 @@ class _SuperAdminPricingScreenState extends State<SuperAdminPricingScreen> {
   String _decimal(int value) {
     final fraction = value % 100;
     final whole = (value ~/ 100).toString();
-    return fraction == 0 ? whole : whole + '.' + fraction.toString().padLeft(2, '0');
+    return fraction == 0 ? whole : '$whole.${fraction.toString().padLeft(2, '0')}';
   }
 
   void _accept(Map<String, dynamic> result) {
