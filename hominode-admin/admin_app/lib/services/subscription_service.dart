@@ -59,6 +59,24 @@ class SubscriptionService {
 
   final FirebaseFunctions _functions;
 
+  Future<Map<String, dynamic>> getCommercialPricing() async {
+    final response = await _functions.httpsCallable('getCommercialPricing').call();
+    return Map<String, dynamic>.from(response.data as Map);
+  }
+
+  Future<Map<String, dynamic>> updateCommercialPricing({
+    required int essential,
+    required int premium,
+    required int surchargeBps,
+  }) async {
+    final response = await _functions.httpsCallable('updateCommercialPricing').call({
+      'annualPricesMinor': {'essential': essential, 'premium': premium},
+      'halfYearlySurchargeBps': surchargeBps,
+    });
+    return Map<String, dynamic>.from(response.data as Map);
+  }
+
+
   Future<HominodeEntitlement?> getEntitlement(String communityId) async {
     final subscription = await getSubscription(communityId);
 
