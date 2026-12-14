@@ -17,6 +17,7 @@ import 'services/admin_notification_router.dart';
 import 'super_admin_admins_screen.dart';
 import 'super_admin_communities_screen.dart';
 import 'super_admin_home_screen.dart';
+import 'super_admin_pricing_screen.dart';
 import 'theme/hominode_theme.dart';
 
 Future<void> main() async {
@@ -200,6 +201,9 @@ class MyApp extends StatelessWidget {
                 const AuthWrapper(
                   superAdminDestination: SuperAdminAdminsScreen(),
                 ),
+
+            SuperAdminHomeScreen.pricingRouteName: (context) =>
+                const AuthWrapper(superAdminDestination: SuperAdminPricingScreen()),
 
             SuperAdminHomeScreen.overviewRouteName: (context) =>
                 const AuthWrapper(
