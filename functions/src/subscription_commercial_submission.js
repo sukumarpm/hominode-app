@@ -66,7 +66,7 @@ async function submitCommercialSubscriptionPaymentCore({db, auth, data, now = Da
         !Array.isArray(profile.authorizedCommunityIds) || !profile.authorizedCommunityIds.includes(input.communityId)) {
       fail("permission-denied", "An active Community Admin assigned to this community is required.");
     }
-    if (existing.exists) return {submissionId, status: existing.data().status, duplicate: true};
+    if (input.proofStoragePath && !input.proofStoragePath.startsWith("subscription-payment-proofs/" + input.communityId + "/" + uid + "/")) {\n      fail("invalid-argument", "The proof must be uploaded to your assigned community payment folder.");\n    }\n    if (existing.exists) return {submissionId, status: existing.data().status, duplicate: true};
     const record = subscription.data();
     if (!subscription.exists || record?.schemaVersion !== 2 || record.planId === "promotional" ||
         record.startsAtMs !== input.contractStartsAtMs || !Array.isArray(record.obligations)) {
