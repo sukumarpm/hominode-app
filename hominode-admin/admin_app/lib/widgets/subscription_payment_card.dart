@@ -103,7 +103,7 @@ class _SubscriptionPaymentCardState extends State<SubscriptionPaymentCard> {
   }
 
   Future<void> _payUpi(Map<String, dynamic> upi, int amountMinor) async {
-    final uri = Uri.https('upi', 'pay', {
+    final uri = Uri(scheme: 'upi', host: 'pay', queryParameters: {
       'pa': upi['vpa'].toString(), 'pn': upi['payeeName'].toString(),
       'am': (amountMinor / 100).toStringAsFixed(2), 'cu': 'INR',
       'tn': 'Hominode subscription $_communityId',
@@ -144,7 +144,7 @@ class _SubscriptionPaymentCardState extends State<SubscriptionPaymentCard> {
     final upi = Map<String, dynamic>.from(_context!['upi'] as Map);
     final bank = Map<String, dynamic>.from(_context!['bank'] as Map);
     final amountMinor = _parseMinor(_amount.text) ?? 0;
-    final qrUri = upi['enabled'] == true && amountMinor > 0 ? Uri.https('upi', 'pay', {
+    final qrUri = upi['enabled'] == true && amountMinor > 0 ? Uri(scheme: 'upi', host: 'pay', queryParameters: {
       'pa': upi['vpa'].toString(), 'pn': upi['payeeName'].toString(),
       'am': (amountMinor / 100).toStringAsFixed(2), 'cu': 'INR',
       'tn': 'Hominode subscription $_communityId',
