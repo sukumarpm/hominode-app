@@ -47,10 +47,16 @@ function fakeDb(seed) {
       const writes = [];
       const result = await callback({
         get: async (target) => snapshot(target.path),
-        update: (target, changes) => writes.push({target, changes}),
+        create: (target, data) => writes.push({target, data, operation: "create"}),
+        update: (target, changes) => writes.push({target, changes, operation: "update"}),
       });
-      for (const {target, changes} of writes) {
-        values.set(target.path, {...values.get(target.path), ...changes});
+      for (const write of writes) {
+        if (write.operation === "create") {
+          if (values.has(write.target.path)) throw new Error("already exists");
+          values.set(write.target.path, write.data);
+        } else {
+          values.set(write.target.path, {...values.get(write.target.path), ...write.changes});
+        }
       }
       return result;
     },
