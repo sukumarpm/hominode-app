@@ -78,11 +78,15 @@ class _SubscriptionPaymentCardState extends State<SubscriptionPaymentCard> {
       if (_proof != null) {
         final bytes = await _proof!.readAsBytes();
         if (bytes.length > 10 * 1024 * 1024) throw StateError('Payment proof must be 10 MB or smaller.');
-        final suffix = _proof!.name.toLowerCase().endsWith('.png') ? 'png' : 'jpg';
+        final mime = _proof!.mimeType ?? 'image/jpeg';
+        if (!['image/jpeg', 'image/png', 'image/webp'].contains(mime)) {
+          throw StateError('Choose a JPG, PNG, or WebP payment proof image.');
+        }
+        final suffix = mime == 'image/png' ? 'png' : (mime == 'image/webp' ? 'webp' : 'jpg');
         proofPath = 'subscription-payment-proofs/$_communityId/${_authUid}/${DateTime.now().microsecondsSinceEpoch}.$suffix';
         await FirebaseStorage.instance.ref(proofPath).putData(
           bytes,
-          SettableMetadata(contentType: suffix == 'png' ? 'image/png' : 'image/jpeg'),
+          SettableMetadata(contentType: mime),
         );
       }
       final startsAt = (_context!['contractStartsAtMs'] as num).toInt();
@@ -171,7 +175,7 @@ class _SubscriptionPaymentCardState extends State<SubscriptionPaymentCard> {
             ),
             TextField(controller: _amount, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Amount paid (INR)'), onChanged: (_) => setState(() {})),
             const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
+            if (upi['enabled'] == true || bank['enabled'] == true) DropdownButtonFormField<String>(
               value: _method,
               decoration: const InputDecoration(labelText: 'Payment method'),
               items: [if (upi['enabled'] == true) const DropdownMenuItem(value: 'upi', child: Text('UPI')), if (bank['enabled'] == true) const DropdownMenuItem(value: 'bank_transfer', child: Text('Bank transfer'))],
