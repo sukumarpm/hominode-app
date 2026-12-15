@@ -1,6 +1,6 @@
 "use strict";
 
-const {FieldValue} = require("firebase-admin/firestore");
+const {FieldValue, FieldPath} = require("firebase-admin/firestore");
 const {createHash} = require("node:crypto");
 const {RegistrationError, verifiedPhoneAuth} = require("./register_resident");
 const {normalizeCommunityId} = require("./tenant_management");
@@ -10,17 +10,6 @@ const {sendCanonicalNotification} = require("./notifications");
 const fail = (code, message) => { throw new RegistrationError(code, message); };
 const hash = value => createHash("sha256").update(value).digest("hex").slice(0, 48);
 const DAY_MS = 86400000;
-
-async function requireSuperAdmin(db, auth) {
-  const {uid, phoneNumber} = verifiedPhoneAuth(auth);
-  const snap = await db.collection("admins").doc(uid).get();
-  const p = snap.data();
-  if (!snap.exists || p?.uid !== uid || p?.phoneNumber !== phoneNumber ||
-      p?.role !== "superAdmin" || p?.isActive !== true) {
-    fail("permission-denied", "An active Super Admin is required.");
-  }
-  return uid;
-}
 
 async function notifyCommunityAdmins({db, messaging, communityId, eventId, title, message}) {
   try {
@@ -61,7 +50,7 @@ async function notifyCommunityAdmins({db, messaging, communityId, eventId, title
 }
 
 async function extendCommercialSubscriptionDeadlineCore({db, auth, data, messaging, now = Date.now}) {
-  const uid = await requireSuperAdmin(db, auth);
+  const {uid, phoneNumber} = verifiedPhoneAuth(auth);
   if (!data || typeof data !== "object" || Array.isArray(data) ||
       Object.keys(data).some(k => !["communityId", "contractStartsAtMs", "installment", "extendedDueAtMs"].includes(k)) ||
       !["communityId", "contractStartsAtMs", "installment", "extendedDueAtMs"].every(k => Object.hasOwn(data, k))) {
@@ -81,7 +70,7 @@ async function extendCommercialSubscriptionDeadlineCore({db, auth, data, messagi
       tx.get(db.collection("admins").doc(uid)), tx.get(ref),
     ]);
     const p = admin.data();
-    if (!admin.exists || p?.uid !== uid || p?.role !== "superAdmin" || p?.isActive !== true) {
+    if (!admin.exists || p?.uid !== uid || p?.phoneNumber !== phoneNumber || p?.role !== "superAdmin" || p?.isActive !== true) {
       fail("permission-denied", "An active Super Admin is required.");
     }
     const record = snap.data();
@@ -132,7 +121,7 @@ async function runCommercialSubscriptionRemindersCore({db, messaging, now = Date
   let cursor = null;
   while (true) {
     let query = db.collection("subscriptions").where("schemaVersion", "==", 2)
-      .where("status", "==", "active").orderBy("__name__").limit(100);
+      .where("status", "==", "active").orderBy(FieldPath.documentId()).limit(100);
     if (cursor) query = query.startAfter(cursor);
     const page = await query.get();
     if (page.empty) break;
