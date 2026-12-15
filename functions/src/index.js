@@ -860,7 +860,7 @@ exports.updateSubscriptionPaymentConfig = appCheckedCallable(updateSubscriptionP
 exports.getCommercialSubscriptionDetails = appCheckedCallable(getCommercialSubscriptionDetailsCore, "Commercial subscription details could not be loaded.");
 const {submitCommercialSubscriptionPaymentCore, listCommercialSubscriptionPaymentSubmissionsCore} = require("./subscription_commercial_submission");
 exports.submitCommercialSubscriptionPayment = appCheckedCallable(submitCommercialSubscriptionPaymentCore, "Subscription payment could not be submitted.");
-exports.listCommercialSubscriptionPaymentSubmissions = appCheckedCallable(listCommercialSubscriptionPaymentSubmissionsCore, "Subscription payment submissions could not be loaded.");
+exports.listCommercialSubscriptionPaymentSubmissions = appCheckedCallable(listCommercialSubscriptionPaymentSubmissionsCore, "Subscription payment submissions could not be loaded.");\nconst {reviewCommercialSubscriptionPaymentCore, getCommercialSubscriptionReceiptCore} = require("./subscription_commercial_approval");\nexports.reviewCommercialSubscriptionPayment = appCheckedCallable(reviewCommercialSubscriptionPaymentCore, "Subscription payment review could not be completed.");\nexports.getCommercialSubscriptionReceipt = appCheckedCallable(getCommercialSubscriptionReceiptCore, "Subscription receipt could not be loaded.");
 const {recordCommercialSubscriptionPaymentCore} = require("./subscription_commercial_payment");
 exports.recordCommercialSubscriptionPayment = appCheckedCallable(recordCommercialSubscriptionPaymentCore, "Subscription payment could not be recorded.");
 const {renewCommercialSubscriptionCore} = require("./subscription_commercial_renewal");
