@@ -862,7 +862,7 @@ const {submitCommercialSubscriptionPaymentCore, listCommercialSubscriptionPaymen
 exports.submitCommercialSubscriptionPayment = appCheckedCallable(submitCommercialSubscriptionPaymentCore, "Subscription payment could not be submitted.");
 exports.listCommercialSubscriptionPaymentSubmissions = appCheckedCallable(listCommercialSubscriptionPaymentSubmissionsCore, "Subscription payment submissions could not be loaded.");\nconst {reviewCommercialSubscriptionPaymentCore, getCommercialSubscriptionReceiptCore} = require("./subscription_commercial_approval");\nexports.reviewCommercialSubscriptionPayment = appCheckedCallable(reviewCommercialSubscriptionPaymentCore, "Subscription payment review could not be completed.");\nexports.getCommercialSubscriptionReceipt = appCheckedCallable(getCommercialSubscriptionReceiptCore, "Subscription receipt could not be loaded.");
 const {recordCommercialSubscriptionPaymentCore} = require("./subscription_commercial_payment");
-exports.recordCommercialSubscriptionPayment = appCheckedCallable(recordCommercialSubscriptionPaymentCore, "Subscription payment could not be recorded.");
+exports.recordCommercialSubscriptionPayment = appCheckedCallable(async () => { throw new RegistrationError("failed-precondition", "Direct subscription payment verification is disabled. Submit a payment for Super Admin review."); }, "Direct subscription payment verification is disabled.");
 const {renewCommercialSubscriptionCore} = require("./subscription_commercial_renewal");
 exports.renewCommercialSubscription = appCheckedCallable(renewCommercialSubscriptionCore, "Subscription renewal could not be completed.");
 
