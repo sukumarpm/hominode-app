@@ -383,7 +383,8 @@ function callableHandler(
           errorName: error?.name || "UnknownError",
           errorCode: error?.code ?? "unknown",
           stackFrames: typeof error?.stack === "string"
-            ? error.stack.split("\n").slice(1).filter(line => /^\s+at /.test(line)).slice(0, 8)
+            ? error.stack.split("
+").slice(1).filter(line => /^\s+at /.test(line)).slice(0, 8)
             : [],
         });
       }
@@ -402,7 +403,8 @@ function callableHandler(
           errorName: error?.name || "UnknownError",
           errorCode: code ?? "unknown",
           stackFrames: typeof error?.stack === "string"
-            ? error.stack.split("\n").slice(1).filter(line => /^\s+at /.test(line)).slice(0, 8)
+            ? error.stack.split("
+").slice(1).filter(line => /^\s+at /.test(line)).slice(0, 8)
             : [],
         });
       }
@@ -856,11 +858,16 @@ exports.updateCommercialPricing = appCheckedCallable(updateCommercialPricingCore
 const {getCommercialSubscriptionDetailsCore} = require("./subscription_commercial_details");
 const {getSubscriptionPaymentConfigCore, updateSubscriptionPaymentConfigCore} = require("./subscription_payment_config");
 exports.getSubscriptionPaymentConfig = appCheckedCallable(getSubscriptionPaymentConfigCore, "Subscription payment details could not be loaded.");
+const {getAdminCommercialSubscriptionPaymentContextCore} = require("./subscription_commercial_admin_context");
+exports.getAdminCommercialSubscriptionPaymentContext = appCheckedCallable(getAdminCommercialSubscriptionPaymentContextCore, "Subscription payment details could not be loaded.");
 exports.updateSubscriptionPaymentConfig = appCheckedCallable(updateSubscriptionPaymentConfigCore, "Subscription payment details could not be updated.");
 exports.getCommercialSubscriptionDetails = appCheckedCallable(getCommercialSubscriptionDetailsCore, "Commercial subscription details could not be loaded.");
 const {submitCommercialSubscriptionPaymentCore, listCommercialSubscriptionPaymentSubmissionsCore} = require("./subscription_commercial_submission");
 exports.submitCommercialSubscriptionPayment = appCheckedCallable(submitCommercialSubscriptionPaymentCore, "Subscription payment could not be submitted.");
-exports.listCommercialSubscriptionPaymentSubmissions = appCheckedCallable(listCommercialSubscriptionPaymentSubmissionsCore, "Subscription payment submissions could not be loaded.");\nconst {reviewCommercialSubscriptionPaymentCore, getCommercialSubscriptionReceiptCore} = require("./subscription_commercial_approval");\nexports.reviewCommercialSubscriptionPayment = appCheckedCallable(reviewCommercialSubscriptionPaymentCore, "Subscription payment review could not be completed.");\nexports.getCommercialSubscriptionReceipt = appCheckedCallable(getCommercialSubscriptionReceiptCore, "Subscription receipt could not be loaded.");
+exports.listCommercialSubscriptionPaymentSubmissions = appCheckedCallable(listCommercialSubscriptionPaymentSubmissionsCore, "Subscription payment submissions could not be loaded.");
+const {reviewCommercialSubscriptionPaymentCore, getCommercialSubscriptionReceiptCore} = require("./subscription_commercial_approval");
+exports.reviewCommercialSubscriptionPayment = appCheckedCallable(reviewCommercialSubscriptionPaymentCore, "Subscription payment review could not be completed.");
+exports.getCommercialSubscriptionReceipt = appCheckedCallable(getCommercialSubscriptionReceiptCore, "Subscription receipt could not be loaded.");
 const {recordCommercialSubscriptionPaymentCore} = require("./subscription_commercial_payment");
 exports.recordCommercialSubscriptionPayment = appCheckedCallable(async () => { throw new RegistrationError("failed-precondition", "Direct subscription payment verification is disabled. Submit a payment for Super Admin review."); }, "Direct subscription payment verification is disabled.");
 const {renewCommercialSubscriptionCore} = require("./subscription_commercial_renewal");
