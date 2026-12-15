@@ -40,7 +40,7 @@ async function fixture(capacityOverrides={},schemaVersion=2){
   const parking=slotNumber=>call(createParkingSlotCore,{slotNumber,slotType:"Car",buildingId});
   const staff=()=>call(createDirectoryRecordCore,{kind:"staff",fields:{name:"Worker",role:"Maintenance",phone:"12345"}});
   const vendor=()=>call(createDirectoryRecordCore,{kind:"vendor",fields:{businessName:"Service",category:"Maintenance",contactPerson:"Worker",phone:"12345"}});
-  return {communityId,buildingId,uid,auth,call,count,facility,staff,vendor};
+  return {communityId,buildingId,uid,auth,call,count,facility,parking,staff,vendor};
 }
 test("concurrent actual facility creation cannot exceed one facility", {skip:!enabled},async()=>{
   const f=await fixture({maxFacilities:1});
