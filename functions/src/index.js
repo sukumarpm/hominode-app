@@ -872,6 +872,11 @@ const {recordCommercialSubscriptionPaymentCore} = require("./subscription_commer
 exports.recordCommercialSubscriptionPayment = appCheckedCallable(async () => { throw new RegistrationError("failed-precondition", "Direct subscription payment verification is disabled. Submit a payment for Super Admin review."); }, "Direct subscription payment verification is disabled.");
 const {renewCommercialSubscriptionCore} = require("./subscription_commercial_renewal");
 exports.renewCommercialSubscription = appCheckedCallable(renewCommercialSubscriptionCore, "Subscription renewal could not be completed.");
+const {extendCommercialSubscriptionDeadlineCore, runCommercialSubscriptionRemindersCore} = require("./subscription_commercial_reminders");
+exports.extendCommercialSubscriptionDeadline = appCheckedCallable(extendCommercialSubscriptionDeadlineCore, "Subscription payment deadline could not be extended.", {includeMessaging: true});
+exports.runCommercialSubscriptionReminders = onSchedule({
+  schedule: "every 60 minutes", timeZone: "Etc/UTC", maxInstances: 1, concurrency: 1, timeoutSeconds: 540,
+}, async () => runCommercialSubscriptionRemindersCore({db: getFirestore(), messaging: getMessaging(), logger}));
 
 const {updateCommercialCapacityCore} = require("./subscription_commercial_assignment");
 exports.updateCommercialCapacity = appCheckedCallable(updateCommercialCapacityCore, "Commercial capacity could not be updated.");
