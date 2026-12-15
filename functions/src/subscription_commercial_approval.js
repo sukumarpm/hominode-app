@@ -5,7 +5,7 @@ const {getStorage} = require("firebase-admin/storage");
 const {RegistrationError, verifiedPhoneAuth} = require("./register_resident");
 const {normalizeCommunityId} = require("./tenant_management");
 const {commercialPaymentState} = require("./subscription_commercial_record");
-const {requireAdminScope} = require("./subscription_commercial_submission");
+const {requireAdminScope, notifyAdmin} = require("./subscription_commercial_submission");
 
 const fail = (code, message) => { throw new RegistrationError(code, message); };
 const money = value => "INR " + (value / 100).toFixed(2);
@@ -54,7 +54,7 @@ function receiptPdf(receipt) {
   return Buffer.from(pdf, "ascii");
 }
 
-async function reviewCommercialSubscriptionPaymentCore({db, auth, data, now = Date.now}) {
+async function reviewCommercialSubscriptionPaymentCore({db, auth, data, messaging, now = Date.now}) {
   const {uid, phoneNumber} = verifiedPhoneAuth(auth);
   if (!data || typeof data !== "object" || !["approve", "reject"].includes(data.decision) ||
       typeof data.submissionId !== "string" || !data.submissionId ||
@@ -78,7 +78,7 @@ async function reviewCommercialSubscriptionPaymentCore({db, auth, data, now = Da
     if (submission.status !== "pending") {
       if ((data.decision === "approve" && submission.status === "approved") ||
           (data.decision === "reject" && submission.status === "rejected")) {
-        return {duplicate: true, status: submission.status, receipt: submission.receipt || null};
+        return {duplicate: true, status: submission.status, receipt: submission.receipt || null, communityId: submission.communityId, submittedBy: submission.submittedBy};
       }
       fail("failed-precondition", "This payment submission has already been reviewed.");
     }
@@ -89,7 +89,7 @@ async function reviewCommercialSubscriptionPaymentCore({db, auth, data, now = Da
       tx.create(eventRef, {communityId: submission.communityId, subscriptionId: submission.communityId,
         type: "commercial_payment_rejected", schemaVersion: 2, actorUid: uid, actorRole: "superAdmin",
         submissionId: data.submissionId, reason: reason || null, createdAt: FieldValue.serverTimestamp()});
-      return {duplicate: false, status: "rejected", receipt: null};
+      return {duplicate: false, status: "rejected", receipt: null, communityId: submission.communityId, submittedBy: submission.submittedBy};
     }
     if (record.schemaVersion !== 2 || record.planId === "promotional" ||
         record.startsAtMs !== submission.contractStartsAtMs || !Array.isArray(record.obligations)) {
@@ -130,7 +130,7 @@ async function reviewCommercialSubscriptionPaymentCore({db, auth, data, now = Da
       submissionId: data.submissionId, receiptNumber, installment: submission.installment,
       amountMinor: submission.amountMinor, current: {verifiedPaidMinor, outstandingMinor: paymentState.outstandingMinor},
       createdAt: FieldValue.serverTimestamp()});
-    return {duplicate: false, status: "approved", receipt};
+    return {duplicate: false, status: "approved", receipt, communityId: submission.communityId, submittedBy: submission.submittedBy};
   });
   if (result.status === "approved" && result.receipt) {
     const bucket = getStorage().bucket();
@@ -140,6 +140,14 @@ async function reviewCommercialSubscriptionPaymentCore({db, auth, data, now = Da
       await file.save(receiptPdf(result.receipt), {resumable: false, contentType: "application/pdf",
         metadata: {metadata: {receiptNumber: result.receipt.receiptNumber, communityId: result.receipt.communityId}}});
     }
+  }
+  if (!result.duplicate && messaging) {
+    await notifyAdmin({db, messaging, recipientUid: result.submittedBy, communityId: result.communityId,
+      eventId: data.submissionId,
+      title: result.status === "approved" ? "Subscription payment approved" : "Subscription payment rejected",
+      message: result.status === "approved" ? "Your subscription payment was approved. Your receipt is ready." :
+        "Your subscription payment was rejected. Please review the payment details and contact Hominode support if needed.",
+      eventType: result.status === "approved" ? "subscription_payment_approved" : "subscription_payment_rejected"});
   }
   return result;
 }
