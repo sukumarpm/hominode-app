@@ -106,6 +106,40 @@ function adminMayManageEventImage(communityId, eventId) {
 }
 
     // ============================================================
+    // PRIVATE COMMERCIAL SUBSCRIPTION PAYMENT PROOFS
+    // ============================================================
+    function subscriptionProofAdmin(communityId, uid) {
+      let adminPath = /databases/(default)/documents/admins/$(uid);
+      return signedIn() && request.auth.uid == uid
+        && firestore.exists(adminPath)
+        && phoneMatchesProfile(firestore.get(adminPath).data)
+        && firestore.get(adminPath).data.uid == uid
+        && firestore.get(adminPath).data.role == 'admin'
+        && firestore.get(adminPath).data.isActive == true
+        && firestore.get(adminPath).data.authorizedCommunityIds is list
+        && communityId in firestore.get(adminPath).data.authorizedCommunityIds;
+    }
+
+    function subscriptionProofSuperAdmin() {
+      let adminPath = /databases/(default)/documents/admins/$(request.auth.uid);
+      return signedIn() && firestore.exists(adminPath)
+        && phoneMatchesProfile(firestore.get(adminPath).data)
+        && firestore.get(adminPath).data.uid == request.auth.uid
+        && firestore.get(adminPath).data.role == 'superAdmin'
+        && firestore.get(adminPath).data.isActive == true;
+    }
+
+    match /subscription-payment-proofs/{communityId}/{uid}/{fileName} {
+      allow create: if subscriptionProofAdmin(communityId, uid)
+        && resource == null && request.resource.size > 0
+        && request.resource.size <= 10 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp)');
+      allow get: if subscriptionProofAdmin(communityId, uid)
+        || subscriptionProofSuperAdmin();
+      allow list, update, delete: if false;
+    }
+
+    // ============================================================
     // PRIVATE PAYMENT RECEIPTS
     // ============================================================
 
