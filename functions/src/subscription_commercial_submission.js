@@ -4,6 +4,7 @@ const {FieldValue} = require("firebase-admin/firestore");
 const {createHash} = require("node:crypto");
 const {RegistrationError, verifiedPhoneAuth} = require("./register_resident");
 const {normalizeCommunityId} = require("./tenant_management");
+const {sendCanonicalNotification} = require("./notifications");
 
 const fail = (code, message) => { throw new RegistrationError(code, message); };
 const hash = value => createHash("sha256").update(value).digest("hex");
@@ -47,7 +48,39 @@ function validateSubmission(data, nowMs) {
   return {...data, communityId, reference: reference || null, proofStoragePath: proofStoragePath || null};
 }
 
-async function submitCommercialSubscriptionPaymentCore({db, auth, data, now = Date.now}) {
+
+async function notifyAdmin({db, messaging, recipientUid, communityId, eventId, title, message, eventType}) {
+  const notificationId = hash("commercial-subscription-payment|" + eventId + "|" + recipientUid).slice(0, 48);
+  const ref = db.collection("notifications").doc(notificationId);
+  const existing = await ref.get();
+  if (!existing.exists) {
+    await ref.create({
+      communityId, recipientId: recipientUid, audience: "admin", role: "admin", appId: "admin",
+      type: "payment", priority: "high", title, message, sourceEntityId: eventId,
+      data: {route: "subscription", eventType}, isRead: false,
+      deliveryStatus: "pending", createdAt: FieldValue.serverTimestamp(),
+    });
+  } else if (["sent", "partial", "no_devices", "pending"].includes(existing.data()?.deliveryStatus)) {
+    return;
+  }
+  try {
+    const result = await sendCanonicalNotification({
+      db, messaging, recipientUid, communityId, role: "admin", appId: "admin",
+      notificationId, title, message, notificationData: {route: "subscription", eventType},
+    });
+    await ref.update({
+      deliveryStatus: result.noDevices ? "no_devices" : result.failureCount === 0 ? "sent" :
+        result.successCount > 0 ? "partial" : "failed",
+      successCount: result.successCount, failureCount: result.failureCount,
+      sentAt: FieldValue.serverTimestamp(),
+    });
+  } catch (error) {
+    await ref.update({deliveryStatus: "failed", updatedAt: FieldValue.serverTimestamp()});
+    throw error;
+  }
+}
+
+async function submitCommercialSubscriptionPaymentCore({db, auth, data, messaging, now = Date.now}) {
   const {uid, phoneNumber} = verifiedPhoneAuth(auth);
   const nowMs = now();
   const input = validateSubmission(data, nowMs);
@@ -56,7 +89,7 @@ async function submitCommercialSubscriptionPaymentCore({db, auth, data, now = Da
     input.installment, input.paidAtMs, input.amountMinor, input.reference || input.proofStoragePath].join("|"));
   const paymentRef = db.collection("subscriptionPaymentSubmissions").doc(submissionId);
   const eventRef = db.collection("subscriptionEvents").doc();
-  return db.runTransaction(async tx => {
+  const result = await db.runTransaction(async tx => {
     const [admin, existing, subscription, paymentConfig] = await Promise.all([
       tx.get(db.collection("admins").doc(uid)), tx.get(paymentRef), tx.get(subscriptionRef),
       tx.get(db.collection("subscriptionConfiguration").doc("paymentMethods")),
@@ -93,6 +126,17 @@ async function submitCommercialSubscriptionPaymentCore({db, auth, data, now = Da
       createdAt: FieldValue.serverTimestamp()});
     return {submissionId, status: "pending", duplicate: false};
   });
+  if (!result.duplicate && messaging) {
+    const admins = await db.collection("admins").where("authorizedCommunityIds", "array-contains", input.communityId).get();
+    const recipients = admins.docs.filter(doc => doc.id !== uid && doc.data().uid === doc.id &&
+      doc.data().role === "admin" && doc.data().isActive === true).map(doc => doc.id);
+    await Promise.all(recipients.map(recipientUid => notifyAdmin({db, messaging, recipientUid,
+      communityId: input.communityId, eventId: submissionId,
+      title: "Subscription payment submitted",
+      message: "A Community Admin submitted a subscription payment for review.",
+      eventType: "subscription_payment_submitted"})));
+  }
+  return result;
 }
 
 async function listCommercialSubscriptionPaymentSubmissionsCore({db, auth, data}) {
@@ -107,5 +151,5 @@ async function listCommercialSubscriptionPaymentSubmissionsCore({db, auth, data}
     .filter(item => superAdmin || item.submittedBy === uid || item.status === "pending");
 }
 
-module.exports = {validateSubmission, submitCommercialSubscriptionPaymentCore,
+module.exports = {validateSubmission, submitCommercialSubscriptionPaymentCore, notifyAdmin,
   listCommercialSubscriptionPaymentSubmissionsCore, requireAdminScope};
