@@ -127,3 +127,12 @@ test("security create, assignment, and removal append tenant-safe audit records"
     assert.doesNotMatch(serialized, /15550000002|Security One|Do not place/);
   }
 });
+
+test("cannot create Security staff for a phone account already registered as Admin", async () => {
+  const db = fakeDb(seed);
+  const authAdmin = {getUserByPhoneNumber: async () => ({uid:"admin-a",phoneNumber:"+15550000002"})};
+  await assert.rejects(createSecurityStaffCore({
+    db,auth,authAdmin,data:{communityId:"COMMUNITY_A",phoneNumber:"+15550000002",name:"Conflicting Staff"}
+  }),{code:"failed-precondition"});
+  assert.equal(db.values.has("securityStaff/admin-a"),false);
+});
