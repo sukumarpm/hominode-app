@@ -36,15 +36,30 @@ function receiptPdf(receipt) {
     "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
     "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-    "<< /Length " + Buffer.byteLength(stream, "ascii") + " >>\nstream\n" + stream + "\nendstream"
+    "<< /Length " + Buffer.byteLength(stream, "ascii") + " >>
+stream
+" + stream + "
+endstream"
   ];
-  let pdf = "%PDF-1.4\n";
+  let pdf = "%PDF-1.4
+";
   const offsets = [0];
-  objects.forEach((obj, i) => { offsets.push(Buffer.byteLength(pdf, "ascii")); pdf += (i + 1) + " 0 obj\n" + obj + "\nendobj\n"; });
+  objects.forEach((obj, i) => { offsets.push(Buffer.byteLength(pdf, "ascii")); pdf += (i + 1) + " 0 obj
+" + obj + "
+endobj
+"; });
   const xref = Buffer.byteLength(pdf, "ascii");
-  pdf += "xref\n0 " + (objects.length + 1) + "\n0000000000 65535 f \n";
-  offsets.slice(1).forEach(offset => { pdf += String(offset).padStart(10, "0") + " 00000 n \n"; });
-  pdf += "trailer\n<< /Size " + (objects.length + 1) + " /Root 1 0 R >>\nstartxref\n" + xref + "\n%%EOF";
+  pdf += "xref
+0 " + (objects.length + 1) + "
+0000000000 65535 f 
+";
+  offsets.slice(1).forEach(offset => { pdf += String(offset).padStart(10, "0") + " 00000 n 
+"; });
+  pdf += "trailer
+<< /Size " + (objects.length + 1) + " /Root 1 0 R >>
+startxref
+" + xref + "
+%%EOF";
   return Buffer.from(pdf, "ascii");
 }
 
@@ -69,7 +84,8 @@ async function reviewCommercialSubscriptionPaymentCore({db, auth, data, now = Da
     if (!subscriptionSnap.exists) fail("failed-precondition", "Subscription contract was not found.");
     const record = subscriptionSnap.data();
     if (submission.status !== "pending") {
-      if ((data.decision === "approve" && submission.status === "approved") ||\n          (data.decision === "reject" && submission.status === "rejected")) {
+      if ((data.decision === "approve" && submission.status === "approved") ||
+          (data.decision === "reject" && submission.status === "rejected")) {
         return {duplicate: true, status: submission.status, receipt: submission.receipt || null};
       }
       fail("failed-precondition", "This payment submission has already been reviewed.");
