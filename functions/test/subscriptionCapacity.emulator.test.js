@@ -9,6 +9,7 @@ const {initializeTestEnvironment,assertFails,assertSucceeds} = require("@firebas
 const {createFacilityCore} = require("../src/facility_creation");
 const {createDirectoryRecordCore} = require("../src/staff_vendor_creation");
 const {createBuildingCore} = require("../src/building_reconciliation");
+const {createParkingSlotCore} = require("../src/parking_allocation");
 const enabled = Boolean(process.env.FIRESTORE_EMULATOR_HOST);
 const projectId = "demo-hominode-capacity";
 let app,db,env;
@@ -36,6 +37,7 @@ async function fixture(capacityOverrides={},schemaVersion=2){
   const call=(core,data)=>core({db,auth,data:{...data,communityId}});
   const count=async name=>(await db.collection(name).where("communityId","==",communityId).get()).size;
   const facility= name=>call(createFacilityCore,{buildingId,name,type:"Hall",isFree:true,isAvailable:true,pricePerDay:0});
+  const parking=slotNumber=>call(createParkingSlotCore,{slotNumber,slotType:"Car",buildingId});
   const staff=()=>call(createDirectoryRecordCore,{kind:"staff",fields:{name:"Worker",role:"Maintenance",phone:"12345"}});
   const vendor=()=>call(createDirectoryRecordCore,{kind:"vendor",fields:{businessName:"Service",category:"Maintenance",contactPerson:"Worker",phone:"12345"}});
   return {communityId,buildingId,uid,auth,call,count,facility,staff,vendor};
@@ -54,6 +56,13 @@ test("concurrent staff and vendor creation share the last available position",{s
   assert.equal(results.filter(x=>x.status==="fulfilled").length,1);
   assert.equal(results.find(x=>x.status==="rejected").reason.code,"resource-exhausted");
   assert.equal(await f.count("staff")+await f.count("vendors")+await f.count("securityStaff"),2);
+});
+test("concurrent actual parking slot creation cannot exceed the community limit",{skip:!enabled},async()=>{
+  const f=await fixture({maxParkingSlots:1});
+  const results=await Promise.allSettled([f.parking("P-1"),f.parking("P-2")]);
+  assert.equal(results.filter(x=>x.status==="fulfilled").length,1);
+  assert.equal(results.find(x=>x.status==="rejected").reason.code,"resource-exhausted");
+  assert.equal(await f.count("parkingSlots"),1);
 });
 test("building creation exceeding unit capacity creates neither building nor flats",{skip:!enabled},async()=>{
   const f=await fixture({maxUnits:1});
