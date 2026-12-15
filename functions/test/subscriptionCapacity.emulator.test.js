@@ -70,5 +70,16 @@ test("direct commercial writes denied, legacy creation retained",{skip:!enabled}
     await check(client.collection("amenities").doc(randomUUID()).set({...base,buildingId:fixture.buildingId,name:"Hall",isFree:true,pricePerDay:0}));
     await check(client.collection("staff").doc(randomUUID()).set({...base,name:"Worker"}));
     await check(client.collection("vendors").doc(randomUUID()).set({...base,businessName:"Vendor"}));
+    const flat = {
+      ...base, buildingId:fixture.buildingId, status:"vacant",
+      residentUserId:null, residentUid:null, residentIds:[]
+    };
+    await check(client.collection("flats").doc(randomUUID()).set(flat));
+    await assertFails(client.collection("parkingSlots").doc(randomUUID()).set({
+      ...base, buildingId:fixture.buildingId, slotNumber:"P-1"
+    }));
+    await assertFails(client.collection("securityStaff").doc(randomUUID()).set({
+      ...base, uid:randomUUID(), role:"security", isActive:true
+    }));
   }
 });
