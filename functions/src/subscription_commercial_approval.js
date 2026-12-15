@@ -69,7 +69,7 @@ async function reviewCommercialSubscriptionPaymentCore({db, auth, data, now = Da
     if (!subscriptionSnap.exists) fail("failed-precondition", "Subscription contract was not found.");
     const record = subscriptionSnap.data();
     if (submission.status !== "pending") {
-      if (submission.status === data.decision === "approve" ? "approved" : "rejected") {
+      if ((data.decision === "approve" && submission.status === "approved") ||\n          (data.decision === "reject" && submission.status === "rejected")) {
         return {duplicate: true, status: submission.status, receipt: submission.receipt || null};
       }
       fail("failed-precondition", "This payment submission has already been reviewed.");
