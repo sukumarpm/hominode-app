@@ -87,6 +87,9 @@ async function createAdminCore({db, authAdmin, auth, data}) {
     if ((await db.collection("users").doc(user.uid).get()).exists) {
       throw new RegistrationError("failed-precondition", "This phone account already belongs to a resident.");
     }
+    if ((await db.collection("securityStaff").doc(user.uid).get()).exists) {
+      throw new RegistrationError("failed-precondition", "This phone account already belongs to Security staff.");
+    }
     if ((await ref.get()).exists) throw new RegistrationError("already-exists", "An admin profile already exists for this phone number.");
     await ref.create({uid: user.uid, phoneNumber: input.phoneNumber, role: "admin", isActive: input.isActive, authorizedCommunityIds: input.authorizedCommunityIds, createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(), createdBy: actorUid});
     await auditAdminCommunities({
