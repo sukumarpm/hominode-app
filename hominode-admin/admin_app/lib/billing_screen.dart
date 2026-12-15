@@ -29,6 +29,7 @@ import 'widgets/create_additional_bill_modal.dart';
 import 'widgets/create_billing_schedule_v2_dialog.dart';
 import 'widgets/standard_bottom_nav.dart';
 import 'widgets/standard_header.dart';
+import 'widgets/subscription_payment_card.dart';
 
 bool isAdminBillingHistoryBill(BillModel bill) {
   if (!bill.isV2) return bill.status == 'paid';
@@ -4123,6 +4124,7 @@ class _BillingScreenState extends State<BillingScreen> {
             ),
             slivers: [
               const StandardHeader(title: 'Billing & Payments'),
+              const SliverToBoxAdapter(child: SubscriptionPaymentCard()),
               SliverToBoxAdapter(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
