@@ -30,6 +30,10 @@ async function getCommercialSubscriptionDetailsCore({db, auth, data}) {
   const renewalSnapshot = await renewalRef.get();
   const renewal = renewalSnapshot.exists ? renewalSnapshot.data() : null;
   const payment = commercialPaymentState(record);
+  const obligations = payment.obligations.map(state => {
+    const raw = record.obligations.find(item => item.installment === state.installment);
+    return {...state, amountMinor: raw.amountMinor, verifiedPaidMinor: raw.verifiedPaidMinor ?? 0};
+  });
   const pendingContract = renewal?.contract ?? null;
   return {
     communityId,
@@ -38,7 +42,7 @@ async function getCommercialSubscriptionDetailsCore({db, auth, data}) {
     contractStartsAtMs: record.startsAtMs,
     contractEndsAtMs: record.endsAtMs,
     price: record.price,
-    obligations: payment.obligations,
+    obligations,
     renewal: renewal ? {
       state: renewal.state,
       discountBps: renewal.discountBps,
@@ -47,7 +51,10 @@ async function getCommercialSubscriptionDetailsCore({db, auth, data}) {
         startsAtMs: pendingContract.startsAtMs,
         endsAtMs: pendingContract.endsAtMs,
         price: pendingContract.price,
-        obligations: commercialPaymentState(pendingContract).obligations,
+        obligations: commercialPaymentState(pendingContract).obligations.map(state => {
+          const raw = pendingContract.obligations.find(item => item.installment === state.installment);
+          return {...state, amountMinor: raw.amountMinor, verifiedPaidMinor: raw.verifiedPaidMinor ?? 0};
+        }),
       } : null,
     } : null,
   };
