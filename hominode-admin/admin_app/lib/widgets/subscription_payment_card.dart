@@ -123,10 +123,14 @@ class _SubscriptionPaymentCardState extends State<SubscriptionPaymentCard> {
   }
 
   int? _parseMinor(String raw) {
-    if (!RegExp(r'^\\d+(?:\\.\\d{1,2})?$').hasMatch(raw.trim())) return null;
-    final parts = raw.trim().split('.');
-    final value = (int.tryParse(parts[0]) ?? 0) * 100 + int.parse((parts.length > 1 ? parts[1] : '').padRight(2, '0').isEmpty ? '0' : (parts.length > 1 ? parts[1] : '').padRight(2, '0'));
-    return value > 0 ? value : null;
+    final value = raw.trim();
+    if (!RegExp(r'^\d+(?:\.\d{1,2})?$').hasMatch(value)) return null;
+    final parts = value.split('.');
+    final whole = int.tryParse(parts.first);
+    final cents = int.tryParse((parts.length > 1 ? parts[1] : '').padRight(2, '0')) ?? 0;
+    if (whole == null) return null;
+    final minor = whole * 100 + cents;
+    return minor > 0 ? minor : null;
   }
   String _rupees(int minor) => (minor / 100).toStringAsFixed(2);
   String _money(int minor) => NumberFormat.currency(locale: 'en_IN', symbol: '₹').format(minor / 100);
@@ -205,7 +209,6 @@ class _SubscriptionPaymentCardState extends State<SubscriptionPaymentCard> {
     );
   }
 
-  // These are supplied by the Admin app's existing tenant/auth services.
-  String get _tenantCommunityId => throw UnimplementedError('Tenant context integration required.');
-  String get _authUid => throw UnimplementedError('Firebase auth integration required.');
+  String get _tenantCommunityId => AdminTenantContext.instance.requireCommunityId();
+  String get _authUid => FirebaseAuth.instance.currentUser?.uid ?? (throw StateError('Admin is not signed in.'));
 }
