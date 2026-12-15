@@ -52,18 +52,18 @@ function validateSubmission(data, nowMs) {
 async function notifyAdmin({db, messaging, recipientUid, communityId, eventId, title, message, eventType}) {
   const notificationId = hash("commercial-subscription-payment|" + eventId + "|" + recipientUid).slice(0, 48);
   const ref = db.collection("notifications").doc(notificationId);
-  const existing = await ref.get();
-  if (!existing.exists) {
-    await ref.create({
-      communityId, recipientId: recipientUid, audience: "admin", role: "admin", appId: "admin",
-      type: "payment", priority: "high", title, message, sourceEntityId: eventId,
-      data: {route: "subscription", eventType}, isRead: false,
-      deliveryStatus: "pending", createdAt: FieldValue.serverTimestamp(),
-    });
-  } else if (["sent", "partial", "no_devices"].includes(existing.data()?.deliveryStatus)) {
-    return;
-  }
   try {
+    const existing = await ref.get();
+    if (!existing.exists) {
+      await ref.create({
+        communityId, recipientId: recipientUid, audience: "admin", role: "admin", appId: "admin",
+        type: "payment", priority: "high", title, message, sourceEntityId: eventId,
+        data: {route: "subscription", eventType}, isRead: false,
+        deliveryStatus: "pending", createdAt: FieldValue.serverTimestamp(),
+      });
+    } else if (["sent", "partial", "no_devices"].includes(existing.data()?.deliveryStatus)) {
+      return;
+    }
     const result = await sendCanonicalNotification({
       db, messaging, recipientUid, communityId, role: "admin", appId: "admin",
       notificationId, title, message, notificationData: {route: "subscription", eventType},
@@ -75,8 +75,16 @@ async function notifyAdmin({db, messaging, recipientUid, communityId, eventId, t
       sentAt: FieldValue.serverTimestamp(),
     });
   } catch (error) {
-    await ref.update({deliveryStatus: "failed", updatedAt: FieldValue.serverTimestamp()});
-    console.error("Subscription payment notification delivery failed.", {notificationId, code: error?.code || "unknown"});
+    try {
+      await ref.update({deliveryStatus: "failed", updatedAt: FieldValue.serverTimestamp()});
+    } catch (updateError) {
+      console.error("Subscription payment notification status update failed.", {
+        notificationId, code: updateError?.code || "unknown",
+      });
+    }
+    console.error("Subscription payment notification delivery failed.", {
+      notificationId, code: error?.code || "unknown",
+    });
   }
 }
 
