@@ -50,3 +50,15 @@ test("ordinary admin cannot modify its own assignments", async () => {
   const ordinaryAuth = {uid: "admin-1", token: {phone_number: "+15550000002", firebase: {sign_in_provider: "phone"}}};
   await assert.rejects(updateAdminAssignmentsCore({db, auth: ordinaryAuth, data: {uid: "admin-1", authorizedCommunityIds: ["B"]}}), {code: "permission-denied"});
 });
+
+test("cannot create an Admin profile for a phone account already registered as Security", async () => {
+  const db = fakeDb({...seed, "securityStaff/new-admin": {
+    uid: "new-admin", role: "security", phoneNumber: "+15550000002", isActive: true,
+    communityId: "A",
+  }});
+  await assert.rejects(createAdminCore({
+    db, auth, authAdmin: fakeAuthAdmin(),
+    data: {phoneNumber: "+15550000002", authorizedCommunityIds: ["A"]},
+  }), {code: "failed-precondition"});
+  assert.equal(db.values.has("admins/new-admin"), false);
+});
