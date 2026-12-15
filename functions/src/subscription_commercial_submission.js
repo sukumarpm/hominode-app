@@ -60,7 +60,7 @@ async function notifyAdmin({db, messaging, recipientUid, communityId, eventId, t
       data: {route: "subscription", eventType}, isRead: false,
       deliveryStatus: "pending", createdAt: FieldValue.serverTimestamp(),
     });
-  } else if (["sent", "partial", "no_devices", "pending"].includes(existing.data()?.deliveryStatus)) {
+  } else if (["sent", "partial", "no_devices"].includes(existing.data()?.deliveryStatus)) {
     return;
   }
   try {
@@ -76,7 +76,7 @@ async function notifyAdmin({db, messaging, recipientUid, communityId, eventId, t
     });
   } catch (error) {
     await ref.update({deliveryStatus: "failed", updatedAt: FieldValue.serverTimestamp()});
-    throw error;
+    console.error("Subscription payment notification delivery failed.", {notificationId, code: error?.code || "unknown"});
   }
 }
 
@@ -126,7 +126,7 @@ async function submitCommercialSubscriptionPaymentCore({db, auth, data, messagin
       createdAt: FieldValue.serverTimestamp()});
     return {submissionId, status: "pending", duplicate: false};
   });
-  if (!result.duplicate && messaging) {
+  if (messaging) {
     const admins = await db.collection("admins").where("authorizedCommunityIds", "array-contains", input.communityId).get();
     const recipients = admins.docs.filter(doc => doc.id !== uid && doc.data().uid === doc.id &&
       doc.data().role === "admin" && doc.data().isActive === true).map(doc => doc.id);
