@@ -9,7 +9,7 @@ const {requireAdminScope} = require("./subscription_commercial_submission");
 
 const fail = (code, message) => { throw new RegistrationError(code, message); };
 const money = value => "INR " + (value / 100).toFixed(2);
-const pdfEscape = value => String(value ?? "").replace(/\\\\/g, "\\\\\\\\").replace(/\\(/g, "\\\\(").replace(/\\)/g, "\\\\)").replace(/[^\\x20-\\x7E]/g, "?");
+const pdfEscape = value => String(value ?? "").replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)").replace(/[^\x20-\x7E]/g, "?");
 function receiptPdf(receipt) {
   const rows = [
     "HOMINODE - SUBSCRIPTION PAYMENT RECEIPT",
@@ -36,15 +36,15 @@ function receiptPdf(receipt) {
     "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
     "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-    "<< /Length " + Buffer.byteLength(stream, "ascii") + " >>\\nstream\\n" + stream + "\\nendstream"
+    "<< /Length " + Buffer.byteLength(stream, "ascii") + " >>\nstream\n" + stream + "\nendstream"
   ];
-  let pdf = "%PDF-1.4\\n";
+  let pdf = "%PDF-1.4\n";
   const offsets = [0];
-  objects.forEach((obj, i) => { offsets.push(Buffer.byteLength(pdf, "ascii")); pdf += (i + 1) + " 0 obj\\n" + obj + "\\nendobj\\n"; });
+  objects.forEach((obj, i) => { offsets.push(Buffer.byteLength(pdf, "ascii")); pdf += (i + 1) + " 0 obj\n" + obj + "\nendobj\n"; });
   const xref = Buffer.byteLength(pdf, "ascii");
-  pdf += "xref\\n0 " + (objects.length + 1) + "\\n0000000000 65535 f \\n";
-  offsets.slice(1).forEach(offset => { pdf += String(offset).padStart(10, "0") + " 00000 n \\n"; });
-  pdf += "trailer\\n<< /Size " + (objects.length + 1) + " /Root 1 0 R >>\\nstartxref\\n" + xref + "\\n%%EOF";
+  pdf += "xref\n0 " + (objects.length + 1) + "\n0000000000 65535 f \n";
+  offsets.slice(1).forEach(offset => { pdf += String(offset).padStart(10, "0") + " 00000 n \n"; });
+  pdf += "trailer\n<< /Size " + (objects.length + 1) + " /Root 1 0 R >>\nstartxref\n" + xref + "\n%%EOF";
   return Buffer.from(pdf, "ascii");
 }
 
