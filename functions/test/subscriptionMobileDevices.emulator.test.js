@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const {randomUUID} = require("node:crypto");
 const {initializeApp,deleteApp} = require("firebase-admin/app");
-const {getFirestore} = require("firebase-admin/firestore");
+const {getFirestore,Timestamp} = require("firebase-admin/firestore");
 const {APP_CONTEXTS} = require("../src/notifications");
 const {authorizeMobileInstallationCore,listMobileInstallationsCore,revokeMobileInstallationCore} = require("../src/subscription_mobile_devices");
 const enabled = Boolean(process.env.FIRESTORE_EMULATOR_HOST);
@@ -77,4 +77,30 @@ test("wrong app, community or role cannot register",{skip:!enabled},async()=>{
   await assert.rejects(call(appFor("resident","android"),f.admin,data),{code:"permission-denied"});
   await assert.rejects(call(appFor("admin","android"),f.admin,{...data,selectedCommunityId:"other"}),{code:"permission-denied"});
   await assert.rejects(call(appFor("security","android"),f.admin,data),{code:"permission-denied"});
+});
+
+test("devices become inactive after 90 days, free capacity, and require an available slot to reactivate", {skip:!enabled}, async () => {
+  const f = await fixture("essential", {maxAdminMobileDevices:1});
+  const first = await f.register(id(11));
+  const registry = db.collection("subscriptionDeviceRegistries").doc(f.communityId).collection("apps").doc("admin");
+  await registry.update({
+    ["installations."+first.installationKey+".lastLoginAt"]: Timestamp.fromMillis(Date.now()-91*24*60*60*1000),
+  });
+  const inactiveList = await f.list();
+  assert.equal(inactiveList.used,0);
+  assert.equal(inactiveList.installations.find(d=>d.installationKey===first.installationKey).status,"Inactive");
+  const second = await f.register(id(12));
+  assert.equal(second.used,1);
+  await assert.rejects(f.register(id(11)),{code:"resource-exhausted"});
+  await f.revoke(second.installationKey);
+  assert.equal((await f.register(id(11))).used,1);
+  const activeList = await f.list();
+  assert.equal(activeList.installations.find(d=>d.installationKey===first.installationKey).status,"Active");
+});
+test("an account present in both staff role collections cannot authorize either app", {skip:!enabled}, async () => {
+  const f = await fixture();
+  await db.collection("securityStaff").doc(f.admin.uid).set({
+    uid:f.admin.uid,phoneNumber:f.admin.token.phone_number,role:"security",isActive:true,communityId:f.communityId
+  });
+  await assert.rejects(f.register(id(21)),{code:"permission-denied"});
 });
