@@ -5,6 +5,21 @@ const {RegistrationError, verifiedPhoneAuth} = require("./register_resident");
 const {APP_CONTEXTS} = require("./notifications");
 const {resolveCommercialCapacity} = require("./subscription_commercial_plans");
 
+const DEVICE_INACTIVITY_MS = 90 * 24 * 60 * 60 * 1000;
+
+function timestampMillis(value) {
+  if (value && typeof value.toMillis === "function") return value.toMillis();
+  if (value instanceof Date) return value.getTime();
+  return Number.isFinite(value) ? value : null;
+}
+
+function deviceIsInactive(device, now = Date.now()) {
+  if (device?.inactive === true) return true;
+  const lastLogin = timestampMillis(device?.lastLoginAt) ??
+    timestampMillis(device?.registeredAt);
+  return lastLogin !== null && now - lastLogin >= DEVICE_INACTIVITY_MS;
+}
+
 function installationKey(context, installationId) {
   return crypto.createHash("sha256").update(context.firebaseAppId+"|"+installationId).digest("hex");
 }
@@ -20,9 +35,12 @@ async function authorizeMobileInstallationCore({db,auth,app,data}) {
   const key = installationKey({...context,firebaseAppId:app.appId},data.installationId);
   return db.runTransaction(async tx=>{
     const profile = await tx.get(db.collection(context.role==="admin"?"admins":"securityStaff").doc(uid));
+    const oppositeProfile = await tx.get(db.collection(context.role==="admin"?"securityStaff":"admins").doc(uid));
     const p = profile.data();
     if (!profile.exists || p.uid!==uid || p.phoneNumber!==phoneNumber || p.isActive!==true)
       throw new RegistrationError("permission-denied","An active verified profile is required.");
+    if (oppositeProfile.exists)
+      throw new RegistrationError("permission-denied","This phone account is already registered for the other staff role.");
     if (context.role==="admin" && p.role==="superAdmin") return {authorized:true,restricted:false};
     if (p.role!==context.role) throw new RegistrationError("permission-denied","Application role mismatch.");
     const communities = context.role==="admin" ? p.authorizedCommunityIds : [p.communityId];
@@ -45,13 +63,34 @@ async function authorizeMobileInstallationCore({db,auth,app,data}) {
     const existing = devices[key];
     if (existing?.revoked===true)
       throw new RegistrationError("permission-denied","This installation was revoked. Contact your Super Admin.");
-    const used = Object.values(devices).filter(d=>d.revoked!==true).length;
-    if (!existing && limit!==null && used>=limit)
+
+    const now = Date.now();
+    const nextDevices = {...devices};
+    for (const [deviceKey, device] of Object.entries(devices)) {
+      if (device.revoked !== true && deviceIsInactive(device, now)) {
+        nextDevices[deviceKey] = {...device,inactive:true};
+      }
+    }
+    const usedBeforeCurrent = Object.entries(nextDevices).filter(([deviceKey, device]) =>
+      deviceKey !== key && device.revoked !== true && device.inactive !== true
+    ).length;
+    const existingIsInactive = existing ? deviceIsInactive(existing, now) : false;
+    if ((!existing || existingIsInactive) && limit!==null && usedBeforeCurrent>=limit)
       throw new RegistrationError("resource-exhausted","Mobile installation limit reached. Contact your Super Admin.");
-    if (!existing) tx.set(ref,{communityId,role:context.role,installations:{...devices,[key]:{
-      platform:context.platform,registeredBy:uid,registeredAt:FieldValue.serverTimestamp(),revoked:false
-    }}},{merge:true});
-    return {authorized:true,restricted:limit!==null,communityId,installationKey:key,limit,used:used+(existing?0:1)};
+
+    const timestamp = FieldValue.serverTimestamp();
+    nextDevices[key] = {
+      ...(existing || {}),
+      platform:context.platform,
+      registeredBy:existing?.registeredBy ?? uid,
+      registeredAt:existing?.registeredAt ?? timestamp,
+      lastLoginAt:timestamp,
+      inactive:false,
+      revoked:false
+    };
+    tx.set(ref,{communityId,role:context.role,installations:nextDevices},{merge:true});
+    const used = Object.values(nextDevices).filter(d=>d.revoked!==true && d.inactive!==true).length;
+    return {authorized:true,restricted:limit!==null,communityId,installationKey:key,limit,used};
   });
 }
 function validateManagementInput(data, revoke = false) {
@@ -84,13 +123,26 @@ async function listMobileInstallationsCore({db,auth,data}) {
     const ref=db.collection("subscriptionDeviceRegistries").doc(communityId).collection("apps").doc(role);
     const snapshot=await tx.get(ref);
     const devices=snapshot.exists?snapshot.data().installations||{}:{};
+    const now=Date.now();
+    const nextDevices={...devices};
+    for (const [installationKey,device] of Object.entries(devices)) {
+      if (device.revoked!==true && deviceIsInactive(device,now)) {
+        nextDevices[installationKey]={...device,inactive:true};
+      }
+    }
+    if (snapshot.exists && Object.keys(nextDevices).some(key=>nextDevices[key]!==devices[key])) {
+      tx.set(ref,{installations:nextDevices},{merge:true});
+    }
     const limit=resolveCommercialCapacity(subscription.planId,subscription.capacityOverrides)[role==="admin"?"maxAdminMobileDevices":"maxSecurityMobileDevices"];
-    const installations=Object.entries(devices).map(([installationKey,d])=>({
+    const installations=Object.entries(nextDevices).map(([installationKey,d])=>({
       installationKey,platform:d.platform,registeredBy:d.registeredBy,
-      registeredAtMs:d.registeredAt?.toMillis()??null,revoked:d.revoked===true,
-      revokedAtMs:d.revokedAt?.toMillis()??null,revokedBy:d.revokedBy??null
+      registeredAtMs:timestampMillis(d.registeredAt),lastActiveAtMs:timestampMillis(d.lastLoginAt),
+      inactive:d.revoked!==true && deviceIsInactive(d,now),
+      status:d.revoked===true?"Revoked":deviceIsInactive(d,now)?"Inactive":"Active",
+      revoked:d.revoked===true,
+      revokedAtMs:timestampMillis(d.revokedAt),revokedBy:d.revokedBy??null
     }));
-    return {communityId,role,limit,used:installations.filter(d=>!d.revoked).length,installations};
+    return {communityId,role,limit,used:installations.filter(d=>d.status==="Active").length,installations};
   });
 }
 async function revokeMobileInstallationCore({db,auth,data}) {
