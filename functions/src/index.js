@@ -383,8 +383,7 @@ function callableHandler(
           errorName: error?.name || "UnknownError",
           errorCode: error?.code ?? "unknown",
           stackFrames: typeof error?.stack === "string"
-            ? error.stack.split("
-").slice(1).filter(line => /^\s+at /.test(line)).slice(0, 8)
+            ? error.stack.split("\n").slice(1).filter(line => /^\s+at /.test(line)).slice(0, 8)
             : [],
         });
       }
@@ -403,8 +402,7 @@ function callableHandler(
           errorName: error?.name || "UnknownError",
           errorCode: code ?? "unknown",
           stackFrames: typeof error?.stack === "string"
-            ? error.stack.split("
-").slice(1).filter(line => /^\s+at /.test(line)).slice(0, 8)
+            ? error.stack.split("\n").slice(1).filter(line => /^\s+at /.test(line)).slice(0, 8)
             : [],
         });
       }
