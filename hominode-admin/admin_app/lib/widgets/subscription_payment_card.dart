@@ -169,7 +169,7 @@ class _SubscriptionPaymentCardState extends State<SubscriptionPaymentCard> {
                 _amount.text = _rupees((item['outstandingMinor'] as num).toInt());
               }),
             ),
-            TextField(controller: _amount, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Amount paid (INR)')),
+            TextField(controller: _amount, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Amount paid (INR)'), onChanged: (_) => setState(() {})),
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
               value: _method,
@@ -193,7 +193,7 @@ class _SubscriptionPaymentCardState extends State<SubscriptionPaymentCard> {
             const SizedBox(height: 8),
             OutlinedButton.icon(onPressed: _submitting ? null : _pickProof, icon: const Icon(Icons.upload_file), label: Text(_proof == null ? 'Upload payment proof (optional)' : _proof!.name)),
             const SizedBox(height: 12),
-            FilledButton(onPressed: _submitting || (_reference.text.trim().isEmpty && _proof == null) ? null : _submit, child: Text(_submitting ? 'Submitting…' : 'I have paid')),
+            FilledButton(onPressed: _submitting || (upi['enabled'] != true && bank['enabled'] != true) || (_reference.text.trim().isEmpty && _proof == null) ? null : _submit, child: Text(_submitting ? 'Submitting…' : 'I have paid')),
           ],
           if (_error != null) Text(_error!, style: const TextStyle(color: Colors.red)),
           if (_message != null) Text(_message!, style: const TextStyle(color: Colors.green)),
