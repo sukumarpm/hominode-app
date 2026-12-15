@@ -57,8 +57,9 @@ async function submitCommercialSubscriptionPaymentCore({db, auth, data, now = Da
   const paymentRef = db.collection("subscriptionPaymentSubmissions").doc(submissionId);
   const eventRef = db.collection("subscriptionEvents").doc();
   return db.runTransaction(async tx => {
-    const [admin, existing, subscription] = await Promise.all([
+    const [admin, existing, subscription, paymentConfig] = await Promise.all([
       tx.get(db.collection("admins").doc(uid)), tx.get(paymentRef), tx.get(subscriptionRef),
+      tx.get(db.collection("subscriptionConfiguration").doc("paymentMethods")),
     ]);
     const profile = admin.data();
     if (!admin.exists || profile?.uid !== uid || profile?.phoneNumber !== phoneNumber ||
@@ -70,7 +71,12 @@ async function submitCommercialSubscriptionPaymentCore({db, auth, data, now = Da
       fail("invalid-argument", "The proof must be uploaded to your assigned community payment folder.");
     }
     if (existing.exists) return {submissionId, status: existing.data().status, duplicate: true};
-    const config = paymentConfig.data() || {};\n    if (input.method === "upi" && config.upi?.enabled !== true ||\n        input.method === "bank_transfer" && config.bank?.enabled !== true) {\n      fail("failed-precondition", "This subscription payment method is not currently enabled.");\n    }\n    const record = subscription.data();
+    const config = paymentConfig.data() || {};
+    if (input.method === "upi" && config.upi?.enabled !== true ||
+        input.method === "bank_transfer" && config.bank?.enabled !== true) {
+      fail("failed-precondition", "This subscription payment method is not currently enabled.");
+    }
+    const record = subscription.data();
     if (!subscription.exists || record?.schemaVersion !== 2 || record.planId === "promotional" ||
         record.startsAtMs !== input.contractStartsAtMs || !Array.isArray(record.obligations)) {
       fail("failed-precondition", "The specified paid subscription contract is not current.");
