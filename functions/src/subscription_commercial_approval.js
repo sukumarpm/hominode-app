@@ -11,6 +11,7 @@ const fail = (code, message) => { throw new RegistrationError(code, message); };
 const money = value => "INR " + (value / 100).toFixed(2);
 const pdfEscape = value => String(value ?? "").replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)").replace(/[^\x20-\x7E]/g, "?");
 function receiptPdf(receipt) {
+  const nl = String.fromCharCode(10);
   const rows = [
     "HOMINODE - SUBSCRIPTION PAYMENT RECEIPT",
     "Receipt number: " + receipt.receiptNumber,
@@ -37,33 +38,19 @@ function receiptPdf(receipt) {
     "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
     "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-    "<< /Length " + Buffer.byteLength(stream, "ascii") + " >>
-stream
-" + stream + "
-endstream"
+    "<< /Length " + Buffer.byteLength(stream, "ascii") + " >>" + nl + "stream" + nl + stream + nl + "endstream"
   ];
-  let pdf = "%PDF-1.4
-";
+  let pdf = "%PDF-1.4" + nl;
   const offsets = [0];
   objects.forEach((obj, i) => {
     offsets.push(Buffer.byteLength(pdf, "ascii"));
-    pdf += (i + 1) + " 0 obj
-" + obj + "
-endobj
-";
+    pdf += (i + 1) + " 0 obj" + nl + obj + nl + "endobj" + nl;
   });
   const xref = Buffer.byteLength(pdf, "ascii");
-  pdf += "xref
-0 " + (objects.length + 1) + "
-0000000000 65535 f 
-";
-  offsets.slice(1).forEach(offset => { pdf += String(offset).padStart(10, "0") + " 00000 n 
-"; });
-  pdf += "trailer
-<< /Size " + (objects.length + 1) + " /Root 1 0 R >>
-startxref
-" + xref + "
-%%EOF";
+  pdf += "xref" + nl + "0 " + (objects.length + 1) + nl + "0000000000 65535 f " + nl;
+  offsets.slice(1).forEach(offset => { pdf += String(offset).padStart(10, "0") + " 00000 n " + nl; });
+  pdf += "trailer" + nl + "<< /Size " + (objects.length + 1) + " /Root 1 0 R >>" + nl +
+    "startxref" + nl + xref + nl + "%%EOF";
   return Buffer.from(pdf, "ascii");
 }
 
