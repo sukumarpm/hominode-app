@@ -83,7 +83,7 @@ async function getSubscriptionPaymentConfigCore({db, auth, data}) {
 async function updateSubscriptionPaymentConfigCore({db, auth, data}) {
   const {uid, phoneNumber} = verifiedPhoneAuth(auth);
   if (!data || typeof data !== "object" || Array.isArray(data) ||
-      Object.keys(data).length !== 2 || typeof data.config !== "object") {
+      Object.keys(data).length !== 1 || !Object.hasOwn(data, "config") || typeof data.config !== "object") {
     fail("invalid-argument", "Invalid subscription payment configuration request.");
   }
   const config = validateConfig(data.config);
