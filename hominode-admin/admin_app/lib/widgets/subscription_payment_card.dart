@@ -2,13 +2,13 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:cloud_functions/cloud_functions.dart';
-import 'package:firebase_storage/firebase_storage.dart';
+import 'package:firebase_storage/firebase_storage.dart';\nimport 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'package:url_launcher/url_launcher.dart';\n\nimport '../services/admin_tenant_context.dart';
 
 class SubscriptionPaymentCard extends StatefulWidget {
   const SubscriptionPaymentCard({super.key});
@@ -41,7 +41,7 @@ class _SubscriptionPaymentCardState extends State<SubscriptionPaymentCard> {
       final result = await _functions.httpsCallable('getAdminCommercialSubscriptionPaymentContext')
           .call(<String, dynamic>{'communityId': _communityId});
       if (!mounted) return;
-      _context = Map<String, dynamic>.from(result.data as Map);
+      _context = Map<String, dynamic>.from(result.data as Map);\n      final upiEnabled = (_context!['upi'] as Map)['enabled'] == true;\n      final bankEnabled = (_context!['bank'] as Map)['enabled'] == true;\n      _method = upiEnabled ? 'upi' : (bankEnabled ? 'bank_transfer' : 'upi');
       final obligations = List<Map<String, dynamic>>.from((_context!['obligations'] as List).map((e) => Map<String, dynamic>.from(e as Map)));
       final selected = obligations.where((e) => (e['outstandingMinor'] as num? ?? 0) > 0).toList();
       if (selected.isNotEmpty) {
