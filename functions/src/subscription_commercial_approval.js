@@ -14,7 +14,8 @@ function receiptPdf(receipt) {
   const rows = [
     "HOMINODE - SUBSCRIPTION PAYMENT RECEIPT",
     "Receipt number: " + receipt.receiptNumber,
-    "Community: " + receipt.communityId,
+    "Community: " + (receipt.communityName || receipt.communityId),
+    "Community ID: " + receipt.communityId,
     "Plan: " + receipt.planId,
     "Contract: " + new Date(receipt.contractStartsAtMs).toISOString().slice(0, 10) + " to " + new Date(receipt.contractEndsAtMs).toISOString().slice(0, 10),
     "Payment date: " + new Date(receipt.paidAtMs).toISOString().slice(0, 10),
@@ -69,6 +70,7 @@ async function reviewCommercialSubscriptionPaymentCore({db, auth, data, now = Da
     const submission = submissionSnap.data();
     const subscriptionRef = db.collection("subscriptions").doc(submission.communityId);
     const subscriptionSnap = await tx.get(subscriptionRef);
+    const communitySnap = await tx.get(db.collection("communities").doc(submission.communityId));
     if (!subscriptionSnap.exists) fail("failed-precondition", "Subscription contract was not found.");
     const record = subscriptionSnap.data();
     if (submission.status !== "pending") {
@@ -107,7 +109,7 @@ async function reviewCommercialSubscriptionPaymentCore({db, auth, data, now = Da
     const nextNumber = (counterSnap.exists ? counterSnap.data().value : 0) + 1;
     const receiptNumber = "HOM-" + String(nextNumber).padStart(8, "0");
     const receipt = {
-      receiptNumber, communityId: submission.communityId, planId: record.planId,
+      receiptNumber, communityId: submission.communityId,\n      communityName: communitySnap.data()?.name || communitySnap.data()?.communityName || submission.communityId,\n      planId: record.planId,
       contractStartsAtMs: record.startsAtMs, contractEndsAtMs: record.endsAtMs,
       paidAtMs: submission.paidAtMs, generatedAtMs: nowMs, amountMinor: submission.amountMinor,
       method: submission.method, reference: submission.reference || null, installment: submission.installment,
