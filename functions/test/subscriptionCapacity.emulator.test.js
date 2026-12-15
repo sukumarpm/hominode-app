@@ -37,7 +37,7 @@ async function fixture(capacityOverrides={},schemaVersion=2){
   const call=(core,data)=>core({db,auth,data:{...data,communityId}});
   const count=async name=>(await db.collection(name).where("communityId","==",communityId).get()).size;
   const facility= name=>call(createFacilityCore,{buildingId,name,type:"Hall",isFree:true,isAvailable:true,pricePerDay:0});
-  const parking=slotNumber=>call(createParkingSlotCore,{slotNumber,slotType:"Car",buildingId});
+  const parking=slotNumber=>createParkingSlotCore({db,auth,data:{slotNumber,slotType:"Car",buildingId}});
   const staff=()=>call(createDirectoryRecordCore,{kind:"staff",fields:{name:"Worker",role:"Maintenance",phone:"12345"}});
   const vendor=()=>call(createDirectoryRecordCore,{kind:"vendor",fields:{businessName:"Service",category:"Maintenance",contactPerson:"Worker",phone:"12345"}});
   return {communityId,buildingId,uid,auth,call,count,facility,parking,staff,vendor};
