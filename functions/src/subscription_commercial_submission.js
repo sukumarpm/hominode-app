@@ -70,7 +70,7 @@ async function submitCommercialSubscriptionPaymentCore({db, auth, data, now = Da
       fail("invalid-argument", "The proof must be uploaded to your assigned community payment folder.");
     }
     if (existing.exists) return {submissionId, status: existing.data().status, duplicate: true};
-    const record = subscription.data();
+    const config = paymentConfig.data() || {};\n    if (input.method === "upi" && config.upi?.enabled !== true ||\n        input.method === "bank_transfer" && config.bank?.enabled !== true) {\n      fail("failed-precondition", "This subscription payment method is not currently enabled.");\n    }\n    const record = subscription.data();
     if (!subscription.exists || record?.schemaVersion !== 2 || record.planId === "promotional" ||
         record.startsAtMs !== input.contractStartsAtMs || !Array.isArray(record.obligations)) {
       fail("failed-precondition", "The specified paid subscription contract is not current.");
