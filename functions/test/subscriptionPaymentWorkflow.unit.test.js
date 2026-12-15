@@ -1,0 +1,164 @@
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const storage = require("firebase-admin/storage");
+const {buildCommercialRecord} = require("../src/subscription_commercial_record");
+const {getSubscriptionPaymentConfigCore, updateSubscriptionPaymentConfigCore} = require("../src/subscription_payment_config");
+const {submitCommercialSubscriptionPaymentCore} = require("../src/subscription_commercial_submission");
+const {getAdminCommercialSubscriptionPaymentContextCore} = require("../src/subscription_commercial_admin_context");
+const {extendCommercialSubscriptionDeadlineCore, runCommercialSubscriptionRemindersCore} = require("../src/subscription_commercial_reminders");
+
+const communityId = "GREEN-WAVE";
+const start = Date.parse("2027-01-01T00:00:00+05:30");
+const day = 86400000;
+const now = () => start + 4 * day;
+const phone = "+919876543210";
+const auth = uid => ({uid, token:{phone_number:phone, firebase:{sign_in_provider:"phone"}}});
+const config = {upi:{enabled:true,vpa:"hominode@bank",payeeName:"Hominode"},
+  bank:{enabled:false}};
+const input = {communityId,contractStartsAtMs:start,installment:1,amountMinor:300000,
+  paidAtMs:start,method:"upi",reference:"QA-REF-001"};
+
+function fixture() {
+  const docs = new Map();
+  for (const [uid,role,scope] of [["sa","superAdmin",[]],["admin","admin",[communityId]],["other","admin",["BLUE-VALLEY"]]]) {
+    docs.set("admins/"+uid,{uid,role,phoneNumber:phone,isActive:true,authorizedCommunityIds:scope});
+  }
+  docs.set("subscriptions/"+communityId,{...buildCommercialRecord({planId:"premium",startsAtMs:start,
+    paymentSchedule:"yearly"},{annualPricesMinor:{premium:1078800}}),communityId,status:"active"});
+  docs.set("communities/"+communityId,{name:"Green Wave"});
+  let seq=0;
+  function ref(path) {
+    return {path,id:path.split("/").pop(),async get(){return snap(this);},
+      async create(value){assert.ok(!docs.has(path));docs.set(path,value);},
+      async update(value){assert.ok(docs.has(path));docs.set(path,{...docs.get(path),...value});}};
+  }
+  function snap(r) {return {ref:r,id:r.id,exists:docs.has(r.path),data:()=>docs.get(r.path)};}
+  function query(name,filters=[],max=Infinity,after=null) {
+    return {doc(id){return ref(name+"/"+(id??"auto-"+(++seq)));},
+      where(key,op,value){return query(name,[...filters,[key,op,value]],max,after);},
+      orderBy(){return this;},limit(n){return query(name,filters,n,after);},
+      startAfter(cursor){return query(name,filters,max,cursor.id);},
+      async get(){
+        const rows=[...docs.keys()].filter(p=>p.startsWith(name+"/")).sort().map(p=>snap(ref(p)))
+          .filter(d=>(after===null||d.id>after)&&filters.every(([k,op,v])=>
+            op==="=="?d.data()[k]===v:op==="array-contains"&&Array.isArray(d.data()[k])&&d.data()[k].includes(v))).slice(0,max);
+        return {docs:rows,size:rows.length,empty:rows.length===0};
+      }};
+  }
+  const db={collection:query,async runTransaction(fn){
+    const writes=[];
+    const result=await fn({
+      async get(r){assert.equal(writes.length,0,"reads must precede writes");return snap(r);},
+      create(r,v){writes.push(()=>r.create(v));},
+      set(r,v){writes.push(()=>docs.set(r.path,v));},
+      update(r,v){writes.push(()=>r.update(v));}
+    });
+    for(const write of writes)await write();
+    return result;
+  }};
+  return {db,docs,record:()=>docs.get("subscriptions/"+communityId),
+    events:()=>[...docs].filter(([p])=>p.startsWith("subscriptionEvents/")).map(([,v])=>v)};
+}
+const configure = (f,uid="sa",value=config)=>updateSubscriptionPaymentConfigCore({db:f.db,auth:auth(uid),data:{config:value}});
+const submit = (f,uid="admin",changes={})=>submitCommercialSubscriptionPaymentCore({db:f.db,auth:auth(uid),data:{...input,...changes},now});
+const context = (f,uid="admin")=>getAdminCommercialSubscriptionPaymentContextCore({db:f.db,auth:auth(uid),data:{communityId}});
+const extend = (f,uid="sa",changes={})=>extendCommercialSubscriptionDeadlineCore({db:f.db,auth:auth(uid),now,
+  data:{communityId,contractStartsAtMs:start,installment:1,extendedDueAtMs:start+30*day,...changes}});
+
+test("only Super Admin configures payment methods; scoped Admin reads enabled details",async()=>{
+  const f=fixture();
+  await assert.rejects(configure(f,"admin"),{code:"permission-denied"});
+  await assert.rejects(configure(f,"sa",{upi:{enabled:false},bank:{enabled:false}}),{code:"invalid-argument"});
+  assert.equal(f.events().length,0);
+  await configure(f);
+  const read=uid=>getSubscriptionPaymentConfigCore({db:f.db,auth:auth(uid),data:{communityId}});
+  assert.equal((await read("admin")).upi.vpa,config.upi.vpa);
+  assert.deepEqual((await read("admin")).bank,{enabled:false});
+  await assert.rejects(read("other"),{code:"permission-denied"});
+  assert.equal(f.events()[0].type,"subscription_payment_methods_updated");
+});
+
+test("submission is scoped, validates method and proof ownership, and leaves balance unchanged",async()=>{
+  const f=fixture();
+  await configure(f);
+  await assert.rejects(submit(f,"other"),{code:"permission-denied"});
+  await assert.rejects(submit(f,"sa"),{code:"permission-denied"});
+  await assert.rejects(submit(f,"admin",{method:"bank_transfer"}),{code:"failed-precondition"});
+  await assert.rejects(submit(f,"admin",{proofStoragePath:"subscription-payment-proofs/GREEN-WAVE/other/proof.pdf"}),{code:"invalid-argument"});
+  await assert.rejects(submit(f,"admin",{amountMinor:1078801}),{code:"failed-precondition"});
+  const first=await submit(f);
+  assert.equal(first.status,"pending");
+  assert.equal(first.duplicate,false);
+  assert.deepEqual(await submit(f),{...first,duplicate:true});
+  assert.equal(f.record().obligations[0].verifiedPaidMinor,0);
+  assert.equal(f.events().filter(e=>e.type==="commercial_payment_submitted").length,1);
+  const view=await context(f);
+  assert.equal(view.submissions[0].submissionId,first.submissionId);
+  assert.equal(view.obligations[0].outstandingMinor,1078800);
+  await assert.rejects(context(f,"other"),{code:"permission-denied"});
+});
+
+test("Super Admin review is idempotent, rejection preserves balance, approval creates one private PDF",async(t)=>{
+  const files=new Map();
+  // Mock the storage module before loading the approval module's destructured dependency.
+  t.mock.method(storage,"getStorage",()=>({bucket:()=>({file:p=>({
+    exists:async()=>[files.has(p)],
+    save:async(bytes,options)=>{assert.equal(options.contentType,"application/pdf");files.set(p,bytes);},
+    download:async()=>[files.get(p)]
+  })})}));
+  const approvalPath=require.resolve("../src/subscription_commercial_approval");
+  delete require.cache[approvalPath];
+  t.after(()=>{delete require.cache[approvalPath];});
+  const {reviewCommercialSubscriptionPaymentCore:review,getCommercialSubscriptionReceiptCore:receipt}=require(approvalPath);
+  const f=fixture();
+  await configure(f);
+  const first=await submit(f);
+  const decide=(id,decision,uid="sa")=>review({db:f.db,auth:auth(uid),data:{submissionId:id,decision},now});
+  await assert.rejects(decide(first.submissionId,"approve","admin"),{code:"permission-denied"});
+  assert.equal((await decide(first.submissionId,"reject")).status,"rejected");
+  assert.equal((await decide(first.submissionId,"reject")).duplicate,true);
+  await assert.rejects(decide(first.submissionId,"approve"),{code:"failed-precondition"});
+  assert.equal(f.record().obligations[0].verifiedPaidMinor,0);
+  const second=await submit(f,"admin",{reference:"QA-REF-002"});
+  const result=await decide(second.submissionId,"approve");
+  assert.equal(result.status,"approved");
+  assert.equal(result.receipt.remainingMinor,778800);
+  assert.equal(f.record().obligations[0].verifiedPaidMinor,300000);
+  assert.equal((await decide(second.submissionId,"approve")).duplicate,true);
+  assert.equal(f.record().obligations[0].verifiedPaidMinor,300000);
+  assert.equal(files.size,1);
+  assert.equal(result.receipt.storagePath,"private_subscription_receipts/GREEN-WAVE/HOM-00000001.pdf");
+  const pdf=files.get(result.receipt.storagePath).toString("ascii");
+  assert.ok(pdf.startsWith("%PDF-1.4"));
+  assert.ok(pdf.includes("HOM-00000001"));
+  const read=uid=>receipt({db:f.db,auth:auth(uid),data:{submissionId:second.submissionId}});
+  assert.equal(Buffer.from((await read("admin")).contentBase64,"base64").toString("ascii"),pdf);
+  await assert.rejects(read("other"),{code:"permission-denied"});
+});
+
+test("deadline extension requires Super Admin, preserves original due date and cannot shorten",async()=>{
+  const f=fixture();
+  await assert.rejects(extend(f,"admin"),{code:"permission-denied"});
+  const first=await extend(f);
+  assert.equal(first.duplicate,false);
+  assert.equal(f.record().obligations[0].originalDueAtMs,start);
+  assert.equal(f.record().obligations[0].extendedDueAtMs,start+30*day);
+  assert.equal((await extend(f)).duplicate,true);
+  await assert.rejects(extend(f,"sa",{extendedDueAtMs:start+20*day}),{code:"failed-precondition"});
+  assert.equal(f.events().length,1);
+});
+
+test("scheduled reminders persist skipped stages, do not repeat and skip fully paid obligations",async()=>{
+  const f=fixture();
+  // No recipients: exercise scheduler persistence without real notification delivery.
+  f.docs.delete("admins/admin");
+  const run=()=>runCommercialSubscriptionRemindersCore({db:f.db,now});
+  assert.deepEqual(await run(),{scanned:1,reminders:1,errors:0});
+  assert.deepEqual(f.record().obligations[0].sentReminderStages,[0,1,2]);
+  assert.deepEqual(await run(),{scanned:1,reminders:0,errors:0});
+  assert.equal(f.events().filter(e=>e.type==="commercial_payment_reminder_sent").length,1);
+  const paid=fixture();
+  paid.record().obligations[0].verifiedPaidMinor=paid.record().obligations[0].amountMinor;
+  assert.deepEqual(await runCommercialSubscriptionRemindersCore({db:paid.db,now}),{scanned:1,reminders:0,errors:0});
+});
