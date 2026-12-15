@@ -1,0 +1,102 @@
+"use strict";
+
+const {FieldValue} = require("firebase-admin/firestore");
+const {createHash} = require("node:crypto");
+const {RegistrationError, verifiedPhoneAuth} = require("./register_resident");
+const {normalizeCommunityId} = require("./tenant_management");
+
+const fail = (code, message) => { throw new RegistrationError(code, message); };
+const hash = value => createHash("sha256").update(value).digest("hex");
+const positive = value => Number.isSafeInteger(value) && value > 0;
+
+async function requireAdminScope(db, uid, phoneNumber, communityId) {
+  const snapshot = await db.collection("admins").doc(uid).get();
+  const profile = snapshot.data();
+  if (!snapshot.exists || profile?.uid !== uid || profile?.phoneNumber !== phoneNumber || profile?.isActive !== true) {
+    fail("permission-denied", "An active Admin account is required.");
+  }
+  if (profile.role === "superAdmin") return profile;
+  if (profile.role !== "admin" || !Array.isArray(profile.authorizedCommunityIds) ||
+      !profile.authorizedCommunityIds.includes(communityId)) {
+    fail("permission-denied", "You are not assigned to this community.");
+  }
+  return profile;
+}
+
+function validateSubmission(data, nowMs) {
+  const allowed = ["communityId", "contractStartsAtMs", "installment", "amountMinor",
+    "paidAtMs", "method", "reference", "proofStoragePath"];
+  if (!data || typeof data !== "object" || Array.isArray(data) ||
+      Object.keys(data).some(key => !allowed.includes(key)) ||
+      ["communityId", "contractStartsAtMs", "installment", "amountMinor", "paidAtMs", "method"].some(key => !Object.hasOwn(data, key))) {
+    fail("invalid-argument", "Invalid subscription payment submission.");
+  }
+  const communityId = normalizeCommunityId(data.communityId);
+  const reference = typeof data.reference === "string" ? data.reference.trim().toUpperCase() : "";
+  const proofStoragePath = typeof data.proofStoragePath === "string" ? data.proofStoragePath.trim() : "";
+  if (!communityId || communityId !== data.communityId || !positive(data.contractStartsAtMs) ||
+      ![1, 2].includes(data.installment) || !positive(data.amountMinor) ||
+      !positive(data.paidAtMs) || data.paidAtMs > nowMs ||
+      !["upi", "bank_transfer"].includes(data.method) ||
+      reference.length > 120 || (reference && !/^[A-Z0-9][A-Z0-9._/-]{2,119}$/.test(reference)) ||
+      proofStoragePath.length > 500 ||
+      (proofStoragePath && !proofStoragePath.startsWith("subscription-payment-proofs/" + communityId + "/"))) {
+    fail("invalid-argument", "Enter valid payment details and a valid proof upload path.");
+  }
+  if (!reference && !proofStoragePath) fail("invalid-argument", "Add a transaction reference or upload payment proof.");
+  return {...data, communityId, reference: reference || null, proofStoragePath: proofStoragePath || null};
+}
+
+async function submitCommercialSubscriptionPaymentCore({db, auth, data, now = Date.now}) {
+  const {uid, phoneNumber} = verifiedPhoneAuth(auth);
+  const nowMs = now();
+  const input = validateSubmission(data, nowMs);
+  const subscriptionRef = db.collection("subscriptions").doc(input.communityId);
+  const submissionId = hash([input.communityId, input.contractStartsAtMs, uid,
+    input.installment, input.paidAtMs, input.amountMinor, input.reference || input.proofStoragePath].join("|"));
+  const paymentRef = db.collection("subscriptionPaymentSubmissions").doc(submissionId);
+  const eventRef = db.collection("subscriptionEvents").doc();
+  return db.runTransaction(async tx => {
+    const [admin, existing, subscription] = await Promise.all([
+      tx.get(db.collection("admins").doc(uid)), tx.get(paymentRef), tx.get(subscriptionRef),
+    ]);
+    const profile = admin.data();
+    if (!admin.exists || profile?.uid !== uid || profile?.phoneNumber !== phoneNumber ||
+        profile?.role !== "admin" || profile?.isActive !== true ||
+        !Array.isArray(profile.authorizedCommunityIds) || !profile.authorizedCommunityIds.includes(input.communityId)) {
+      fail("permission-denied", "An active Community Admin assigned to this community is required.");
+    }
+    if (existing.exists) return {submissionId, status: existing.data().status, duplicate: true};
+    const record = subscription.data();
+    if (!subscription.exists || record?.schemaVersion !== 2 || record.planId === "promotional" ||
+        record.startsAtMs !== input.contractStartsAtMs || !Array.isArray(record.obligations)) {
+      fail("failed-precondition", "The specified paid subscription contract is not current.");
+    }
+    const obligations = record.obligations.filter(item => item.installment === input.installment);
+    if (obligations.length !== 1) fail("failed-precondition", "Installment not found.");
+    const outstanding = obligations[0].amountMinor - (obligations[0].verifiedPaidMinor ?? 0);
+    if (input.amountMinor > outstanding) fail("failed-precondition", "Payment exceeds the outstanding installment balance.");
+    tx.create(paymentRef, {...input, submissionId, submittedBy: uid, status: "pending",
+      currency: "INR", createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp()});
+    tx.create(eventRef, {communityId: input.communityId, subscriptionId: input.communityId,
+      type: "commercial_payment_submitted", schemaVersion: 2, actorUid: uid, actorRole: "admin",
+      submissionId, installment: input.installment, amountMinor: input.amountMinor,
+      createdAt: FieldValue.serverTimestamp()});
+    return {submissionId, status: "pending", duplicate: false};
+  });
+}
+
+async function listCommercialSubscriptionPaymentSubmissionsCore({db, auth, data}) {
+  const {uid, phoneNumber} = verifiedPhoneAuth(auth);
+  const communityId = normalizeCommunityId(data?.communityId);
+  if (!communityId || communityId !== data.communityId) fail("invalid-argument", "Invalid community ID.");
+  const profile = await requireAdminScope(db, uid, phoneNumber, communityId);
+  const superAdmin = profile.role === "superAdmin";
+  const query = await db.collection("subscriptionPaymentSubmissions")
+    .where("communityId", "==", communityId).get();
+  return query.docs.map(doc => ({...doc.data(), submissionId: doc.id}))
+    .filter(item => superAdmin || item.submittedBy === uid || item.status === "pending");
+}
+
+module.exports = {validateSubmission, submitCommercialSubscriptionPaymentCore,
+  listCommercialSubscriptionPaymentSubmissionsCore, requireAdminScope};
