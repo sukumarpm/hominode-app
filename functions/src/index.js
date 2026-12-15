@@ -863,10 +863,10 @@ exports.getAdminCommercialSubscriptionPaymentContext = appCheckedCallable(getAdm
 exports.updateSubscriptionPaymentConfig = appCheckedCallable(updateSubscriptionPaymentConfigCore, "Subscription payment details could not be updated.");
 exports.getCommercialSubscriptionDetails = appCheckedCallable(getCommercialSubscriptionDetailsCore, "Commercial subscription details could not be loaded.");
 const {submitCommercialSubscriptionPaymentCore, listCommercialSubscriptionPaymentSubmissionsCore} = require("./subscription_commercial_submission");
-exports.submitCommercialSubscriptionPayment = appCheckedCallable(submitCommercialSubscriptionPaymentCore, "Subscription payment could not be submitted.");
+exports.submitCommercialSubscriptionPayment = appCheckedCallable(submitCommercialSubscriptionPaymentCore, "Subscription payment could not be submitted.", {includeMessaging: true});
 exports.listCommercialSubscriptionPaymentSubmissions = appCheckedCallable(listCommercialSubscriptionPaymentSubmissionsCore, "Subscription payment submissions could not be loaded.");
 const {reviewCommercialSubscriptionPaymentCore, getCommercialSubscriptionReceiptCore} = require("./subscription_commercial_approval");
-exports.reviewCommercialSubscriptionPayment = appCheckedCallable(reviewCommercialSubscriptionPaymentCore, "Subscription payment review could not be completed.");
+exports.reviewCommercialSubscriptionPayment = appCheckedCallable(reviewCommercialSubscriptionPaymentCore, "Subscription payment review could not be completed.", {includeMessaging: true});
 exports.getCommercialSubscriptionReceipt = appCheckedCallable(getCommercialSubscriptionReceiptCore, "Subscription receipt could not be loaded.");
 const {recordCommercialSubscriptionPaymentCore} = require("./subscription_commercial_payment");
 exports.recordCommercialSubscriptionPayment = appCheckedCallable(async () => { throw new RegistrationError("failed-precondition", "Direct subscription payment verification is disabled. Submit a payment for Super Admin review."); }, "Direct subscription payment verification is disabled.");
