@@ -870,6 +870,9 @@ const {recordCommercialSubscriptionPaymentCore} = require("./subscription_commer
 exports.recordCommercialSubscriptionPayment = appCheckedCallable(async () => { throw new RegistrationError("failed-precondition", "Direct subscription payment verification is disabled. Submit a payment for Super Admin review."); }, "Direct subscription payment verification is disabled.");
 const {renewCommercialSubscriptionCore} = require("./subscription_commercial_renewal");
 exports.renewCommercialSubscription = appCheckedCallable(renewCommercialSubscriptionCore, "Subscription renewal could not be completed.");
+const {editCommercialSubscriptionTermsCore, cancelCommercialSubscriptionRenewalCore} = require("./subscription_commercial_terms");
+exports.editCommercialSubscriptionTerms = appCheckedCallable(editCommercialSubscriptionTermsCore, "Subscription terms could not be updated.");
+exports.cancelCommercialSubscriptionRenewal = appCheckedCallable(cancelCommercialSubscriptionRenewalCore, "Prepared renewal could not be cancelled.");
 const {extendCommercialSubscriptionDeadlineCore, runCommercialSubscriptionRemindersCore} = require("./subscription_commercial_reminders");
 exports.extendCommercialSubscriptionDeadline = appCheckedCallable(extendCommercialSubscriptionDeadlineCore, "Subscription payment deadline could not be extended.", {includeMessaging: true});
 exports.runCommercialSubscriptionReminders = onSchedule({
