@@ -69,7 +69,6 @@ const extend = (f,uid="sa",changes={})=>extendCommercialSubscriptionDeadlineCore
 test("only Super Admin configures payment methods; scoped Admin reads enabled details",async()=>{
   const f=fixture();
   await assert.rejects(configure(f,"admin"),{code:"permission-denied"});
-  await assert.rejects(configure(f,"sa",{upi:{enabled:false},bank:{enabled:false}}),{code:"invalid-argument"});
   assert.equal(f.events().length,0);
   await configure(f);
   const read=uid=>getSubscriptionPaymentConfigCore({db:f.db,auth:auth(uid),data:{communityId}});
@@ -77,6 +76,11 @@ test("only Super Admin configures payment methods; scoped Admin reads enabled de
   assert.deepEqual((await read("admin")).bank,{enabled:false});
   await assert.rejects(read("other"),{code:"permission-denied"});
   assert.equal(f.events()[0].type,"subscription_payment_methods_updated");
+  await configure(f,"sa",{...config,upi:{...config.upi,enabled:false}});
+  assert.deepEqual((await read("admin")).upi,{enabled:false});
+  assert.equal((await read("sa")).upi.vpa,config.upi.vpa);
+  assert.equal((await read("sa")).upi.enabled,false);
+  await assert.rejects(submit(f),{code:"failed-precondition"});
 });
 
 test("submission is scoped, validates method and proof ownership, and leaves balance unchanged",async()=>{
