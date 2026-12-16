@@ -41,9 +41,6 @@ function validateConfig(data) {
       !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(bank.ifsc))) {
     fail("invalid-argument", "Enter valid bank account holder, bank, account number and IFSC details.");
   }
-  if (!upi.enabled && !bank.enabled) {
-    fail("invalid-argument", "Enable at least one subscription payment method.");
-  }
   return {upi, bank};
 }
 
@@ -70,9 +67,9 @@ async function getSubscriptionPaymentConfigCore({db, auth, data}) {
   const saved = config.data();
   return {
     communityId,
-    upi: saved.upi?.enabled ? {enabled: true, vpa: saved.upi.vpa, payeeName: saved.upi.payeeName} : {enabled: false},
-    bank: saved.bank?.enabled ? {
-      enabled: true, accountHolderName: saved.bank.accountHolderName,
+    upi: saved.upi && (isSuperAdmin || saved.upi.enabled) ? {enabled: saved.upi.enabled === true, vpa: saved.upi.vpa || "", payeeName: saved.upi.payeeName || ""} : {enabled: false},
+    bank: saved.bank && (isSuperAdmin || saved.bank.enabled) ? {
+      enabled: saved.bank.enabled === true, accountHolderName: saved.bank.accountHolderName,
       bankName: saved.bank.bankName, accountNumber: saved.bank.accountNumber,
       ifsc: saved.bank.ifsc, branchName: saved.bank.branchName || "",
     } : {enabled: false},
