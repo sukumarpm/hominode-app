@@ -4,7 +4,7 @@ const {FieldValue} = require("firebase-admin/firestore");
 const {getStorage} = require("firebase-admin/storage");
 const {RegistrationError, verifiedPhoneAuth} = require("./register_resident");
 const {normalizeCommunityId} = require("./tenant_management");
-const {commercialPaymentState} = require("./subscription_commercial_record");
+const {commercialPaymentState, assignedPaymentSchedule} = require("./subscription_commercial_record");
 const {requireAdminScope, notifyAdmin} = require("./subscription_commercial_submission");
 
 const fail = (code, message) => { throw new RegistrationError(code, message); };
@@ -55,7 +55,7 @@ async function receiptPdf(receipt) {
   section("SUBSCRIPTION DETAILS",516);
   const plan = {premium:"Hominode Premium",essential:"Hominode Essential",promotional:"Hominode Promotional"}[receipt.planId] || receipt.planId;
   field("PLAN",plan,42,484);
-  field("INSTALLMENT",String(receipt.installment),310,484);
+  field("SCHEDULED PAYMENT",receipt.paymentSchedule === "yearly" ? "Annual payment" : receipt.paymentSchedule === "half-yearly" ? (receipt.installment === 1 ? "First half-yearly payment" : "Second half-yearly payment") : "Installment " + receipt.installment,310,484);
   field("CONTRACT PERIOD",date(receipt.contractStartsAtMs)+" to "+date(receipt.contractEndsAtMs),42,441,511);
   section("PAYMENT DETAILS",395);
   field("PAYMENT DATE",date(receipt.paidAtMs),42,363);
@@ -153,6 +153,8 @@ async function reviewCommercialSubscriptionPaymentCore({db, auth, data, messagin
         record.startsAtMs !== submission.contractStartsAtMs || !Array.isArray(record.obligations)) {
       fail("failed-precondition", "The submitted payment does not match the current paid contract.");
     }
+    try { assignedPaymentSchedule(record); }
+    catch (e) { fail("failed-precondition", e.message); }
     const matches = record.obligations.filter(item => item.installment === submission.installment);
     if (matches.length !== 1) fail("failed-precondition", "Installment not found.");
     const obligation = matches[0];
@@ -171,7 +173,7 @@ async function reviewCommercialSubscriptionPaymentCore({db, auth, data, messagin
     const receipt = {
       receiptNumber, communityId: submission.communityId,
       communityName: communitySnap.data()?.name || communitySnap.data()?.communityName || submission.communityId,
-      planId: record.planId,
+      planId: record.planId, paymentSchedule: record.price.paymentSchedule,
       contractStartsAtMs: record.startsAtMs, contractEndsAtMs: record.endsAtMs,
       paidAtMs: submission.paidAtMs, generatedAtMs: nowMs, amountMinor: submission.amountMinor,
       method: submission.method, reference: submission.reference || null, installment: submission.installment,
