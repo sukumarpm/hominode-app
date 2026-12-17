@@ -109,6 +109,8 @@ async function receiptPdf(receipt) {
   return Buffer.concat(chunks);
 }
 
+const {paymentContract,pendingConversion,activatedConversionContract,writeConversionActivation}=require("./subscription_promotional_conversion");
+
 async function reviewCommercialSubscriptionPaymentCore({db, auth, data, messaging, now = Date.now}) {
   const {uid, phoneNumber} = verifiedPhoneAuth(auth);
   if (!data || typeof data !== "object" || !["approve", "reject"].includes(data.decision) ||
@@ -133,7 +135,9 @@ async function reviewCommercialSubscriptionPaymentCore({db, auth, data, messagin
     const subscriptionSnap = await tx.get(subscriptionRef);
     const communitySnap = await tx.get(db.collection("communities").doc(submission.communityId));
     if (!subscriptionSnap.exists) fail("failed-precondition", "Subscription contract was not found.");
-    const record = subscriptionSnap.data();
+    const root = subscriptionSnap.data();
+    const record = paymentContract(root);
+    const conversion = pendingConversion(root);
     if (submission.status !== "pending") {
       if ((data.decision === "approve" && submission.status === "approved") ||
           (data.decision === "reject" && submission.status === "rejected")) {
@@ -149,7 +153,7 @@ async function reviewCommercialSubscriptionPaymentCore({db, auth, data, messagin
         submissionId: data.submissionId, reason, createdAt: FieldValue.serverTimestamp()});
       return {duplicate: false, status: "rejected", receipt: null, communityId: submission.communityId, submittedBy: submission.submittedBy};
     }
-    if (record.schemaVersion !== 2 || record.planId === "promotional" ||
+    if (record?.schemaVersion !== 2 || (conversion && submission.installment !== 1) ||
         record.startsAtMs !== submission.contractStartsAtMs || !Array.isArray(record.obligations)) {
       fail("failed-precondition", "The submitted payment does not match the current paid contract.");
     }
@@ -162,6 +166,9 @@ async function reviewCommercialSubscriptionPaymentCore({db, auth, data, messagin
     if (outstanding <= 0 || submission.amountMinor !== outstanding) fail("failed-precondition", "The submitted amount must equal the full outstanding scheduled payment amount. Reject an incorrect payment report and request a corrected submission.");
     const verifiedPaidMinor = (obligation.verifiedPaidMinor ?? 0) + submission.amountMinor;
     const obligations = record.obligations.map(item => item.installment === submission.installment ? {...item, verifiedPaidMinor} : item);
+    const updatedConversion = conversion?{...conversion,initialVerifiedAtMs:nowMs,contract:{...record,obligations}}:null;
+    const activation = activatedConversionContract(updatedConversion,nowMs);
+    const receiptContract = activation ?? record;
     const state = commercialPaymentState({...record, obligations}, nowMs);
     const paymentState = state.obligations.find(item => item.installment === submission.installment);
     const totalPaidMinor = obligations.reduce((sum, item) => sum + (item.verifiedPaidMinor ?? 0), 0);
@@ -174,7 +181,7 @@ async function reviewCommercialSubscriptionPaymentCore({db, auth, data, messagin
       receiptNumber, communityId: submission.communityId,
       communityName: communitySnap.data()?.name || communitySnap.data()?.communityName || submission.communityId,
       planId: record.planId, paymentSchedule: record.price.paymentSchedule,
-      contractStartsAtMs: record.startsAtMs, contractEndsAtMs: record.endsAtMs,
+      contractStartsAtMs: receiptContract.startsAtMs, contractEndsAtMs: receiptContract.endsAtMs,
       paidAtMs: submission.paidAtMs, generatedAtMs: nowMs, amountMinor: submission.amountMinor,
       method: submission.method, reference: submission.reference || null, installment: submission.installment,
       totalAmountMinor, totalPaidMinor, remainingMinor: totalAmountMinor - totalPaidMinor,
@@ -182,9 +189,13 @@ async function reviewCommercialSubscriptionPaymentCore({db, auth, data, messagin
       storagePath: "private_subscription_receipts/" + submission.communityId + "/" + receiptNumber + ".pdf"
     };
     tx.set(receiptCounterRef, {value: nextNumber, updatedAt: FieldValue.serverTimestamp()});
-    tx.update(subscriptionRef, {obligations, updatedBy: uid, updatedAt: FieldValue.serverTimestamp()});
+    if (activation) writeConversionActivation({tx,db,ref:subscriptionRef,root,contract:activation,actorUid:uid,nowMs});
+    else if(updatedConversion) tx.update(subscriptionRef,{conversion:updatedConversion,updatedBy:uid,updatedAt:FieldValue.serverTimestamp()});
+    else tx.update(subscriptionRef, {obligations, updatedBy: uid, updatedAt: FieldValue.serverTimestamp()});
     tx.update(submissionRef, {status: "approved", reviewedBy: uid, reviewedAt: FieldValue.serverTimestamp(),
-      receipt, updatedAt: FieldValue.serverTimestamp()});
+      receipt, ...(activation && activation.startsAtMs !== submission.contractStartsAtMs?{
+        scheduledContractStartsAtMs:submission.contractStartsAtMs,contractStartsAtMs:activation.startsAtMs}:{}),
+      updatedAt: FieldValue.serverTimestamp()});
     tx.create(eventRef, {communityId: submission.communityId, subscriptionId: submission.communityId,
       type: "commercial_payment_verified", schemaVersion: 2, actorUid: uid, actorRole: "superAdmin",
       submissionId: data.submissionId, receiptNumber, installment: submission.installment,
