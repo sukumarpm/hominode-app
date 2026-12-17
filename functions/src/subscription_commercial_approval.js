@@ -157,7 +157,7 @@ async function reviewCommercialSubscriptionPaymentCore({db, auth, data, messagin
     if (matches.length !== 1) fail("failed-precondition", "Installment not found.");
     const obligation = matches[0];
     const outstanding = obligation.amountMinor - (obligation.verifiedPaidMinor ?? 0);
-    if (submission.amountMinor > outstanding) fail("failed-precondition", "The approved amount exceeds the remaining installment balance.");
+    if (outstanding <= 0 || submission.amountMinor !== outstanding) fail("failed-precondition", "The submitted amount must equal the full outstanding scheduled payment amount. Reject an incorrect payment report and request a corrected submission.");
     const verifiedPaidMinor = (obligation.verifiedPaidMinor ?? 0) + submission.amountMinor;
     const obligations = record.obligations.map(item => item.installment === submission.installment ? {...item, verifiedPaidMinor} : item);
     const state = commercialPaymentState({...record, obligations}, nowMs);
