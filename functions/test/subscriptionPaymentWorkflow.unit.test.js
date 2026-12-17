@@ -118,10 +118,25 @@ test("Super Admin review is idempotent, rejection preserves balance, approval cr
   const f=fixture();
   await configure(f);
   const first=await submit(f);
-  const decide=(id,decision,uid="sa")=>review({db:f.db,auth:auth(uid),data:{submissionId:id,decision},now});
+  const decide=(id,decision,uid="sa",reason)=>review({db:f.db,auth:auth(uid),data:{submissionId:id,decision,...(reason===undefined?{}:{reason})},now});
   await assert.rejects(decide(first.submissionId,"approve","admin"),{code:"permission-denied"});
-  assert.equal((await decide(first.submissionId,"reject")).status,"rejected");
-  assert.equal((await decide(first.submissionId,"reject")).duplicate,true);
+  const submissionPath="subscriptionPaymentSubmissions/"+first.submissionId;
+  const rejectionEvents=()=>f.events().filter(e=>e.type==="commercial_payment_rejected");
+  for(const invalid of [undefined,null,123,"","   ","x".repeat(501)]) {
+    await assert.rejects(decide(first.submissionId,"reject","sa",invalid),{code:"invalid-argument"});
+    assert.equal(f.docs.get(submissionPath).status,"pending");
+    assert.equal(rejectionEvents().length,0);
+    assert.equal(f.record().obligations[0].verifiedPaidMinor,0);
+  }
+  const reason="No bank transfer received.";
+  await assert.rejects(decide(first.submissionId,"reject","admin",reason),{code:"permission-denied"});
+  assert.equal((await decide(first.submissionId,"reject","sa","  "+reason+"  ")).status,"rejected");
+  assert.equal(f.docs.get(submissionPath).reviewReason,reason);
+  assert.equal(rejectionEvents().length,1);
+  assert.equal(rejectionEvents()[0].reason,reason);
+  assert.equal((await decide(first.submissionId,"reject","sa",reason)).duplicate,true);
+  assert.equal(rejectionEvents().length,1);
+  assert.equal(files.size,0);
   await assert.rejects(decide(first.submissionId,"approve"),{code:"failed-precondition"});
   assert.equal(f.record().obligations[0].verifiedPaidMinor,0);
   const second=await submit(f,"admin",{reference:"QA-REF-002"});
