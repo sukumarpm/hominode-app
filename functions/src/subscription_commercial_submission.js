@@ -5,6 +5,7 @@ const {createHash} = require("node:crypto");
 const {RegistrationError, verifiedPhoneAuth} = require("./register_resident");
 const {normalizeCommunityId} = require("./tenant_management");
 const {sendCanonicalNotification} = require("./notifications");
+const {assignedPaymentSchedule} = require("./subscription_commercial_record");
 
 const fail = (code, message) => { throw new RegistrationError(code, message); };
 const hash = value => createHash("sha256").update(value).digest("hex");
@@ -122,6 +123,8 @@ async function submitCommercialSubscriptionPaymentCore({db, auth, data, messagin
         record.startsAtMs !== input.contractStartsAtMs || !Array.isArray(record.obligations)) {
       fail("failed-precondition", "The specified paid subscription contract is not current.");
     }
+    try { assignedPaymentSchedule(record); }
+    catch (e) { fail("failed-precondition", e.message); }
     const obligations = record.obligations.filter(item => item.installment === input.installment);
     if (obligations.length !== 1) fail("failed-precondition", "Installment not found.");
     const outstanding = obligations[0].amountMinor - (obligations[0].verifiedPaidMinor ?? 0);
