@@ -63,6 +63,10 @@ async function reviewCommercialSubscriptionPaymentCore({db, auth, data, messagin
   }
   const profile = await requireAdminScope(db, uid, phoneNumber, "GLOBAL");
   if (profile.role !== "superAdmin") fail("permission-denied", "An active Super Admin is required.");
+  const reason = typeof data.reason === "string" ? data.reason.trim() : "";
+  if (data.decision === "reject" && (!reason || reason.length > 500)) {
+    fail("invalid-argument", "A rejection reason of 1–500 characters is required.");
+  }
   const submissionRef = db.collection("subscriptionPaymentSubmissions").doc(data.submissionId);
   const eventRef = db.collection("subscriptionEvents").doc();
   const nowMs = now();
@@ -83,12 +87,11 @@ async function reviewCommercialSubscriptionPaymentCore({db, auth, data, messagin
       fail("failed-precondition", "This payment submission has already been reviewed.");
     }
     if (data.decision === "reject") {
-      const reason = typeof data.reason === "string" ? data.reason.trim().slice(0, 500) : "";
-      tx.update(submissionRef, {status: "rejected", reviewReason: reason || null,
+      tx.update(submissionRef, {status: "rejected", reviewReason: reason,
         reviewedBy: uid, reviewedAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp()});
       tx.create(eventRef, {communityId: submission.communityId, subscriptionId: submission.communityId,
         type: "commercial_payment_rejected", schemaVersion: 2, actorUid: uid, actorRole: "superAdmin",
-        submissionId: data.submissionId, reason: reason || null, createdAt: FieldValue.serverTimestamp()});
+        submissionId: data.submissionId, reason, createdAt: FieldValue.serverTimestamp()});
       return {duplicate: false, status: "rejected", receipt: null, communityId: submission.communityId, submittedBy: submission.submittedBy};
     }
     if (record.schemaVersion !== 2 || record.planId === "promotional" ||
