@@ -3,6 +3,7 @@
 const {RegistrationError, verifiedPhoneAuth} = require("./register_resident");
 const {normalizeCommunityId} = require("./tenant_management");
 const {commercialPaymentState, assignedPaymentSchedule} = require("./subscription_commercial_record");
+const {paymentContract,pendingConversion}=require("./subscription_promotional_conversion");
 
 async function getAdminCommercialSubscriptionPaymentContextCore({db, auth, data}) {
   const {uid, phoneNumber} = verifiedPhoneAuth(auth);
@@ -27,18 +28,21 @@ async function getAdminCommercialSubscriptionPaymentContextCore({db, auth, data}
     db.collection("communities").doc(communityId).get(),
     db.collection("subscriptionPaymentSubmissions").where("communityId", "==", communityId).get(),
   ]);
-  if (!subscriptionSnap.exists || subscriptionSnap.data().schemaVersion !== 2 ||
-      subscriptionSnap.data().planId === "promotional") {
-    throw new RegistrationError("failed-precondition", "A paid commercial subscription is required.");
+  const root=subscriptionSnap.data();
+  if (!subscriptionSnap.exists || root.schemaVersion !== 2) {
+    throw new RegistrationError("failed-precondition", "A commercial subscription is required.");
   }
-  const record = subscriptionSnap.data();
+  const conversion=pendingConversion(root);
+  const record=paymentContract(root);
+  if (!record && root.planId==="promotional") return null;
+  if (!record) throw new RegistrationError("failed-precondition","A paid commercial subscription is required.");
   let paymentSchedule;
   try { paymentSchedule = assignedPaymentSchedule(record); }
   catch (e) { throw new RegistrationError("failed-precondition", e.message); }
   const payment = commercialPaymentState(record);
   const obligations = payment.obligations.map(state => {
     const raw = record.obligations.find(item => item.installment === state.installment);
-    return {...state, amountMinor: raw.amountMinor, verifiedPaidMinor: raw.verifiedPaidMinor ?? 0};
+    return {...state, ...(conversion&&state.installment!==1?{overdue:false,paymentStatus:"scheduled_after_activation"}:{}), amountMinor: raw.amountMinor, verifiedPaidMinor: raw.verifiedPaidMinor ?? 0};
   });
   const config = configSnap.exists ? configSnap.data() : {};
   const community = communitySnap.data() || {};
@@ -46,6 +50,7 @@ async function getAdminCommercialSubscriptionPaymentContextCore({db, auth, data}
     communityId, communityName: community.name || community.communityName || communityId,
     planId: record.planId, contractStartsAtMs: record.startsAtMs, contractEndsAtMs: record.endsAtMs,
     paymentSchedule, totalAmountMinor: record.price.totalMinor, obligations,
+    ...(conversion?{conversionPending:true,payableInstallments:[1]}:{}),
     upi: config.upi?.enabled ? {enabled: true, vpa: config.upi.vpa, payeeName: config.upi.payeeName} : {enabled: false},
     bank: config.bank?.enabled ? {
       enabled: true, accountHolderName: config.bank.accountHolderName, bankName: config.bank.bankName,
