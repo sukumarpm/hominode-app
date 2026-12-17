@@ -125,7 +125,7 @@ async function submitCommercialSubscriptionPaymentCore({db, auth, data, messagin
     const obligations = record.obligations.filter(item => item.installment === input.installment);
     if (obligations.length !== 1) fail("failed-precondition", "Installment not found.");
     const outstanding = obligations[0].amountMinor - (obligations[0].verifiedPaidMinor ?? 0);
-    if (input.amountMinor > outstanding) fail("failed-precondition", "Payment exceeds the outstanding installment balance.");
+    if (outstanding <= 0 || input.amountMinor !== outstanding) fail("failed-precondition", "Payment must equal the full outstanding scheduled payment amount. Partial payments and overpayments are not allowed.");
     tx.create(paymentRef, {...input, submissionId, submittedBy: uid, status: "pending",
       currency: "INR", createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp()});
     tx.create(eventRef, {communityId: input.communityId, subscriptionId: input.communityId,
