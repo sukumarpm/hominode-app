@@ -29,7 +29,7 @@ function fixture() {
   docs.set("communities/"+communityId,{name:"Green Wave"});
   let seq=0;
   function ref(path) {
-    return {path,id:path.split("/").pop(),async get(){return snap(this);},
+    return {path,id:path.split("/").pop(),collection(child){return query(path+"/"+child);},async get(){return snap(this);},
       async create(value){assert.ok(!docs.has(path));docs.set(path,value);},
       async update(value){assert.ok(docs.has(path));docs.set(path,{...docs.get(path),...value});}};
   }
@@ -40,7 +40,7 @@ function fixture() {
       orderBy(){return this;},limit(n){return query(name,filters,n,after);},
       startAfter(cursor){return query(name,filters,max,cursor.id);},
       async get(){
-        const rows=[...docs.keys()].filter(p=>p.startsWith(name+"/")).sort().map(p=>snap(ref(p)))
+        const rows=[...docs.keys()].filter(p=>p.startsWith(name+"/")&&p.split("/").length===name.split("/").length+1).sort().map(p=>snap(ref(p)))
           .filter(d=>(after===null||d.id>after)&&filters.every(([k,op,v])=>
             op==="=="?d.data()[k]===v:op==="array-contains"&&Array.isArray(d.data()[k])&&d.data()[k].includes(v))).slice(0,max);
         return {docs:rows,size:rows.length,empty:rows.length===0};
@@ -232,4 +232,99 @@ test("scheduled reminders persist skipped stages, do not repeat and skip fully p
   const paid=fixture();
   paid.record().obligations[0].verifiedPaidMinor=paid.record().obligations[0].amountMinor;
   assert.deepEqual(await runCommercialSubscriptionRemindersCore({db:paid.db,now}),{scanned:1,reminders:0,errors:0});
+});
+
+const {configurePromotionalConversionCore:conversion,minimumConversionStart}=require("../src/subscription_promotional_conversion");
+function promoFixture(){
+  const f=fixture();
+  f.docs.set("subscriptions/"+communityId,{...buildCommercialRecord({planId:"promotional",startsAtMs:start,paymentSchedule:"none"}),communityId,status:"active"});
+  f.docs.set("subscriptionConfiguration/commercialPricing",{annualPricesMinor:{essential:718800,premium:1078800},halfYearlySurchargeBps:500});
+  return f;
+}
+const effective=minimumConversionStart(now());
+const conversionInput={communityId,planId:"premium",startsAtMs:effective,paymentSchedule:"half-yearly",discountBps:1000};
+const configureConversion=(f,data,uid="sa",clock=now)=>conversion({db:f.db,auth:auth(uid),data:{...conversionInput,...data},now:clock});
+async function scheduleConversion(f,extra={}){
+  const q=await configureConversion(f,{...extra,action:"preview"});
+  return configureConversion(f,{...extra,action:"save",quoteToken:q.quoteToken});
+}
+function mockApproval(t){
+  const files=new Map();
+  t.mock.method(storage,"getStorage",()=>({bucket:()=>({file:p=>({
+    exists:async()=>[files.has(p)],save:async(bytes)=>{files.set(p,bytes);}
+  })})}));
+  const approvalPath=require.resolve("../src/subscription_commercial_approval");
+  delete require.cache[approvalPath];t.after(()=>{delete require.cache[approvalPath];});
+  return require(approvalPath).reviewCommercialSubscriptionPaymentCore;
+}
+test("conversion requires three calendar months, authorized Super Admin and frozen price; promotional access stays free",async()=>{
+  const f=promoFixture();
+  assert.equal(minimumConversionStart(Date.parse("2027-01-31T12:00:00+05:30")),Date.parse("2027-04-30T00:00:00+05:30"));
+  assert.equal(await context(f),null);
+  await assert.rejects(configureConversion(f,{action:"preview",startsAtMs:effective-day}),{code:"invalid-argument"});
+  await assert.rejects(configureConversion(f,{action:"preview"},"admin"),{code:"permission-denied"});
+  const q=await configureConversion(f,{action:"preview"});
+  assert.equal(f.record().conversion,undefined);
+  assert.equal(q.contract.price.totalMinor,1019466);
+  await assert.rejects(configureConversion(f,{action:"save",discountBps:0,quoteToken:q.quoteToken}),{code:"failed-precondition"});
+  await configureConversion(f,{action:"save",quoteToken:q.quoteToken});
+  assert.equal(f.record().planId,"promotional");
+  assert.deepEqual(f.record().obligations,[]);
+  assert.equal(f.record().conversion.contract.planId,"premium");
+  await assert.rejects(configureConversion(f,{action:"preview"}),{code:"failed-precondition"});
+  const ctx=await context(f);
+  assert.equal(ctx.conversionPending,true);
+  assert.deepEqual(ctx.payableInstallments,[1]);
+  assert.equal(ctx.totalAmountMinor,1019466);
+  // Nonpayment on and after the agreed date leaves the free plan active.
+  f.docs.delete("admins/admin");
+  await runCommercialSubscriptionRemindersCore({db:f.db,now:()=>effective+4*day});
+  assert.equal(f.record().planId,"promotional");
+  assert.equal(f.record().conversion.contract.obligations[0].verifiedPaidMinor,0);
+  assert.deepEqual(f.record().conversion.contract.obligations[0].sentReminderStages,[0,1,2]);
+});
+test("early verified initial payment produces receipt but activates only at scheduled date",async(t)=>{
+  const review=mockApproval(t),f=promoFixture();await configure(f);await scheduleConversion(f);
+  const first=f.record().conversion.contract.obligations[0];
+  await assert.rejects(submit(f,"admin",{contractStartsAtMs:effective,installment:2,amountMinor:first.amountMinor}),{code:"failed-precondition"});
+  const p=await submit(f,"admin",{contractStartsAtMs:effective,amountMinor:first.amountMinor});
+  const approve=()=>review({db:f.db,auth:auth("sa"),data:{submissionId:p.submissionId,decision:"approve"},now});
+  const result=await approve();
+  assert.equal(result.receipt.contractStartsAtMs,effective);
+  assert.equal(f.record().planId,"promotional");
+  assert.equal((await approve()).duplicate,true);
+  await runCommercialSubscriptionRemindersCore({db:f.db,now:()=>effective-1});
+  assert.equal(f.record().planId,"promotional");
+  await runCommercialSubscriptionRemindersCore({db:f.db,now:()=>effective});
+  assert.equal(f.record().planId,"premium");
+  assert.equal(f.record().startsAtMs,effective);
+  assert.equal(f.record().obligations[0].verifiedPaidMinor,first.amountMinor);
+  assert.equal(f.record().conversion,undefined);
+  assert.equal(f.docs.get("subscriptions/"+communityId+"/contracts/"+start).planId,"promotional");
+  await runCommercialSubscriptionRemindersCore({db:f.db,now:()=>effective});
+  assert.equal(f.events().filter(e=>e.type==="promotional_conversion_activated").length,1);
+});
+test("late approval activates immediately with a full year, new second due and matching receipt",async(t)=>{
+  const review=mockApproval(t),f=promoFixture();await configure(f);await scheduleConversion(f);
+  const first=f.record().conversion.contract.obligations[0];
+  const p=await submit(f,"admin",{contractStartsAtMs:effective,amountMinor:first.amountMinor});
+  const late=effective+5*day;
+  const result=await review({db:f.db,auth:auth("sa"),data:{submissionId:p.submissionId,decision:"approve"},now:()=>late});
+  const {addIndiaMonths}=require("../src/subscription_commercial_record");
+  assert.equal(f.record().planId,"premium");
+  assert.equal(f.record().startsAtMs,late);
+  assert.equal(f.record().endsAtMs,addIndiaMonths(late,12));
+  assert.equal(f.record().obligations[1].originalDueAtMs,addIndiaMonths(late,6));
+  assert.equal(result.receipt.contractStartsAtMs,late);
+  assert.equal(result.receipt.contractEndsAtMs,f.record().endsAtMs);
+  assert.equal(f.docs.get("subscriptionPaymentSubmissions/"+p.submissionId).scheduledContractStartsAtMs,effective);
+});
+test("fully discounted conversion activates on date without a fictitious payment",async()=>{
+  const f=promoFixture();await scheduleConversion(f,{discountBps:10000});
+  await runCommercialSubscriptionRemindersCore({db:f.db,now:()=>effective-1});
+  assert.equal(f.record().planId,"promotional");
+  await runCommercialSubscriptionRemindersCore({db:f.db,now:()=>effective});
+  assert.equal(f.record().planId,"premium");
+  assert.equal(f.record().price.totalMinor,0);
+  assert.equal([...f.docs.keys()].some(k=>k.startsWith("subscriptionPaymentSubmissions/")),false);
 });
