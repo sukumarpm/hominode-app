@@ -5,8 +5,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 
-import '../models/notification_models.dart';
 import '../models/billing_schedule_v2.dart';
+import '../models/notification_models.dart';
 import 'admin_service.dart';
 import 'notification_firestore_service.dart';
 
@@ -440,7 +440,7 @@ class BillingService implements BillingScheduleV2Gateway {
     await callable.call({'paymentId': paymentId});
   }
 
-  Future<void> verifyPaymentProofV2(
+  Future<String> verifyPaymentProofV2(
     String paymentId, {
     int? confirmedAmountMinor,
   }) async {
@@ -468,6 +468,7 @@ class BillingService implements BillingScheduleV2Gateway {
         'The payment settlement response could not be confirmed.',
       );
     }
+    return response['transactionId'] as String;
   }
 
   Future<void> rejectPaymentProof({

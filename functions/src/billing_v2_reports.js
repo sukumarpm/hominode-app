@@ -487,7 +487,8 @@ async function getBillingV2DetailedReportCore({db, auth, data, now = Date.now, r
         const add = (map) => map.set(tx.id, (map.get(tx.id) || 0) + event.remainingAmountMinor);
         add(settlementByTx); add(usedTransactions);
       }
-      reportBills.push({billId: id, description: chargeLines.map(line => line.label || line.description).filter(Boolean).join(', ') || 'Community charge',
+      const chargeType = typeof bill.chargeType === 'string' && bill.chargeType.trim() ? bill.chargeType.trim() : '';
+      reportBills.push({billId: id, chargeCategory: chargeType || 'Other / Unclassified', description: chargeLines.map(line => line.label || line.description).filter(Boolean).join(', ') || 'Community charge',
         billingPeriod: bill.billingPeriod, amountMinor: projection.amountMinor, paidMinor: projection.paidAmountMinor,
         creditAppliedMinor: projection.creditAppliedMinor,
         outstandingMinor: projection.outstandingAmountMinor, status: projection.status,
@@ -511,7 +512,8 @@ async function getBillingV2DetailedReportCore({db, auth, data, now = Date.now, r
       paidMinor += BigInt(isPaid ? amount : 0);
       outstandingMinor += BigInt(isPaid ? 0 : amount);
       const billingPeriod = bill.billingPeriod || (Number.isInteger(bill.year) && Number.isInteger(bill.month) ? `${bill.year}-${String(bill.month).padStart(2, '0')}` : '');
-      reportBills.push({billId: id, description: bill.description || bill.chargeType || 'Community charge', billingPeriod,
+      const chargeType = typeof bill.chargeType === 'string' && bill.chargeType.trim() ? bill.chargeType.trim() : '';
+      reportBills.push({billId: id, chargeCategory: chargeType || 'Other / Unclassified', description: bill.description || bill.chargeType || 'Community charge', billingPeriod,
         amountMinor: amount, paidMinor: isPaid ? amount : 0, creditAppliedMinor: 0,
         outstandingMinor: isPaid ? 0 : amount, status: bill.status, settlements: receipt ? [receipt] : []});
     }

@@ -22,8 +22,8 @@ import 'desktop/admin_desktop_page_frame.dart';
 import 'services/admin_tenant_context.dart';
 import 'services/billing_service.dart';
 import 'services/invoice_generator_service.dart';
-import 'widgets/create_monthly_bill_modal.dart';
 import 'widgets/create_billing_schedule_v2_dialog.dart';
+import 'widgets/create_monthly_bill_modal.dart';
 import 'widgets/standard_bottom_nav.dart';
 import 'widgets/standard_header.dart';
 
@@ -327,7 +327,8 @@ class _PaymentSubmissionActionsState extends State<PaymentSubmissionActions> {
       if (mounted) {
         setState(() {
           _saving = false;
-          _error = 'Payment could not be recorded. Check the bill status and retry.';
+          _error =
+              'Payment could not be recorded. Check the bill status and retry.';
         });
         widget.onSavingChanged?.call(false);
       }
@@ -404,7 +405,9 @@ Stream<T> withInitialLoadTimeout<T>(
         timeout,
         onTimeout: (sink) {
           if (!receivedFirstEvent) {
-            sink.addError(TimeoutException('Billing status is taking too long.'));
+            sink.addError(
+              TimeoutException('Billing status is taking too long.'),
+            );
           }
         },
       )
@@ -1934,7 +1937,7 @@ class _BillingScreenState extends State<BillingScreen> {
       }
 
       if (bill.isV2) {
-        await _billingService.verifyPaymentProofV2(
+        final transactionId = await _billingService.verifyPaymentProofV2(
           paymentId,
           confirmedAmountMinor: confirmedAmountMinor,
         );
@@ -2484,26 +2487,24 @@ class _BillingScreenState extends State<BillingScreen> {
 
     if (recorded == true && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Row(
-              children: [
-                Icon(Icons.check_circle, color: Colors.white, size: 20.w),
-                SizedBox(width: 12.w),
-                Expanded(
-                  child: Text(
-                    'Payment recorded for ${bill.residentName}.',
-                  ),
-                ),
-              ],
-            ),
-            backgroundColor: const Color(0xFF10B981),
-            duration: const Duration(seconds: 3),
-            behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(10.r),
-            ),
+        SnackBar(
+          content: Row(
+            children: [
+              Icon(Icons.check_circle, color: Colors.white, size: 20.w),
+              SizedBox(width: 12.w),
+              Expanded(
+                child: Text('Payment recorded for ${bill.residentName}.'),
+              ),
+            ],
           ),
-        );
+          backgroundColor: const Color(0xFF10B981),
+          duration: const Duration(seconds: 3),
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10.r),
+          ),
+        ),
+      );
     }
   }
 
@@ -3385,7 +3386,9 @@ class _BillingScreenState extends State<BillingScreen> {
       final generatedAt = DateTime.now();
       final currencyFormat = NumberFormat('#,##0.00');
       final reportPeriod = _getExportPeriodLabel(bills);
-      final logoBytes = await rootBundle.load('assets/branding/admin_transparent.png');
+      final logoBytes = await rootBundle.load(
+        'assets/branding/admin_transparent.png',
+      );
 
       final hominodeLogo = pw.MemoryImage(logoBytes.buffer.asUint8List());
 
@@ -3976,40 +3979,40 @@ class _BillingScreenState extends State<BillingScreen> {
           return RefreshIndicator(
             onRefresh: _refreshBills,
             child: CustomScrollView(
-            physics: const AlwaysScrollableScrollPhysics(
-              parent: BouncingScrollPhysics(),
+              physics: const AlwaysScrollableScrollPhysics(
+                parent: BouncingScrollPhysics(),
+              ),
+              slivers: [
+                const StandardHeader(title: 'Billing & Payments'),
+                SliverToBoxAdapter(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _buildSectionHeader(),
+                      SizedBox(height: 12.h),
+                      _buildKPICards(kpiData),
+                      SizedBox(height: 16.h),
+
+                      _buildBillingSearch(bills),
+
+                      SizedBox(height: 16.h),
+                      _buildTabs(),
+                      SizedBox(height: 12.h),
+                    ],
+                  ),
+                ),
+                _buildBillListSliver(bills, paymentHistory: _selectedTab == 1),
+                SliverToBoxAdapter(
+                  child: Column(
+                    children: [
+                      SizedBox(height: 12.h),
+                      _buildExportSection(bills),
+                      SizedBox(height: 100.h), // Space for bottom nav
+                    ],
+                  ),
+                ),
+              ],
             ),
-            slivers: [
-              const StandardHeader(title: 'Billing & Payments'),
-              SliverToBoxAdapter(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _buildSectionHeader(),
-                    SizedBox(height: 12.h),
-                    _buildKPICards(kpiData),
-                    SizedBox(height: 16.h),
-
-                    _buildBillingSearch(bills),
-
-                    SizedBox(height: 16.h),
-                    _buildTabs(),
-                    SizedBox(height: 12.h),
-                  ],
-                ),
-              ),
-              _buildBillListSliver(bills, paymentHistory: _selectedTab == 1),
-              SliverToBoxAdapter(
-                child: Column(
-                  children: [
-                    SizedBox(height: 12.h),
-                    _buildExportSection(bills),
-                    SizedBox(height: 100.h), // Space for bottom nav
-                  ],
-                ),
-              ),
-            ],
-          ),
           );
         },
       ),

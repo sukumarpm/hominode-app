@@ -100,6 +100,8 @@ class ResidentBillingV2Receipt {
     required this.communityId,
     required this.communityName,
     required this.communityAddress,
+    required this.residentName,
+    required this.unit,
     required this.currency,
     required this.method,
     required this.paymentReference,
@@ -108,6 +110,7 @@ class ResidentBillingV2Receipt {
     required this.claimedAmountMinor,
     required this.amountMismatch,
     required this.verifiedAt,
+    required this.verifiedBy,
     required this.allocations,
     required this.allocatedAmountMinor,
     required this.excessCreditMinor,
@@ -120,6 +123,8 @@ class ResidentBillingV2Receipt {
   final String communityId;
   final String? communityName;
   final String? communityAddress;
+  final String? residentName;
+  final String? unit;
   final String currency;
   final String method;
   final String? paymentReference;
@@ -128,6 +133,7 @@ class ResidentBillingV2Receipt {
   final int? claimedAmountMinor;
   final bool? amountMismatch;
   final int verifiedAt;
+  final String verifiedBy;
   final List<ResidentBillingV2ReceiptAllocation> allocations;
   final int allocatedAmountMinor;
   final int excessCreditMinor;
@@ -143,6 +149,7 @@ class ResidentBillingV2Receipt {
         'receiptId',
         'transactionId',
         'community',
+        'resident',
         'currency',
         'method',
         'paymentReference',
@@ -192,6 +199,8 @@ class ResidentBillingV2Receipt {
         'verifiedBy',
       });
       if (confirmation['status'] != 'verified') throw _InvalidResponse();
+      final resident = ResidentBillingV2ReceiptService._map(data['resident']);
+      ResidentBillingV2ReceiptService._keys(resident, {'name', 'unit'});
       final basis = ResidentBillingV2ReceiptService._map(
         data['accountingBasis'],
       );
@@ -270,6 +279,8 @@ class ResidentBillingV2Receipt {
         communityAddress: ResidentBillingV2ReceiptService._nullableString(
           community['address'],
         ),
+        residentName: ResidentBillingV2ReceiptService._nullableString(resident['name']),
+        unit: ResidentBillingV2ReceiptService._nullableString(resident['unit']),
         currency: 'INR',
         method: method,
         paymentReference: ResidentBillingV2ReceiptService._nullableString(
@@ -284,6 +295,7 @@ class ResidentBillingV2Receipt {
             ? null
             : data['amountMismatch'] as bool,
         verifiedAt: verifiedAt,
+        verifiedBy: ResidentBillingV2ReceiptService._string(confirmation['verifiedBy']),
         allocations: allocations,
         allocatedAmountMinor: allocatedAmountMinor,
         excessCreditMinor: excessCreditMinor,

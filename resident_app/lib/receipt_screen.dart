@@ -33,6 +33,7 @@ class Receipt {
   final bool isBillingV2;
   final String? receiptNumber;
   final String? paymentReference;
+  final String? verifiedBy;
   final int? totalAmountMinor;
   final List<ReceiptAllocation> allocations;
   final int excessCreditMinor;
@@ -55,6 +56,7 @@ class Receipt {
     this.isBillingV2 = false,
     this.receiptNumber,
     this.paymentReference,
+    this.verifiedBy,
     this.totalAmountMinor,
     this.allocations = const [],
     this.excessCreditMinor = 0,
@@ -221,8 +223,8 @@ class _ResidentBillingV2ReceiptScreenState
       value.receivedAt,
       isUtc: true,
     ).toLocal(),
-    residentName: 'Resident',
-    flatNumber: '',
+    residentName: value.residentName ?? 'Resident',
+    flatNumber: value.unit ?? '',
     paymentMethod: normalizePaymentMethod(value.method),
     // V2 presentation and PDF output use the exact minor-unit field below.
     totalAmount: 0,
@@ -235,6 +237,7 @@ class _ResidentBillingV2ReceiptScreenState
     isBillingV2: true,
     receiptNumber: value.receiptId,
     paymentReference: value.paymentReference,
+    verifiedBy: value.verifiedBy,
     totalAmountMinor: value.moneyReceivedMinor,
     allocations: value.allocations
         .map((item) => ReceiptAllocation(amountMinor: item.amountMinor))
@@ -401,7 +404,9 @@ class _ReceiptScreenState extends State<ReceiptScreen> {
           onPressed: () => Navigator.pop(context),
         ),
         title: Text(
-          'Payment Receipt',
+                          widget.receipt.isBillingV2
+                              ? 'Verified Payment Receipt'
+                              : 'Payment Receipt',
           style: TextStyle(
             color: const Color(0xFF0E2247),
             fontSize: 20.sp,
@@ -999,7 +1004,9 @@ Future<Uint8List> generatePdf(
                         ),
                         pw.SizedBox(height: 4),
                         pw.Text(
-                          'Payment Receipt',
+                          receipt.isBillingV2
+                              ? 'Verified Payment Receipt'
+                              : 'Payment Receipt',
                           style: const pw.TextStyle(fontSize: 14),
                         ),
                       ],
@@ -1027,6 +1034,13 @@ Future<Uint8List> generatePdf(
             ),
 
             pw.SizedBox(height: 32),
+
+            if (receipt.isBillingV2) ...[
+              pw.Text('Resident: ${receipt.residentName}'),
+              pw.Text('Unit: ${receipt.flatNumber.isEmpty ? 'Not recorded' : receipt.flatNumber}'),
+              pw.Text('Verified by: ${receipt.verifiedBy ?? 'Community Admin'}'),
+              pw.SizedBox(height: 12),
+            ],
 
             // Transaction Details
             pw.Text(
@@ -1177,6 +1191,20 @@ Future<Uint8List> generatePdf(
               ),
               pw.Text(
                 'These later ledger entries do not change the original amount received.',
+              ),
+            ],
+
+            if (receipt.isBillingV2) ...[
+              pw.SizedBox(height: 24),
+              pw.Text('Verified by: ${receipt.verifiedBy ?? 'Community Admin'}'),
+              pw.SizedBox(height: 12),
+              pw.Text('Community Admin signature / stamp (optional)'),
+              pw.SizedBox(height: 24),
+              pw.Container(width: 220, height: 1, color: PdfColors.grey600),
+              pw.SizedBox(height: 8),
+              pw.Text(
+                'System-generated digital receipt. No physical signature is required.',
+                style: const pw.TextStyle(fontSize: 9),
               ),
             ],
 

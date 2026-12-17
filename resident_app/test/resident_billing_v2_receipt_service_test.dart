@@ -17,6 +17,7 @@ Map<String, dynamic> _response({
     'name': 'Green Wave Residences',
     'address': 'Community Address',
   },
+  'resident': {'name': 'Test Resident', 'unit': 'A-101'},
   'currency': 'INR',
   'method': 'upi',
   'paymentReference': reference,

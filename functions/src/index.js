@@ -65,7 +65,9 @@ const {
 
 const {
   preparePaymentProofV2Core,
+  reportDirectUpiPaymentV2Core,
   verifyPaymentProofV2Core,
+  verifyReportedDirectUpiV2Core,
   rejectPaymentProofV2Core,
   recordOfflinePaymentV2Core,
 } = require("./payment_v2");
@@ -475,6 +477,8 @@ exports.verifyPaymentProof = appCheckedCallable(
 );
 
 exports.preparePaymentProofV2 = appCheckedCallable(preparePaymentProofV2Core, 'V2 payment proof could not be prepared.');
+exports.reportDirectUpiPaymentV2 = appCheckedCallable(reportDirectUpiPaymentV2Core, 'Direct UPI payment report could not be recorded.');
+exports.verifyReportedDirectUpiV2 = appCheckedCallable(verifyReportedDirectUpiV2Core, 'Bank credit could not be verified.');
 exports.verifyPaymentProofV2 = appCheckedCallable(verifyPaymentProofV2Core, 'V2 payment proof could not be verified.');
 exports.rejectPaymentProofV2 = appCheckedCallable(rejectPaymentProofV2Core, 'V2 payment proof could not be rejected.');
 exports.recordOfflinePaymentV2 = appCheckedCallable(recordOfflinePaymentV2Core, 'V2 offline payment could not be recorded.');
@@ -610,11 +614,23 @@ exports.checkoutVisitors = securityWorkflowCallable(
   checkoutVisitorsCore,
   "Visitor checkout could not be confirmed."
 );
+// Add creation coverage without replacing the existing update trigger.
+// The shared transactional claim makes retries safe before inbox persistence;
+// a replay after persistence never resends an already-claimed push.
+exports.dispatchVisitorApprovalRequestNotification = onDocumentCreated({
+  region: REGION,
+  document: "visitors/{visitorId}",
+  retry: true,
+  timeoutSeconds: 120,
+}, (event) => dispatchVisitorDecisionCore({
+  db: getFirestore(), messaging: getMessaging(), event,
+}));
+
 exports.dispatchVisitorDecisionNotification = onDocumentUpdated({
   region: REGION,
   document: "visitors/{visitorId}",
-  // Delivery retries are bounded inside the handler. Replaying this event can
-  // resend a push accepted by FCM before the Firestore delivery marker updates.
+  // Preserve the existing update-trigger retry policy. Device retries remain
+  // bounded inside the handler; its shared claim suppresses duplicate events.
   retry: false,
   timeoutSeconds: 120,
 }, (event) => dispatchVisitorDecisionCore({

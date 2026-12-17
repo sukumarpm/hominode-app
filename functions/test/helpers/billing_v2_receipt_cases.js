@@ -111,6 +111,22 @@ function receiptCases(test, environment) {
       {code: 'unauthenticated'});
   });
 
+  test('assigned active Community Admin can retrieve the same stable receipt; other communities and Super Admins cannot', async () => {
+    const f = await fixture(environment);
+    const proof = await f.proof(1000, 0, 'admin-receipt', 2, 'ADMIN-REF');
+    const result = await proof.approve({confirmedAmountMinor: 1000});
+    await f.ref('admins/a').set({uid: 'a', role: 'admin', isActive: true, authorizedCommunityIds: ['C'], name: 'Community Reviewer'});
+    const adminAuth = {uid: 'a', token: {phone_number: '+639171234567', firebase: {sign_in_provider: 'phone'}}};
+    const adminReceipt = await receipt(f, result.transactionId, adminAuth);
+    assert.equal(adminReceipt.receiptId, `HOMINODE-V2-${result.transactionId}`);
+    assert.equal(adminReceipt.confirmation.verifiedBy, 'Community Reviewer');
+    assert.deepEqual(adminReceipt.allocations.map(item => item.amountMinor), [1000]);
+    await f.patch('admins/a', {authorizedCommunityIds: ['D']});
+    await assert.rejects(receipt(f, result.transactionId, adminAuth), {code: 'permission-denied'});
+    await f.patch('admins/a', {role: 'super_admin', authorizedCommunityIds: ['C']});
+    await assert.rejects(receipt(f, result.transactionId, adminAuth), {code: 'permission-denied'});
+  });
+
   test('post-revision receipt preserves original allocation and reports later reversal separately', async () => {
     const f = await fixture(environment);
     const proof = await f.proof(1000, 0, 'revision', 2, 'REVISION-REF');

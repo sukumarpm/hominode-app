@@ -36,6 +36,7 @@ import 'src/widgets/resident_home_summary_navigation.dart';
 import 'src/widgets/resident_home_summary_card.dart';
 import 'src/widgets/community_verification_feedback.dart';
 import 'src/services/community_wall_entitlement_policy.dart';
+import 'src/services/community_wall_startup_gate.dart';
 
 class DashboardScreen extends StatefulWidget {
   final Function(int)? onTabChange;
@@ -750,6 +751,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Future<void> _openCommunityWallIfAllowed() async {
     final tenantResolution = context.read<TenantResolutionService>();
     final communityId = tenantResolution.communityId;
+    final uid = FirebaseAuth.instance.currentUser?.uid;
 
     if (communityId == null || communityId.trim().isEmpty) {
       if (!mounted) return;
@@ -761,14 +763,27 @@ class _DashboardScreenState extends State<DashboardScreen> {
       return;
     }
 
-    var accessStatus = CommunityWallAccessStatus.featureUnavailable;
+    if (uid == null) return;
+
+    CommunityWallAccessStatus? accessStatus;
+    var responseBecameStale = false;
+    var entitlementValidated = false;
     await _communityWallFeedback.run(
       context: context,
       operation: 'home/community-wall-entitlement',
       verify: () async {
-        final entitlement = await ResidentSubscriptionEntitlementService()
-            .getEntitlement(communityId);
-        accessStatus = CommunityWallEntitlementPolicy.evaluate(entitlement);
+        // Keep this entitlement request: readVisibleWall authorizes resident,
+        // tenant and moderation scope, but does not enforce subscription access.
+        accessStatus = await verifyCommunityWallStartup(
+          communityId: communityId,
+          uid: uid,
+          currentCommunityId: () => tenantResolution.communityId,
+          currentUid: () => FirebaseAuth.instance.currentUser?.uid,
+          loadEntitlement: (id) =>
+              ResidentSubscriptionEntitlementService().getEntitlement(id),
+          onAllowed: () => entitlementValidated = true,
+        );
+        responseBecameStale = accessStatus == null;
       },
       onFailure: (error) {
         _communityWallFeedback.showRetryableNotice(
@@ -784,6 +799,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         );
       },
       onSuccess: () {
+        if (responseBecameStale || !entitlementValidated || !mounted) return;
         if (accessStatus != CommunityWallAccessStatus.allowed) {
           showDialog<void>(
             context: context,

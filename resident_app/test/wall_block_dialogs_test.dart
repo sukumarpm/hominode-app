@@ -11,7 +11,7 @@ import 'package:resident_app/src/services/post_firestore_service.dart';
 import 'package:resident_app/src/widgets/wall_block_dialogs.dart';
 
 class _Service extends Fake implements PostFirestoreService {
-  int feedCalls = 0, listCalls = 0, changes = 0;
+  int feedCalls = 0, listCalls = 0, changes = 0, moderationSubscriptions = 0;
   bool blocked = false;
   Object? listError, changeError;
   Completer<List<Map<String, dynamic>>>? pendingList;
@@ -20,7 +20,10 @@ class _Service extends Fake implements PostFirestoreService {
     {'userId': 'other', 'name': 'Other Resident', 'flatLabel': 'N014'},
   ];
   @override
-  Stream<void> moderationChanges() => const Stream.empty();
+  Stream<void> moderationChanges() {
+    moderationSubscriptions++;
+    return const Stream.empty();
+  }
   @override
   Future<List<Post>> getAllPosts() async {
     feedCalls++;
@@ -92,6 +95,13 @@ void main() {
     await tester.tap(find.byTooltip('Blocked users'));
     await tester.pump();
   }
+
+  testWidgets('Wall startup performs one feed request and one moderation subscription', (tester) async {
+    final service = _Service();
+    await openWall(tester, service);
+    expect(service.feedCalls, 1);
+    expect(service.moderationSubscriptions, 1);
+  });
 
   test(
     'block and unblock require explicit backend confirmation and preserve the existing callable schema',
