@@ -841,12 +841,9 @@ exports.refreshPublicPlatformStats = appCheckedCallable(
   "Public platform statistics could not be refreshed."
 );
 
-// Keep commercial assignment closed until operational enforcement is ready.
-// A code release (not a client flag or editable pricing field) must enable it.
+const {assignCommercialSubscriptionCore} = require("./subscription_commercial_assignment");
 exports.assignCommercialSubscription = appCheckedCallable(
-  async () => {
-    throw new RegistrationError("failed-precondition", "Commercial subscription assignment is not yet enabled.");
-  },
+  assignCommercialSubscriptionCore,
   "Commercial subscription could not be assigned."
 );
 
