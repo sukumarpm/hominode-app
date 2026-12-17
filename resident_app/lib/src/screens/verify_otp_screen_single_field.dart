@@ -34,7 +34,7 @@ class VerifyOTPScreenSingleField extends StatefulWidget {
 
 class _VerifyOTPScreenSingleFieldState extends State<VerifyOTPScreenSingleField> {
   final TextEditingController _otpController = TextEditingController();
-  final FocusNode _otpFocusNode = FocusNode();
+  final FocusNode _otpFocusNode = FocusNode(canRequestFocus: false);
   final FirebaseAuthService _authService = FirebaseAuthService();
   bool _isLoading = false;
   late String? _verificationId;
@@ -42,6 +42,7 @@ class _VerifyOTPScreenSingleFieldState extends State<VerifyOTPScreenSingleField>
 
   Animation<double>? _entryAnimation;
   bool _initialFocusScheduled = false;
+  bool _allowOtpFocus = false;
 
   @override
   void initState() {
@@ -63,32 +64,47 @@ class _VerifyOTPScreenSingleFieldState extends State<VerifyOTPScreenSingleField>
       }
     }
 
-    if (_initialFocusScheduled || _entryAnimation != null) return;
+    if (_initialFocusScheduled) return;
+    _initialFocusScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _waitForEntry());
+  }
 
-    // Do not resize the OTP page for the keyboard while it is entering.
-    final animation = route?.animation;
-    if (animation == null || animation.status == AnimationStatus.completed) {
-      _scheduleInitialFocus();
-    } else {
-      _entryAnimation = animation;
-      animation.addStatusListener(_onEntryAnimationStatus);
+  void _waitForEntry() {
+    if (!mounted || _allowOtpFocus) return;
+    final route = ModalRoute.of(context);
+    if (route?.isCurrent == false) return;
+
+    // Flutter temporarily builds incoming routes offstage with a completed
+    // animation. Wait for the real entrance animation instead.
+    if (route?.offstage == true) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _waitForEntry());
+      return;
     }
+
+    final animation = route?.animation;
+    if (animation != null && animation.status != AnimationStatus.completed) {
+      if (!identical(_entryAnimation, animation)) {
+        _entryAnimation?.removeStatusListener(_onEntryAnimationStatus);
+        _entryAnimation = animation;
+        animation.addStatusListener(_onEntryAnimationStatus);
+      }
+      return;
+    }
+
+    // Enable the field only after the route settles, then focus it after
+    // the next build so the keyboard cannot interfere with the transition.
+    setState(() => _allowOtpFocus = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
+      _otpFocusNode.requestFocus();
+    });
   }
 
   void _onEntryAnimationStatus(AnimationStatus status) {
     if (status != AnimationStatus.completed) return;
     _entryAnimation?.removeStatusListener(_onEntryAnimationStatus);
     _entryAnimation = null;
-    _scheduleInitialFocus();
-  }
-
-  void _scheduleInitialFocus() {
-    if (_initialFocusScheduled) return;
-    _initialFocusScheduled = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
-      _otpFocusNode.requestFocus();
-    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _waitForEntry());
   }
 
   @override
@@ -617,6 +633,7 @@ class _VerifyOTPScreenSingleFieldState extends State<VerifyOTPScreenSingleField>
                   keyboardType: TextInputType.number,
                   maxLength: 6,
                   autofocus: false,
+                  canRequestFocus: _allowOtpFocus,
                   style: const TextStyle(color: Colors.transparent),
                   decoration: const InputDecoration(
                     border: InputBorder.none,

@@ -163,13 +163,21 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Open OTP'));
     await tester.pump();
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 160));
 
-    final field = tester.widget<TextField>(find.byType(TextField));
+    final fieldFinder = find.byType(TextField);
+    final route = ModalRoute.of(tester.element(fieldFinder))!;
+    expect(route.offstage, isFalse);
+    expect(route.animation!.status, AnimationStatus.forward);
+    final field = tester.widget<TextField>(fieldFinder);
     expect(field.autofocus, isFalse);
+    expect(field.canRequestFocus, isFalse);
     expect(field.focusNode!.hasFocus, isFalse);
     await tester.pumpAndSettle();
-    expect(field.focusNode!.hasFocus, isTrue);
+    final focusedField = tester.widget<TextField>(fieldFinder);
+    expect(focusedField.canRequestFocus, isTrue);
+    expect(focusedField.focusNode!.hasFocus, isTrue);
     await tester.pumpWidget(const SizedBox());
   });
 

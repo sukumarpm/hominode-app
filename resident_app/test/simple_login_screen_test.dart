@@ -126,12 +126,16 @@ void main() {
     await tester.ensureVisible(find.text('Send OTP'));
     await tester.tap(find.text('Send OTP'));
     await tester.pump();
+    // The first route frame is offstage for Flutter's Hero measurements.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 160));
 
     final otpPage = find.textContaining('OTP started:');
+    expect(otpPage, findsOneWidget);
     final route = ModalRoute.of(tester.element(otpPage))!;
+    expect(route.offstage, isFalse);
     expect(route.transitionDuration, const Duration(milliseconds: 320));
     expect(route.reverseTransitionDuration, const Duration(milliseconds: 240));
-    await tester.pump(const Duration(milliseconds: 160));
     expect(route.animation!.value, greaterThan(0));
     expect(route.animation!.value, lessThan(1));
     await tester.pumpAndSettle();
