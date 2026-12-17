@@ -195,11 +195,39 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
             _inlineError = null;
           });
 
+          final reduceMotion = MediaQuery.of(context).disableAnimations;
           Navigator.of(context)
               .push(
                 PageRouteBuilder(
-                  transitionDuration: Duration.zero,
-                  reverseTransitionDuration: Duration.zero,
+                  transitionDuration: reduceMotion
+                      ? Duration.zero
+                      : const Duration(milliseconds: 320),
+                  reverseTransitionDuration: reduceMotion
+                      ? Duration.zero
+                      : const Duration(milliseconds: 240),
+                  transitionsBuilder: (
+                    context,
+                    animation,
+                    secondaryAnimation,
+                    child,
+                  ) {
+                    if (reduceMotion) return child;
+                    final eased = animation.drive(
+                      CurveTween(curve: Curves.easeInOutCubic),
+                    );
+                    final offset = animation
+                        .drive(CurveTween(curve: Curves.easeOutCubic))
+                        .drive(
+                          Tween<Offset>(
+                            begin: const Offset(0, 0.025),
+                            end: Offset.zero,
+                          ),
+                        );
+                    return FadeTransition(
+                      opacity: eased,
+                      child: SlideTransition(position: offset, child: child),
+                    );
+                  },
                   pageBuilder: (_, __, ___) =>
                       widget.otpScreenBuilder?.call(phone, verificationId, intent) ??
                       VerifyOTPScreenSingleField(

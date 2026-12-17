@@ -32,8 +32,7 @@ class VerifyOTPScreenSingleField extends StatefulWidget {
       _VerifyOTPScreenSingleFieldState();
 }
 
-class _VerifyOTPScreenSingleFieldState extends State<VerifyOTPScreenSingleField>
-    with SingleTickerProviderStateMixin {
+class _VerifyOTPScreenSingleFieldState extends State<VerifyOTPScreenSingleField> {
   final TextEditingController _otpController = TextEditingController();
   final FocusNode _otpFocusNode = FocusNode();
   final FirebaseAuthService _authService = FirebaseAuthService();
@@ -41,45 +40,52 @@ class _VerifyOTPScreenSingleFieldState extends State<VerifyOTPScreenSingleField>
   late String? _verificationId;
   String? _inlineError;
 
-  late final AnimationController _introController;
-  late final Animation<double> _fadeAnimation;
-  late final Animation<double> _logoScaleAnimation;
-  late final Animation<Offset> _cardSlideAnimation;
+  Animation<double>? _entryAnimation;
+  bool _initialFocusScheduled = false;
 
   @override
   void initState() {
     super.initState();
     _verificationId = widget.verificationId;
-    _introController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 900),
-    );
-    final curve = CurvedAnimation(
-      parent: _introController,
-      curve: Curves.easeOutCubic,
-    );
-    _fadeAnimation = Tween<double>(begin: 1.0, end: 1.0).animate(curve);
-    _logoScaleAnimation = Tween<double>(begin: 0.92, end: 1.0).animate(curve);
-    _cardSlideAnimation = Tween<Offset>(
-      begin: const Offset(0.0, 0.08),
-      end: Offset.zero,
-    ).animate(curve);
-    _introController.forward();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      Future.delayed(const Duration(milliseconds: 350), () {
-        if (!mounted) return;
-        _otpFocusNode.requestFocus();
-      });
-    });
-
     _otpController.addListener(() {
       setState(() {});
     });
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_initialFocusScheduled || _entryAnimation != null) return;
+
+    // Do not resize the OTP page for the keyboard while it is entering.
+    final animation = ModalRoute.of(context)?.animation;
+    if (animation == null || animation.status == AnimationStatus.completed) {
+      _scheduleInitialFocus();
+    } else {
+      _entryAnimation = animation;
+      animation.addStatusListener(_onEntryAnimationStatus);
+    }
+  }
+
+  void _onEntryAnimationStatus(AnimationStatus status) {
+    if (status != AnimationStatus.completed) return;
+    _entryAnimation?.removeStatusListener(_onEntryAnimationStatus);
+    _entryAnimation = null;
+    _scheduleInitialFocus();
+  }
+
+  void _scheduleInitialFocus() {
+    if (_initialFocusScheduled) return;
+    _initialFocusScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
+      _otpFocusNode.requestFocus();
+    });
+  }
+
+  @override
   void dispose() {
-    _introController.dispose();
+    _entryAnimation?.removeStatusListener(_onEntryAnimationStatus);
     _otpController.dispose();
     _otpFocusNode.dispose();
     super.dispose();
@@ -219,7 +225,8 @@ class _VerifyOTPScreenSingleFieldState extends State<VerifyOTPScreenSingleField>
       _inlineError = null;
       _verificationId = null;
     });
-    _clearOTP();
+    _otpController.clear();
+    _otpFocusNode.unfocus();
     Navigator.of(context).pop();
   }
 
@@ -307,216 +314,207 @@ class _VerifyOTPScreenSingleFieldState extends State<VerifyOTPScreenSingleField>
                       20.w,
                       (insets.bottom + 16.h).clamp(16.0, 220.0),
                     ),
-                    child: FadeTransition(
-                      opacity: _fadeAnimation,
-                      child: Column(
-                        children: [
-                          ScaleTransition(
-                            scale: _logoScaleAnimation,
-                            child: Column(
-                              children: [
-                                SizedBox(height: 2.h),
-                                Image.asset(
-                                  'assets/branding/admin_transparent.png',
-                                  package: 'admin_app',
-                                  width: (constraints.maxWidth * 0.33).clamp(
-                                    120.0,
-                                    200.0,
-                                  ),
-                                  fit: BoxFit.contain,
-                                ),
-                                SizedBox(height: 4.h),
-                                Text(
-                                  'HOMINODE',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 24.sp.clamp(20.0, 24.0),
-                                    letterSpacing: 1.8,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                SizedBox(height: 5.h),
-                                RichText(
-                                  text: TextSpan(
-                                    children: [
-                                      TextSpan(
-                                        text: 'Smart ',
-                                        style: TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 14.sp.clamp(12.0, 14.0),
-                                          fontWeight: FontWeight.w500,
-                                        ),
-                                      ),
-                                      TextSpan(
-                                        text: 'place. Better lives.',
-                                        style: TextStyle(
-                                          color: HominodeTheme.teal,
-                                          fontSize: 14.sp.clamp(12.0, 14.0),
-                                          fontWeight: FontWeight.w500,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                SizedBox(height: 8.h),
-                                Container(
-                                  padding: EdgeInsets.symmetric(
-                                    horizontal: 10.w,
-                                    vertical: 5.h,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    borderRadius: BorderRadius.circular(999),
-                                    color: const Color(0x1A3AA6C8),
-                                    border: Border.all(
-                                      color: const Color(0x663AA6C8),
+                    child: Column(
+                      children: [
+                        Column(
+                          children: [
+                            SizedBox(height: 2.h),
+                            Image.asset(
+                              'assets/branding/admin_transparent.png',
+                              package: 'admin_app',
+                              width: (constraints.maxWidth * 0.33).clamp(
+                                120.0,
+                                200.0,
+                              ),
+                              fit: BoxFit.contain,
+                            ),
+                            SizedBox(height: 4.h),
+                            Text(
+                              'HOMINODE',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 24.sp.clamp(20.0, 24.0),
+                                letterSpacing: 1.8,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            SizedBox(height: 5.h),
+                            RichText(
+                              text: TextSpan(
+                                children: [
+                                  TextSpan(
+                                    text: 'Smart ',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 14.sp.clamp(12.0, 14.0),
+                                      fontWeight: FontWeight.w500,
                                     ),
                                   ),
-                                  child: Text(
-                                    '${widget.role.label} Access',
+                                  TextSpan(
+                                    text: 'place. Better lives.',
                                     style: TextStyle(
-                                      color: const Color(0xFFA8DCEB),
-                                      fontSize: 11.sp.clamp(11.0, 12.0),
-                                      fontWeight: FontWeight.w600,
+                                      color: HominodeTheme.teal,
+                                      fontSize: 14.sp.clamp(12.0, 14.0),
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            SizedBox(height: 8.h),
+                            Container(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: 10.w,
+                                vertical: 5.h,
+                              ),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(999),
+                                color: const Color(0x1A3AA6C8),
+                                border: Border.all(
+                                  color: const Color(0x663AA6C8),
+                                ),
+                              ),
+                              child: Text(
+                                '${widget.role.label} Access',
+                                style: TextStyle(
+                                  color: const Color(0xFFA8DCEB),
+                                  fontSize: 11.sp.clamp(11.0, 12.0),
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        SizedBox(height: 16.h),
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: cardMaxWidth,
+                          ),
+                          child: Container(
+                            padding: EdgeInsets.all(16.w),
+                            decoration: BoxDecoration(
+                              color: const Color(0xD3082340),
+                              borderRadius: BorderRadius.circular(24.r),
+                              border: Border.all(
+                                color: const Color(0xFF245F84),
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: HominodeTheme.teal.withValues(alpha: 0.25),
+                                  blurRadius: 26,
+                                  offset: const Offset(0, 14),
+                                ),
+                              ],
+                            ),
+                            child: Column(
+                              crossAxisAlignment:
+                                  CrossAxisAlignment.stretch,
+                              children: [
+                                Text(
+                                  'Verify OTP',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 20.sp.clamp(18.0, 20.0),
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                SizedBox(height: 6.h),
+                                Text(
+                                  'Code sent to ${widget.mobileNumber ?? ''}',
+                                  style: TextStyle(
+                                    color: const Color(0xFFB8CEDB),
+                                    fontSize: 12.sp.clamp(12.0, 14.0),
+                                  ),
+                                ),
+                                Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: TextButton(
+                                    onPressed: _isLoading
+                                        ? null
+                                        : _changeNumber,
+                                    style: TextButton.styleFrom(
+                                      padding: EdgeInsets.zero,
+                                      minimumSize: Size(0, 30.h),
+                                      tapTargetSize:
+                                          MaterialTapTargetSize.shrinkWrap,
+                                      foregroundColor: HominodeTheme.teal,
+                                    ),
+                                    child: Text(
+                                      'Wrong number? Change number',
+                                      style: TextStyle(
+                                        fontSize: 13.sp.clamp(12.0, 13.0),
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                SizedBox(height: 10.h),
+                                _buildOTPInput(),
+                                SizedBox(height: 14.h),
+                                _buildVerifyButton(),
+                                SizedBox(height: 6.h),
+                                _buildResendLink(),
+                                _buildInlineError(),
+                                SizedBox(height: 10.h),
+                                _buildSecureAccessRow(),
+                              ],
+                            ),
+                          ),
+                        ),
+                        SizedBox(height: 10.h),
+                        ConstrainedBox(
+                          constraints: BoxConstraints(maxWidth: cardMaxWidth),
+                          child: Container(
+                            width: double.infinity,
+                            padding: EdgeInsets.symmetric(
+                              horizontal: 12.w,
+                              vertical: 10.h,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xB0082138),
+                              borderRadius: BorderRadius.circular(16.r),
+                              border: Border.all(
+                                color: const Color(0xFF245F84),
+                              ),
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Icon(
+                                  Icons.shield_outlined,
+                                  color: HominodeTheme.teal,
+                                ),
+                                SizedBox(width: 10.w),
+                                Expanded(
+                                  child: Text(
+                                    widget.role == SingleAppRole.resident
+                                        ? 'Your resident account access depends on your community profile status.'
+                                        : 'Your ${widget.role.label} account access depends on your authorized profile status.',
+                                    style: TextStyle(
+                                      color: const Color(0xFFDDEBF2),
+                                      height: 1.4,
+                                      fontSize: 12.sp.clamp(11.0, 12.0),
                                     ),
                                   ),
                                 ),
                               ],
                             ),
                           ),
-                          SizedBox(height: 16.h),
-                          SlideTransition(
-                            position: _cardSlideAnimation,
-                            child: ConstrainedBox(
-                              constraints: BoxConstraints(
-                                maxWidth: cardMaxWidth,
-                              ),
-                              child: Container(
-                                padding: EdgeInsets.all(16.w),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xD3082340),
-                                  borderRadius: BorderRadius.circular(24.r),
-                                  border: Border.all(
-                                    color: const Color(0xFF245F84),
-                                  ),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: HominodeTheme.teal.withValues(alpha: 0.25),
-                                      blurRadius: 26,
-                                      offset: const Offset(0, 14),
-                                    ),
-                                  ],
-                                ),
-                                child: Column(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: [
-                                    Text(
-                                      'Verify OTP',
-                                      style: TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 20.sp.clamp(18.0, 20.0),
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                    SizedBox(height: 6.h),
-                                    Text(
-                                      'Code sent to ${widget.mobileNumber ?? ''}',
-                                      style: TextStyle(
-                                        color: const Color(0xFFB8CEDB),
-                                        fontSize: 12.sp.clamp(12.0, 14.0),
-                                      ),
-                                    ),
-                                    Align(
-                                      alignment: Alignment.centerLeft,
-                                      child: TextButton(
-                                        onPressed: _isLoading
-                                            ? null
-                                            : _changeNumber,
-                                        style: TextButton.styleFrom(
-                                          padding: EdgeInsets.zero,
-                                          minimumSize: Size(0, 30.h),
-                                          tapTargetSize:
-                                              MaterialTapTargetSize.shrinkWrap,
-                                          foregroundColor: HominodeTheme.teal,
-                                        ),
-                                        child: Text(
-                                          'Wrong number? Change number',
-                                          style: TextStyle(
-                                            fontSize: 13.sp.clamp(12.0, 13.0),
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                    SizedBox(height: 10.h),
-                                    _buildOTPInput(),
-                                    SizedBox(height: 14.h),
-                                    _buildVerifyButton(),
-                                    SizedBox(height: 6.h),
-                                    _buildResendLink(),
-                                    _buildInlineError(),
-                                    SizedBox(height: 10.h),
-                                    _buildSecureAccessRow(),
-                                  ],
-                                ),
-                              ),
+                        ),
+                        SizedBox(height: 6.h),
+                        TextButton(
+                          onPressed: _showContactAdmin,
+                          child: Text(
+                            'Need help? Contact Admin',
+                            style: TextStyle(
+                              color: const Color(0xFF9CCFE0),
+                              fontSize: 12.sp.clamp(11.0, 13.0),
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
-                          SizedBox(height: 10.h),
-                          ConstrainedBox(
-                            constraints: BoxConstraints(maxWidth: cardMaxWidth),
-                            child: Container(
-                              width: double.infinity,
-                              padding: EdgeInsets.symmetric(
-                                horizontal: 12.w,
-                                vertical: 10.h,
-                              ),
-                              decoration: BoxDecoration(
-                                color: const Color(0xB0082138),
-                                borderRadius: BorderRadius.circular(16.r),
-                                border: Border.all(
-                                  color: const Color(0xFF245F84),
-                                ),
-                              ),
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const Icon(
-                                    Icons.shield_outlined,
-                                    color: HominodeTheme.teal,
-                                  ),
-                                  SizedBox(width: 10.w),
-                                  Expanded(
-                                    child: Text(
-                                      widget.role == SingleAppRole.resident
-                                          ? 'Your resident account access depends on your community profile status.'
-                                          : 'Your ${widget.role.label} account access depends on your authorized profile status.',
-                                      style: TextStyle(
-                                        color: const Color(0xFFDDEBF2),
-                                        height: 1.4,
-                                        fontSize: 12.sp.clamp(11.0, 12.0),
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                          SizedBox(height: 6.h),
-                          TextButton(
-                            onPressed: _showContactAdmin,
-                            child: Text(
-                              'Need help? Contact Admin',
-                              style: TextStyle(
-                                color: const Color(0xFF9CCFE0),
-                                fontSize: 12.sp.clamp(11.0, 13.0),
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                          SizedBox(height: 4.h),
-                        ],
-                      ),
+                        ),
+                        SizedBox(height: 4.h),
+                      ],
                     ),
                   );
                 },
@@ -610,7 +608,7 @@ class _VerifyOTPScreenSingleFieldState extends State<VerifyOTPScreenSingleField>
                   onTapOutside: (_) => FocusScope.of(context).unfocus(),
                   keyboardType: TextInputType.number,
                   maxLength: 6,
-                  autofocus: true,
+                  autofocus: false,
                   style: const TextStyle(color: Colors.transparent),
                   decoration: const InputDecoration(
                     border: InputBorder.none,

@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:admin_app/theme/hominode_theme.dart';
 import 'package:firebase_core/firebase_core.dart';
 // Reuse installed Firebase SDK interfaces to keep layout tests off native APIs.
 // ignore: depend_on_referenced_packages
@@ -135,6 +136,43 @@ void main() {
     }
   }
 
+  testWidgets('OTP waits for its route transition before requesting focus', (tester) async {
+    await tester.pumpWidget(
+      ScreenUtilInit(
+        designSize: const Size(390, 844),
+        builder: (_, _) => MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () => Navigator.of(context).push(
+                  PageRouteBuilder<void>(
+                    transitionDuration: const Duration(milliseconds: 320),
+                    pageBuilder: (_, _, _) => const VerifyOTPScreenSingleField(
+                      mobileNumber: '+639171234567',
+                      verificationId: 'layout-test-only',
+                    ),
+                  ),
+                ),
+                child: const Text('Open OTP'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Open OTP'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 160));
+
+    final field = tester.widget<TextField>(find.byType(TextField));
+    expect(field.autofocus, isFalse);
+    expect(field.focusNode!.hasFocus, isFalse);
+    await tester.pumpAndSettle();
+    expect(field.focusNode!.hasFocus, isTrue);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   for (final size in [
     const Size(393, 852),
     const Size(600, 960),
@@ -180,7 +218,7 @@ void main() {
                               as BoxDecoration)
                           .border!
                       as Border;
-              expect(border.bottom.color, const Color(0xFF33D6FF));
+              expect(border.bottom.color, HominodeTheme.teal);
             }
             expectIndicatorsFit(tester, size, keyboard: keyboard);
             await tester.enterText(find.byType(TextField), '12');

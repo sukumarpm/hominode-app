@@ -117,18 +117,34 @@ void main() {
     });
   }
 
-  testWidgets('Send OTP starts resident OTP screen', (tester) async {
+  testWidgets('Send OTP animates to OTP and returns to the same phone number', (tester) async {
     final gateway = _FakePhoneAuthGateway();
     await tester.pumpWidget(_app(gateway));
 
+    await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), '+639171234567');
     await tester.ensureVisible(find.text('Send OTP'));
     await tester.tap(find.text('Send OTP'));
+    await tester.pump();
+
+    final otpPage = find.textContaining('OTP started:');
+    final route = ModalRoute.of(tester.element(otpPage))!;
+    expect(route.transitionDuration, const Duration(milliseconds: 320));
+    expect(route.reverseTransitionDuration, const Duration(milliseconds: 240));
+    await tester.pump(const Duration(milliseconds: 160));
+    expect(route.animation!.value, greaterThan(0));
+    expect(route.animation!.value, lessThan(1));
     await tester.pumpAndSettle();
 
     expect(gateway.sendCount, 1);
     expect(gateway.lastPhoneNumber, '+639171234567');
-    expect(find.textContaining('OTP started:'), findsOneWidget);
+    expect(otpPage, findsOneWidget);
+
+    Navigator.of(tester.element(otpPage)).pop();
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        '+639171234567');
+    expect(find.text('Send OTP'), findsOneWidget);
     await tester.pump(const Duration(seconds: 65));
   });
 
