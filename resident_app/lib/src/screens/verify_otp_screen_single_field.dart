@@ -55,10 +55,18 @@ class _VerifyOTPScreenSingleFieldState extends State<VerifyOTPScreenSingleField>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (_inlineError == null) {
+      final args = route?.settings.arguments;
+      if (args is String && args.trim().isNotEmpty) {
+        _inlineError = args.trim();
+      }
+    }
+
     if (_initialFocusScheduled || _entryAnimation != null) return;
 
     // Do not resize the OTP page for the keyboard while it is entering.
-    final animation = ModalRoute.of(context)?.animation;
+    final animation = route?.animation;
     if (animation == null || animation.status == AnimationStatus.completed) {
       _scheduleInitialFocus();
     } else {
@@ -792,15 +800,5 @@ class _VerifyOTPScreenSingleFieldState extends State<VerifyOTPScreenSingleField>
         Expanded(child: Container(height: 1, color: const Color(0xFF245F84))),
       ],
     );
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_inlineError != null) return;
-    final args = ModalRoute.of(context)?.settings.arguments;
-    if (args is String && args.trim().isNotEmpty) {
-      _inlineError = args.trim();
-    }
   }
 }
