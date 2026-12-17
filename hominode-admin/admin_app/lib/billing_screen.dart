@@ -2601,9 +2601,7 @@ class _BillingScreenState extends State<BillingScreen> {
             content: Text(
               'The request may have reached the server. The exact payment '
               'attempt is saved and will not be replaced. Retry it to recover '
-              'the result.
-
-$error',
+              'the result.\n\n$error',
             ),
             actions: [
               TextButton(
@@ -4269,8 +4267,7 @@ $error',
       'Paid: ${bill.formatV2MinorAmount(bill.paidAmountMinor)}',
       'Credit applied: ${bill.formatV2MinorAmount(bill.creditAppliedMinor)}',
       'Outstanding: ${bill.formatV2MinorAmount(bill.outstandingAmountMinor)}',
-    ].join('
-');
+    ].join('\n');
   }
 
   // ============================================================================
