@@ -1,4 +1,4 @@
-import 'package:admin_app/main.dart' as admin;
+import 'package:admin_app/admin_app.dart' as admin;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:resident_app/main.dart' as resident;
