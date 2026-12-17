@@ -261,7 +261,7 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
     showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: const Color(0xFF081B3C),
+        backgroundColor: const Color(0xFF062429),
         title: const Text(
           'Contact Admin',
           style: TextStyle(color: Colors.white),
@@ -270,7 +270,7 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
           _role == SingleAppRole.resident
               ? 'Your Resident account is created and managed by your Community Admin. Contact your Community Admin if you cannot access your account.'
               : 'Contact your administrator if you cannot access your ${_role.label} account.',
-          style: TextStyle(color: Color(0xFFB8D7F6), height: 1.4),
+          style: TextStyle(color: Color(0xFFE0F3EE), height: 1.4),
         ),
         actions: [
           TextButton(
@@ -292,12 +292,12 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
         child: Ink(
           padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 10.h),
           decoration: BoxDecoration(
-            color: const Color(0xFF0A2247),
+            color: const Color(0xFF082C31),
             borderRadius: BorderRadius.circular(14.r),
             border: Border.all(
               color: disabled
-                  ? const Color(0xFF18406B)
-                  : const Color(0xFF1A4E83),
+                  ? const Color(0xFF12433E)
+                  : const Color(0xFF28635D),
             ),
           ),
           child: Row(
@@ -308,7 +308,7 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
               Text(
                 _selectedCountry.dialCode,
                 style: TextStyle(
-                  color: disabled ? const Color(0xFF8BA9C8) : Colors.white,
+                  color: disabled ? const Color(0xFFA5C9C2) : Colors.white,
                   fontSize: 14.sp.clamp(13.0, 15.0),
                   fontWeight: FontWeight.w600,
                 ),
@@ -317,8 +317,8 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
               Icon(
                 Icons.keyboard_arrow_down_rounded,
                 color: disabled
-                    ? const Color(0xFF6B89AC)
-                    : const Color(0xFF7ADFFF),
+                    ? const Color(0xFF779B96)
+                    : const Color(0xFF90D8C8),
                 size: 20,
               ),
             ],
@@ -362,12 +362,12 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
                 child: Container(
                   height: MediaQuery.of(context).size.height * 0.82,
                   decoration: BoxDecoration(
-                    color: const Color(0xFF061A36),
+                    color: const Color(0xFF062429),
                     borderRadius: BorderRadius.only(
                       topLeft: Radius.circular(24.r),
                       topRight: Radius.circular(24.r),
                     ),
-                    border: Border.all(color: const Color(0xFF1A4E83)),
+                    border: Border.all(color: const Color(0xFF28635D)),
                   ),
                   child: Column(
                     children: [
@@ -376,7 +376,7 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
                         width: 44.w,
                         height: 4.h,
                         decoration: BoxDecoration(
-                          color: const Color(0xFF2D5B88),
+                          color: const Color(0xFF285A55),
                           borderRadius: BorderRadius.circular(999),
                         ),
                       ),
@@ -399,7 +399,7 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
                               onPressed: () => Navigator.of(sheetContext).pop(),
                               icon: const Icon(
                                 Icons.close,
-                                color: Color(0xFF89CAFF),
+                                color: Color(0xFF91F2D8),
                               ),
                             ),
                           ],
@@ -414,11 +414,11 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
                           decoration: InputDecoration(
                             hintText: 'Search country or code',
                             hintStyle: const TextStyle(
-                              color: Color(0xFF7AA4CF),
+                              color: Color(0xFF779B96),
                             ),
                             prefixIcon: const Icon(
                               Icons.search,
-                              color: Color(0xFF34D9FF),
+                              color: Color(0xFF58E3BE),
                             ),
                             suffixIcon: searchController.text.isEmpty
                                 ? null
@@ -429,27 +429,27 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
                                     },
                                     icon: const Icon(
                                       Icons.clear,
-                                      color: Color(0xFF9EC8FF),
+                                      color: Color(0xFFA5C9C2),
                                     ),
                                   ),
                             filled: true,
-                            fillColor: const Color(0xFF082347),
+                            fillColor: const Color(0xFF082C31),
                             border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(14.r),
                               borderSide: const BorderSide(
-                                color: Color(0xFF1A5E96),
+                                color: Color(0xFF25645E),
                               ),
                             ),
                             enabledBorder: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(14.r),
                               borderSide: const BorderSide(
-                                color: Color(0xFF1A5E96),
+                                color: Color(0xFF25645E),
                               ),
                             ),
                             focusedBorder: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(14.r),
                               borderSide: const BorderSide(
-                                color: Color(0xFF33D6FF),
+                                color: Color(0xFF54E0BA),
                                 width: 1.4,
                               ),
                             ),
@@ -462,7 +462,7 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
                                 child: Text(
                                   'No countries found',
                                   style: TextStyle(
-                                    color: const Color(0xFF9EC8FF),
+                                    color: const Color(0xFFA5C9C2),
                                     fontSize: 14.sp,
                                   ),
                                 ),
@@ -474,7 +474,7 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
                                 separatorBuilder: (_, __) => Divider(
                                   height: 1,
                                   color: const Color(
-                                    0xFF1C3E65,
+                                    0xFF275D59,
                                   ).withValues(alpha: 0.7),
                                   indent: 16.w,
                                   endIndent: 16.w,
@@ -514,7 +514,7 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
                                         Text(
                                           country.dialCode,
                                           style: TextStyle(
-                                            color: const Color(0xFF7ADFFF),
+                                            color: const Color(0xFF90D8C8),
                                             fontSize: 14.sp,
                                             fontWeight: FontWeight.w600,
                                           ),
@@ -524,14 +524,14 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
                                     subtitle: Text(
                                       country.isoCode,
                                       style: TextStyle(
-                                        color: const Color(0xFF83A7CD),
+                                        color: const Color(0xFFA5C9C2),
                                         fontSize: 12.sp,
                                       ),
                                     ),
                                     trailing: isSelected
                                         ? const Icon(
                                             Icons.check_circle,
-                                            color: Color(0xFF31D5FF),
+                                            color: Color(0xFF51DFB9),
                                           )
                                         : null,
                                     onTap: () =>
@@ -571,17 +571,17 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
             borderRadius: BorderRadius.circular(18.r),
             gradient: enabled
                 ? const LinearGradient(
-                    colors: [Color(0xFF35D8FF), Color(0xFF0F65FF)],
+                    colors: [Color(0xFF32D5AD), Color(0xFF087A74)],
                     begin: Alignment.centerLeft,
                     end: Alignment.centerRight,
                   )
                 : const LinearGradient(
-                    colors: [Color(0xFF335B6B), Color(0xFF2B4570)],
+                    colors: [Color(0xFF375A56), Color(0xFF294843)],
                   ),
             boxShadow: enabled
                 ? [
                     BoxShadow(
-                      color: const Color(0xFF22D2FF).withValues(alpha: 0.35),
+                      color: const Color(0xFF2AD5AA).withValues(alpha: 0.35),
                       blurRadius: 20,
                       offset: const Offset(0, 8),
                     ),
@@ -644,20 +644,20 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
       margin: EdgeInsets.only(top: 10.h),
       padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 10.h),
       decoration: BoxDecoration(
-        color: const Color(0x662A1020),
+        color: const Color(0x66391020),
         borderRadius: BorderRadius.circular(12.r),
-        border: Border.all(color: const Color(0xFFB95673)),
+        border: Border.all(color: const Color(0xFFB9556F)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.error_outline, color: Color(0xFFFF8CA8), size: 18),
+          const Icon(Icons.error_outline, color: Color(0xFFFF9AAF), size: 18),
           SizedBox(width: 8.w),
           Expanded(
             child: Text(
               message,
               style: TextStyle(
-                color: const Color(0xFFFFD5DE),
+                color: const Color(0xFFFFDCE4),
                 fontSize: 12.sp.clamp(12.0, 13.0),
                 height: 1.35,
                 fontWeight: FontWeight.w500,
@@ -669,34 +669,97 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
     );
   }
 
-  Widget _buildSecureAccessRow() {
-    return Row(
+  Widget _buildRoleSelector() {
+    const roles = [SingleAppRole.admin, SingleAppRole.security, SingleAppRole.resident];
+    const icons = {
+      SingleAppRole.admin: Icons.admin_panel_settings_outlined,
+      SingleAppRole.security: Icons.security_outlined,
+      SingleAppRole.resident: Icons.groups_outlined,
+    };
+    return Column(
       children: [
-        Expanded(child: Container(height: 1, color: const Color(0xFF1A4E83))),
-        Padding(
-          padding: EdgeInsets.symmetric(horizontal: 12.w),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(
-                Icons.shield_outlined,
-                color: Color(0xFF34D9FF),
-                size: 18,
-              ),
-              SizedBox(width: 8.w),
-              Text(
-                'SECURE ${_role.label.toUpperCase()} ACCESS',
-                style: TextStyle(
-                  color: const Color(0xFF34D9FF),
-                  fontSize: 10.sp.clamp(10.0, 11.0),
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: 0.8,
-                ),
-              ),
-            ],
+        Text(
+          'Select your role',
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: 19.sp.clamp(17.0, 20.0),
+            fontWeight: FontWeight.w700,
           ),
         ),
-        Expanded(child: Container(height: 1, color: const Color(0xFF1A4E83))),
+        SizedBox(height: 12.h),
+        Row(
+          children: [
+            for (final role in roles)
+              Expanded(
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 3.w),
+                  child: Semantics(
+                    key: ValueKey('role-selection-${role.name}'),
+                    button: true,
+                    selected: _role == role,
+                    child: Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        key: ValueKey('role-${role.name}'),
+                        borderRadius: BorderRadius.circular(14.r),
+                        onTap: _isLoading ? null : () {
+                          setState(() {
+                            _role = role;
+                            _inlineError = null;
+                          });
+                        },
+                        child: Ink(
+                          height: 82.h.clamp(74.0, 90.0),
+                          decoration: BoxDecoration(
+                            color: _role == role
+                                ? const Color(0xFF12433E)
+                                : const Color(0xFF082C31),
+                            borderRadius: BorderRadius.circular(14.r),
+                            border: Border.all(
+                              color: _role == role
+                                  ? const Color(0xFF54E0BA)
+                                  : const Color(0xFF25645E),
+                              width: _role == role ? 2 : 1,
+                            ),
+                            boxShadow: _role == role ? [
+                              BoxShadow(
+                                color: const Color(0xFF29D6A6).withValues(alpha: 0.20),
+                                blurRadius: 10,
+                              ),
+                            ] : null,
+                          ),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                icons[role],
+                                size: 29.sp.clamp(24.0, 32.0),
+                                color: _role == role
+                                    ? const Color(0xFF58E3BE)
+                                    : const Color(0xFF91F2D8),
+                              ),
+                              SizedBox(height: 7.h),
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  role.label,
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 13.sp.clamp(12.0, 14.0),
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
       ],
     );
   }
@@ -708,12 +771,14 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
       child: Scaffold(
+        backgroundColor: const Color(0xFF041A21),
         resizeToAvoidBottomInset: true,
         body: Stack(
           fit: StackFit.expand,
           children: [
             Image.asset(
-              'lib/assets/images/resident_login_background.png',
+              'assets/images/admin_login_background.png',
+              package: 'admin_app',
               fit: BoxFit.cover,
               alignment: Alignment.topCenter,
             ),
@@ -723,9 +788,9 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                   colors: [
-                    Color(0xAA02102B),
-                    Color(0xCC031632),
-                    Color(0xE603132D),
+                    Color(0xA8031720),
+                    Color(0xD0052025),
+                    Color(0xF004171B),
                   ],
                 ),
               ),
@@ -756,10 +821,11 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
                               children: [
                                 SizedBox(height: 2.h),
                                 Image.asset(
-                                  'lib/assets/branding/resident_transparent.png',
-                                  width: (constraints.maxWidth * 0.33).clamp(
-                                    120.0,
-                                    200.0,
+                                  'assets/branding/admin_transparent.png',
+                                  package: 'admin_app',
+                                  width: (constraints.maxWidth * 0.28).clamp(
+                                    104.0,
+                                    156.0,
                                   ),
                                   fit: BoxFit.contain,
                                 ),
@@ -774,47 +840,15 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
                                   ),
                                 ),
                                 SizedBox(height: 5.h),
-                                RichText(
-                                  text: TextSpan(
-                                    children: [
-                                      TextSpan(
-                                        text: 'Smart ',
-                                        style: TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 14.sp.clamp(12.0, 14.0),
-                                          fontWeight: FontWeight.w500,
-                                        ),
-                                      ),
-                                      TextSpan(
-                                        text: 'place. Better lives.',
-                                        style: TextStyle(
-                                          color: const Color(0xFF30D3FF),
-                                          fontSize: 14.sp.clamp(12.0, 14.0),
-                                          fontWeight: FontWeight.w500,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                SizedBox(height: 8.h),
-                                Container(
-                                  padding: EdgeInsets.symmetric(
-                                    horizontal: 10.w,
-                                    vertical: 5.h,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    borderRadius: BorderRadius.circular(999),
-                                    color: const Color(0x1A3DD2FF),
-                                    border: Border.all(
-                                      color: const Color(0x6633D9FF),
-                                    ),
-                                  ),
+                                Padding(
+                                  padding: EdgeInsets.symmetric(horizontal: 12.w),
                                   child: Text(
-                                    '${_role.label} Access',
+                                    'Smart housing society management, gate security, and digital community living—all in one place.',
+                                    textAlign: TextAlign.center,
                                     style: TextStyle(
-                                      color: const Color(0xFF88E8FF),
-                                      fontSize: 11.sp.clamp(11.0, 12.0),
-                                      fontWeight: FontWeight.w600,
+                                      color: const Color(0xFF91F2D8),
+                                      fontSize: 14.sp.clamp(13.0, 15.0),
+                                      height: 1.4,
                                     ),
                                   ),
                                 ),
@@ -831,15 +865,15 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
                               child: Container(
                                 padding: EdgeInsets.all(16.w),
                                 decoration: BoxDecoration(
-                                  color: const Color(0xCC061B3B),
+                                  color: const Color(0xD3062429),
                                   borderRadius: BorderRadius.circular(24.r),
                                   border: Border.all(
-                                    color: const Color(0xFF1E5E99),
+                                    color: const Color(0xFF1D625D),
                                   ),
                                   boxShadow: [
                                     BoxShadow(
                                       color: const Color(
-                                        0xFF28CFFF,
+                                        0xFF29D6A6,
                                       ).withValues(alpha: 0.25),
                                       blurRadius: 26,
                                       offset: const Offset(0, 14),
@@ -851,46 +885,29 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
                                       CrossAxisAlignment.stretch,
                                   children: [
                                     if (widget.staffOtpVerifier != null) ...[
-                                      Row(
-                                        children: [
-                                          for (final role in SingleAppRole.values)
-                                            Expanded(
-                                              child: Padding(
-                                                padding: EdgeInsets.symmetric(horizontal: 3.w),
-                                                child: ChoiceChip(
-                                                  label: Text(role.label),
-                                                  selected: _role == role,
-                                                  onSelected: _isLoading ? null : (selected) {
-                                                    if (selected) setState(() {
-                                                      _role = role;
-                                                      _inlineError = null;
-                                                    });
-                                                  },
-                                                  showCheckmark: false,
-                                                  labelStyle: TextStyle(
-                                                    color: _role == role ? const Color(0xFF061B3B) : Colors.white,
-                                                    fontSize: 12.sp,
-                                                    fontWeight: FontWeight.w600,
-                                                  ),
-                                                  selectedColor: const Color(0xFF34D9FF),
-                                                  backgroundColor: const Color(0xFF081E40),
-                                                  side: const BorderSide(color: Color(0xFF1A5E96)),
-                                                ),
-                                              ),
-                                            ),
-                                        ],
-                                      ),
-                                      SizedBox(height: 12.h),
+                                      _buildRoleSelector(),
+                                      SizedBox(height: 16.h),
+                                      const Divider(color: Color(0xFF28635D)),
+                                      SizedBox(height: 8.h),
                                     ],
                                     Text(
-                                      'Phone Number',
+                                      'Phone number',
                                       style: TextStyle(
                                         color: Colors.white,
                                         fontSize: 17.sp.clamp(15.0, 17.0),
                                         fontWeight: FontWeight.w600,
                                       ),
                                     ),
-                                    SizedBox(height: 10.h),
+                                    SizedBox(height: 5.h),
+                                    Text(
+                                      'Use the mobile number registered with your selected role.',
+                                      style: TextStyle(
+                                        color: const Color(0xFFA5C9C2),
+                                        fontSize: 12.sp.clamp(12.0, 13.0),
+                                        height: 1.35,
+                                      ),
+                                    ),
+                                    SizedBox(height: 12.h),
                                     Row(
                                       crossAxisAlignment:
                                           CrossAxisAlignment.center,
@@ -924,36 +941,36 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
                                             decoration: InputDecoration(
                                               hintText: '912 345 6789',
                                               hintStyle: TextStyle(
-                                                color: const Color(0xFF7AA4CF),
+                                                color: const Color(0xFF779B96),
                                                 fontSize: 14.sp,
                                               ),
                                               filled: true,
                                               fillColor: const Color(
-                                                0xFF081E40,
+                                                0xFF082C31,
                                               ),
                                               prefixIcon: const Icon(
                                                 Icons.phone,
-                                                color: Color(0xFF2FD5FF),
+                                                color: Color(0xFF51DFB9),
                                               ),
                                               border: OutlineInputBorder(
                                                 borderRadius:
                                                     BorderRadius.circular(14.r),
                                                 borderSide: const BorderSide(
-                                                  color: Color(0xFF1A5E96),
+                                                  color: Color(0xFF25645E),
                                                 ),
                                               ),
                                               enabledBorder: OutlineInputBorder(
                                                 borderRadius:
                                                     BorderRadius.circular(14.r),
                                                 borderSide: const BorderSide(
-                                                  color: Color(0xFF1A5E96),
+                                                  color: Color(0xFF25645E),
                                                 ),
                                               ),
                                               focusedBorder: OutlineInputBorder(
                                                 borderRadius:
                                                     BorderRadius.circular(14.r),
                                                 borderSide: const BorderSide(
-                                                  color: Color(0xFF33D6FF),
+                                                  color: Color(0xFF54E0BA),
                                                   width: 1.4,
                                                 ),
                                               ),
@@ -969,50 +986,30 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
                                     ),
                                     SizedBox(height: 8.h),
                                     _buildInlineError(),
-                                    SizedBox(height: 10.h),
-                                    _buildSecureAccessRow(),
+                                    SizedBox(height: 8.h),
+                                    const Divider(color: Color(0xFF28635D)),
+                                    SizedBox(height: 8.h),
+                                    Row(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        const Icon(Icons.shield_outlined, color: Color(0xFF59E2BF), size: 22),
+                                        SizedBox(width: 10.w),
+                                        Expanded(
+                                          child: Text(
+                                            widget.staffOtpVerifier != null
+                                                ? 'Access is restricted to authorized Hominode community Admins, Security staff and Residents only.'
+                                                : 'Your Resident account must already be created by your Community Admin.',
+                                            style: TextStyle(
+                                              color: const Color(0xFFE0F3EE),
+                                              height: 1.4,
+                                              fontSize: 12.sp.clamp(11.0, 13.0),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
                                   ],
                                 ),
-                              ),
-                            ),
-                          ),
-                          SizedBox(height: 10.h),
-                          ConstrainedBox(
-                            constraints: BoxConstraints(maxWidth: cardMaxWidth),
-                            child: Container(
-                              width: double.infinity,
-                              padding: EdgeInsets.symmetric(
-                                horizontal: 12.w,
-                                vertical: 10.h,
-                              ),
-                              decoration: BoxDecoration(
-                                color: const Color(0xA8071A38),
-                                borderRadius: BorderRadius.circular(16.r),
-                                border: Border.all(
-                                  color: const Color(0xFF1B4679),
-                                ),
-                              ),
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const Icon(
-                                    Icons.shield_outlined,
-                                    color: Color(0xFF32D8FF),
-                                  ),
-                                  SizedBox(width: 10.w),
-                                  Expanded(
-                                    child: Text(
-                                      _role == SingleAppRole.resident
-                                          ? 'Your Resident account must already be created by your Community Admin.'
-                                          : 'Use the phone number registered for your ${_role.label} account.',
-                                      style: TextStyle(
-                                        color: const Color(0xFFE5F4FF),
-                                        height: 1.4,
-                                        fontSize: 12.sp.clamp(11.0, 12.0),
-                                      ),
-                                    ),
-                                  ),
-                                ],
                               ),
                             ),
                           ),
@@ -1022,7 +1019,7 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
                             child: Text(
                               'Need help? Contact Admin',
                               style: TextStyle(
-                                color: const Color(0xFF6CE2FF),
+                                color: const Color(0xFF90D8C8),
                                 fontSize: 12.sp.clamp(11.0, 13.0),
                                 fontWeight: FontWeight.w600,
                               ),
@@ -1034,7 +1031,7 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
                                 : () => _sendOtp(intent: ResidentAuthenticationIntent.accountDeletion),
                             child: Text(
                               'Request account deletion',
-                              style: TextStyle(color: const Color(0xFF6CE2FF), fontSize: 12.sp.clamp(11.0, 13.0)),
+                              style: TextStyle(color: const Color(0xFF90D8C8), fontSize: 12.sp.clamp(11.0, 13.0)),
                             ),
                           ),
                           SizedBox(height: 4.h),

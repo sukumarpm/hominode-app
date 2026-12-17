@@ -45,16 +45,25 @@ void main() {
     await tester.pumpWidget(_app(gateway, staffOtpVerifier: (_, __, ___) async => null));
     await tester.pumpAndSettle();
     expect(find.byType(TextField), findsOneWidget);
+    expect(find.text('Select your role'), findsOneWidget);
     for (final role in SingleAppRole.values) {
-      expect(find.widgetWithText(ChoiceChip, role.label), findsOneWidget);
+      expect(find.byKey(ValueKey('role-${role.name}')), findsOneWidget);
     }
-    await tester.tap(find.widgetWithText(ChoiceChip, 'Admin'));
+    final admin = find.byKey(const ValueKey('role-admin'));
+    await tester.ensureVisible(admin);
+    await tester.tap(admin);
     await tester.pumpAndSettle();
-    expect(find.text('Admin Access'), findsOneWidget);
+    expect(tester.widget<Semantics>(
+      find.byKey(const ValueKey('role-selection-admin')),
+    ).properties.selected, isTrue);
     expect(find.text('Request account deletion'), findsNothing);
-    await tester.tap(find.widgetWithText(ChoiceChip, 'Security'));
+    final security = find.byKey(const ValueKey('role-security'));
+    await tester.ensureVisible(security);
+    await tester.tap(security);
     await tester.pumpAndSettle();
-    expect(find.text('Security Access'), findsOneWidget);
+    expect(tester.widget<Semantics>(
+      find.byKey(const ValueKey('role-selection-security')),
+    ).properties.selected, isTrue);
     expect(find.byType(TextField), findsOneWidget);
     expect(gateway.sendCount, 0);
   });
@@ -75,6 +84,7 @@ void main() {
     await tester.pumpWidget(_app(gateway));
 
     await tester.enterText(find.byType(TextField), '+639171234567');
+    await tester.ensureVisible(find.text('Send OTP'));
     await tester.tap(find.text('Send OTP'));
     await tester.pumpAndSettle();
 

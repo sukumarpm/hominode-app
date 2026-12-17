@@ -238,7 +238,7 @@ class _VerifyOTPScreenSingleFieldState extends State<VerifyOTPScreenSingleField>
     showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: const Color(0xFF081B3C),
+        backgroundColor: const Color(0xFF062429),
         title: const Text(
           'Contact Admin',
           style: TextStyle(color: Colors.white),
@@ -247,7 +247,7 @@ class _VerifyOTPScreenSingleFieldState extends State<VerifyOTPScreenSingleField>
           widget.role == SingleAppRole.resident
               ? 'Your Resident account is created and managed by your Community Admin. Contact your Community Admin if you cannot access your account.'
               : 'Contact your administrator if you cannot access your ${widget.role.label} account.',
-          style: TextStyle(color: Color(0xFFB8D7F6), height: 1.4),
+          style: TextStyle(color: Color(0xFFE0F3EE), height: 1.4),
         ),
         actions: [
           TextButton(
@@ -266,12 +266,14 @@ class _VerifyOTPScreenSingleFieldState extends State<VerifyOTPScreenSingleField>
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
       child: Scaffold(
+        backgroundColor: const Color(0xFF041A21),
         resizeToAvoidBottomInset: true,
         body: Stack(
           fit: StackFit.expand,
           children: [
             Image.asset(
-              'lib/assets/images/resident_login_background.png',
+              'assets/images/admin_login_background.png',
+              package: 'admin_app',
               fit: BoxFit.cover,
               alignment: Alignment.topCenter,
             ),
@@ -281,9 +283,9 @@ class _VerifyOTPScreenSingleFieldState extends State<VerifyOTPScreenSingleField>
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                   colors: [
-                    Color(0xAA02102B),
-                    Color(0xCC031632),
-                    Color(0xE603132D),
+                    Color(0xA8031720),
+                    Color(0xD0052025),
+                    Color(0xF004171B),
                   ],
                 ),
               ),
@@ -314,7 +316,8 @@ class _VerifyOTPScreenSingleFieldState extends State<VerifyOTPScreenSingleField>
                               children: [
                                 SizedBox(height: 2.h),
                                 Image.asset(
-                                  'lib/assets/branding/resident_transparent.png',
+                                  'assets/branding/admin_transparent.png',
+                                  package: 'admin_app',
                                   width: (constraints.maxWidth * 0.33).clamp(
                                     120.0,
                                     200.0,
@@ -346,7 +349,7 @@ class _VerifyOTPScreenSingleFieldState extends State<VerifyOTPScreenSingleField>
                                       TextSpan(
                                         text: 'place. Better lives.',
                                         style: TextStyle(
-                                          color: const Color(0xFF30D3FF),
+                                          color: const Color(0xFF55E3BE),
                                           fontSize: 14.sp.clamp(12.0, 14.0),
                                           fontWeight: FontWeight.w500,
                                         ),
@@ -362,15 +365,15 @@ class _VerifyOTPScreenSingleFieldState extends State<VerifyOTPScreenSingleField>
                                   ),
                                   decoration: BoxDecoration(
                                     borderRadius: BorderRadius.circular(999),
-                                    color: const Color(0x1A3DD2FF),
+                                    color: const Color(0x1A42E2B8),
                                     border: Border.all(
-                                      color: const Color(0x6633D9FF),
+                                      color: const Color(0x6655E3BE),
                                     ),
                                   ),
                                   child: Text(
                                     '${widget.role.label} Access',
                                     style: TextStyle(
-                                      color: const Color(0xFF88E8FF),
+                                      color: const Color(0xFF91F2D8),
                                       fontSize: 11.sp.clamp(11.0, 12.0),
                                       fontWeight: FontWeight.w600,
                                     ),
@@ -389,15 +392,15 @@ class _VerifyOTPScreenSingleFieldState extends State<VerifyOTPScreenSingleField>
                               child: Container(
                                 padding: EdgeInsets.all(16.w),
                                 decoration: BoxDecoration(
-                                  color: const Color(0xCC061B3B),
+                                  color: const Color(0xD3062429),
                                   borderRadius: BorderRadius.circular(24.r),
                                   border: Border.all(
-                                    color: const Color(0xFF1E5E99),
+                                    color: const Color(0xFF1D625D),
                                   ),
                                   boxShadow: [
                                     BoxShadow(
                                       color: const Color(
-                                        0xFF28CFFF,
+                                        0xFF29D6A6,
                                       ).withValues(alpha: 0.25),
                                       blurRadius: 26,
                                       offset: const Offset(0, 14),
@@ -420,7 +423,7 @@ class _VerifyOTPScreenSingleFieldState extends State<VerifyOTPScreenSingleField>
                                     Text(
                                       'Code sent to ${widget.mobileNumber ?? ''}',
                                       style: TextStyle(
-                                        color: const Color(0xFF9EC8FF),
+                                        color: const Color(0xFFA5C9C2),
                                         fontSize: 12.sp.clamp(12.0, 14.0),
                                       ),
                                     ),
@@ -436,7 +439,7 @@ class _VerifyOTPScreenSingleFieldState extends State<VerifyOTPScreenSingleField>
                                           tapTargetSize:
                                               MaterialTapTargetSize.shrinkWrap,
                                           foregroundColor: const Color(
-                                            0xFF54DFFF,
+                                            0xFF55E3BE,
                                           ),
                                         ),
                                         child: Text(
@@ -472,10 +475,10 @@ class _VerifyOTPScreenSingleFieldState extends State<VerifyOTPScreenSingleField>
                                 vertical: 10.h,
                               ),
                               decoration: BoxDecoration(
-                                color: const Color(0xA8071A38),
+                                color: const Color(0xB0062024),
                                 borderRadius: BorderRadius.circular(16.r),
                                 border: Border.all(
-                                  color: const Color(0xFF1B4679),
+                                  color: const Color(0xFF285A55),
                                 ),
                               ),
                               child: Row(
@@ -483,7 +486,7 @@ class _VerifyOTPScreenSingleFieldState extends State<VerifyOTPScreenSingleField>
                                 children: [
                                   const Icon(
                                     Icons.shield_outlined,
-                                    color: Color(0xFF32D8FF),
+                                    color: Color(0xFF59E2BF),
                                   ),
                                   SizedBox(width: 10.w),
                                   Expanded(
@@ -492,7 +495,7 @@ class _VerifyOTPScreenSingleFieldState extends State<VerifyOTPScreenSingleField>
                                           ? 'Your resident account access depends on your community profile status.'
                                           : 'Your ${widget.role.label} account access depends on your authorized profile status.',
                                       style: TextStyle(
-                                        color: const Color(0xFFE5F4FF),
+                                        color: const Color(0xFFE0F3EE),
                                         height: 1.4,
                                         fontSize: 12.sp.clamp(11.0, 12.0),
                                       ),
@@ -508,7 +511,7 @@ class _VerifyOTPScreenSingleFieldState extends State<VerifyOTPScreenSingleField>
                             child: Text(
                               'Need help? Contact Admin',
                               style: TextStyle(
-                                color: const Color(0xFF6CE2FF),
+                                color: const Color(0xFF90D8C8),
                                 fontSize: 12.sp.clamp(11.0, 13.0),
                                 fontWeight: FontWeight.w600,
                               ),
@@ -534,18 +537,18 @@ class _VerifyOTPScreenSingleFieldState extends State<VerifyOTPScreenSingleField>
       child: Container(
         padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 14.h),
         decoration: BoxDecoration(
-          color: const Color(0xFF081E40),
+          color: const Color(0xFF082C31),
           borderRadius: BorderRadius.circular(14.r),
           border: Border.all(
             color: _otpFocusNode.hasFocus
-                ? const Color(0xFF33D6FF)
-                : const Color(0xFF1A5E96),
+                ? const Color(0xFF54E0BA)
+                : const Color(0xFF25645E),
             width: 1.4,
           ),
           boxShadow: [
             BoxShadow(
               color: _otpFocusNode.hasFocus
-                  ? const Color(0xFF22D2FF).withValues(alpha: 0.16)
+                  ? const Color(0xFF2AD5AA).withValues(alpha: 0.16)
                   : Colors.black.withValues(alpha: 0.10),
               blurRadius: _otpFocusNode.hasFocus ? 12 : 8,
               offset: const Offset(0, 4),
@@ -578,8 +581,8 @@ class _VerifyOTPScreenSingleFieldState extends State<VerifyOTPScreenSingleField>
                         border: Border(
                           bottom: BorderSide(
                             color: hasDigit
-                                ? const Color(0xFF33D6FF)
-                                : const Color(0xFF2B547F),
+                                ? const Color(0xFF54E0BA)
+                                : const Color(0xFF275D59),
                             width: 2,
                           ),
                         ),
@@ -644,17 +647,17 @@ class _VerifyOTPScreenSingleFieldState extends State<VerifyOTPScreenSingleField>
             borderRadius: BorderRadius.circular(18.r),
             gradient: isEnabled
                 ? const LinearGradient(
-                    colors: [Color(0xFF35D8FF), Color(0xFF0F65FF)],
+                    colors: [Color(0xFF32D5AD), Color(0xFF087A74)],
                     begin: Alignment.centerLeft,
                     end: Alignment.centerRight,
                   )
                 : const LinearGradient(
-                    colors: [Color(0xFF335B6B), Color(0xFF2B4570)],
+                    colors: [Color(0xFF375A56), Color(0xFF294843)],
                   ),
             boxShadow: isEnabled
                 ? [
                     BoxShadow(
-                      color: const Color(0xFF22D2FF).withValues(alpha: 0.35),
+                      color: const Color(0xFF2AD5AA).withValues(alpha: 0.35),
                       blurRadius: 20,
                       offset: const Offset(0, 8),
                     ),
@@ -713,7 +716,7 @@ class _VerifyOTPScreenSingleFieldState extends State<VerifyOTPScreenSingleField>
         TextButton(
           onPressed: _isLoading ? null : _handleResend,
           style: TextButton.styleFrom(
-            foregroundColor: const Color(0xFF7ADFFF),
+            foregroundColor: const Color(0xFF90D8C8),
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           ),
           child: Text(
@@ -739,20 +742,20 @@ class _VerifyOTPScreenSingleFieldState extends State<VerifyOTPScreenSingleField>
       margin: EdgeInsets.only(top: 10.h),
       padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 10.h),
       decoration: BoxDecoration(
-        color: const Color(0x662A1020),
+        color: const Color(0x66391020),
         borderRadius: BorderRadius.circular(12.r),
-        border: Border.all(color: const Color(0xFFB95673)),
+        border: Border.all(color: const Color(0xFFB9556F)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.error_outline, color: Color(0xFFFF8CA8), size: 18),
+          const Icon(Icons.error_outline, color: Color(0xFFFF9AAF), size: 18),
           SizedBox(width: 8.w),
           Expanded(
             child: Text(
               message,
               style: TextStyle(
-                color: const Color(0xFFFFD5DE),
+                color: const Color(0xFFFFDCE4),
                 fontSize: 12.sp.clamp(12.0, 13.0),
                 height: 1.35,
                 fontWeight: FontWeight.w500,
@@ -767,7 +770,7 @@ class _VerifyOTPScreenSingleFieldState extends State<VerifyOTPScreenSingleField>
   Widget _buildSecureAccessRow() {
     return Row(
       children: [
-        Expanded(child: Container(height: 1, color: const Color(0xFF1A4E83))),
+        Expanded(child: Container(height: 1, color: const Color(0xFF28635D))),
         Padding(
           padding: EdgeInsets.symmetric(horizontal: 12.w),
           child: Row(
@@ -775,14 +778,14 @@ class _VerifyOTPScreenSingleFieldState extends State<VerifyOTPScreenSingleField>
             children: [
               const Icon(
                 Icons.shield_outlined,
-                color: Color(0xFF34D9FF),
+                color: Color(0xFF58E3BE),
                 size: 18,
               ),
               SizedBox(width: 8.w),
               Text(
                 'SECURE ${widget.role.label.toUpperCase()} ACCESS',
                 style: TextStyle(
-                  color: const Color(0xFF34D9FF),
+                  color: const Color(0xFF58E3BE),
                   fontSize: 10.sp.clamp(10.0, 11.0),
                   fontWeight: FontWeight.w600,
                   letterSpacing: 0.8,
@@ -791,7 +794,7 @@ class _VerifyOTPScreenSingleFieldState extends State<VerifyOTPScreenSingleField>
             ],
           ),
         ),
-        Expanded(child: Container(height: 1, color: const Color(0xFF1A4E83))),
+        Expanded(child: Container(height: 1, color: const Color(0xFF28635D))),
       ],
     );
   }
