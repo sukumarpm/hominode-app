@@ -1,3 +1,4 @@
+import 'package:admin_app/theme/hominode_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -127,11 +128,10 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
       return digits.isEmpty ? '' : '+$digits';
     }
 
-    final dialDigits = _selectedCountry.dialCode.substring(1);
+    // The country selector already supplies the dial code. Preserve national
+    // numbers that start with the same digits (for example, +91 and 91...).
+    // A complete international number must include its leading '+'.
     var localDigits = raw.replaceAll(RegExp(r'\D'), '');
-    if (localDigits.startsWith(dialDigits)) {
-      localDigits = localDigits.substring(dialDigits.length);
-    }
     localDigits = localDigits.replaceFirst(RegExp(r'^0+'), '');
 
     return '${_selectedCountry.dialCode}$localDigits';
@@ -261,7 +261,7 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
     showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: const Color(0xFF062429),
+        backgroundColor: const Color(0xFF081F35),
         title: const Text(
           'Contact Admin',
           style: TextStyle(color: Colors.white),
@@ -270,7 +270,7 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
           _role == SingleAppRole.resident
               ? 'Your Resident account is created and managed by your Community Admin. Contact your Community Admin if you cannot access your account.'
               : 'Contact your administrator if you cannot access your ${_role.label} account.',
-          style: TextStyle(color: Color(0xFFE0F3EE), height: 1.4),
+          style: TextStyle(color: Color(0xFFDDEBF2), height: 1.4),
         ),
         actions: [
           TextButton(
@@ -292,12 +292,12 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
         child: Ink(
           padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 10.h),
           decoration: BoxDecoration(
-            color: const Color(0xFF082C31),
+            color: const Color(0xFF0A2A46),
             borderRadius: BorderRadius.circular(14.r),
             border: Border.all(
               color: disabled
-                  ? const Color(0xFF12433E)
-                  : const Color(0xFF28635D),
+                  ? HominodeTheme.blue
+                  : const Color(0xFF245F84),
             ),
           ),
           child: Row(
@@ -308,7 +308,7 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
               Text(
                 _selectedCountry.dialCode,
                 style: TextStyle(
-                  color: disabled ? const Color(0xFFA5C9C2) : Colors.white,
+                  color: disabled ? const Color(0xFFB8CEDB) : Colors.white,
                   fontSize: 14.sp.clamp(13.0, 15.0),
                   fontWeight: FontWeight.w600,
                 ),
@@ -317,8 +317,8 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
               Icon(
                 Icons.keyboard_arrow_down_rounded,
                 color: disabled
-                    ? const Color(0xFF779B96)
-                    : const Color(0xFF90D8C8),
+                    ? const Color(0xFF7F9DB1)
+                    : const Color(0xFF9CCFE0),
                 size: 20,
               ),
             ],
@@ -362,12 +362,12 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
                 child: Container(
                   height: MediaQuery.of(context).size.height * 0.82,
                   decoration: BoxDecoration(
-                    color: const Color(0xFF062429),
+                    color: const Color(0xFF081F35),
                     borderRadius: BorderRadius.only(
                       topLeft: Radius.circular(24.r),
                       topRight: Radius.circular(24.r),
                     ),
-                    border: Border.all(color: const Color(0xFF28635D)),
+                    border: Border.all(color: const Color(0xFF245F84)),
                   ),
                   child: Column(
                     children: [
@@ -376,7 +376,7 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
                         width: 44.w,
                         height: 4.h,
                         decoration: BoxDecoration(
-                          color: const Color(0xFF285A55),
+                          color: const Color(0xFF245F84),
                           borderRadius: BorderRadius.circular(999),
                         ),
                       ),
@@ -399,7 +399,7 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
                               onPressed: () => Navigator.of(sheetContext).pop(),
                               icon: const Icon(
                                 Icons.close,
-                                color: Color(0xFF91F2D8),
+                                color: Color(0xFFA8DCEB),
                               ),
                             ),
                           ],
@@ -414,11 +414,11 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
                           decoration: InputDecoration(
                             hintText: 'Search country or code',
                             hintStyle: const TextStyle(
-                              color: Color(0xFF779B96),
+                              color: Color(0xFF7F9DB1),
                             ),
                             prefixIcon: const Icon(
                               Icons.search,
-                              color: Color(0xFF58E3BE),
+                              color: HominodeTheme.teal,
                             ),
                             suffixIcon: searchController.text.isEmpty
                                 ? null
@@ -429,27 +429,27 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
                                     },
                                     icon: const Icon(
                                       Icons.clear,
-                                      color: Color(0xFFA5C9C2),
+                                      color: Color(0xFFB8CEDB),
                                     ),
                                   ),
                             filled: true,
-                            fillColor: const Color(0xFF082C31),
+                            fillColor: const Color(0xFF0A2A46),
                             border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(14.r),
                               borderSide: const BorderSide(
-                                color: Color(0xFF25645E),
+                                color: Color(0xFF245F84),
                               ),
                             ),
                             enabledBorder: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(14.r),
                               borderSide: const BorderSide(
-                                color: Color(0xFF25645E),
+                                color: Color(0xFF245F84),
                               ),
                             ),
                             focusedBorder: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(14.r),
                               borderSide: const BorderSide(
-                                color: Color(0xFF54E0BA),
+                                color: HominodeTheme.teal,
                                 width: 1.4,
                               ),
                             ),
@@ -462,7 +462,7 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
                                 child: Text(
                                   'No countries found',
                                   style: TextStyle(
-                                    color: const Color(0xFFA5C9C2),
+                                    color: const Color(0xFFB8CEDB),
                                     fontSize: 14.sp,
                                   ),
                                 ),
@@ -474,7 +474,7 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
                                 separatorBuilder: (_, __) => Divider(
                                   height: 1,
                                   color: const Color(
-                                    0xFF275D59,
+                                    0xFF245F84,
                                   ).withValues(alpha: 0.7),
                                   indent: 16.w,
                                   endIndent: 16.w,
@@ -514,7 +514,7 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
                                         Text(
                                           country.dialCode,
                                           style: TextStyle(
-                                            color: const Color(0xFF90D8C8),
+                                            color: const Color(0xFF9CCFE0),
                                             fontSize: 14.sp,
                                             fontWeight: FontWeight.w600,
                                           ),
@@ -524,14 +524,14 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
                                     subtitle: Text(
                                       country.isoCode,
                                       style: TextStyle(
-                                        color: const Color(0xFFA5C9C2),
+                                        color: const Color(0xFFB8CEDB),
                                         fontSize: 12.sp,
                                       ),
                                     ),
                                     trailing: isSelected
                                         ? const Icon(
                                             Icons.check_circle,
-                                            color: Color(0xFF51DFB9),
+                                            color: HominodeTheme.teal,
                                           )
                                         : null,
                                     onTap: () =>
@@ -571,17 +571,17 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
             borderRadius: BorderRadius.circular(18.r),
             gradient: enabled
                 ? const LinearGradient(
-                    colors: [Color(0xFF32D5AD), Color(0xFF087A74)],
+                    colors: [HominodeTheme.teal, HominodeTheme.blue],
                     begin: Alignment.centerLeft,
                     end: Alignment.centerRight,
                   )
                 : const LinearGradient(
-                    colors: [Color(0xFF375A56), Color(0xFF294843)],
+                    colors: [Color(0xFF486B80), Color(0xFF2C4A60)],
                   ),
             boxShadow: enabled
                 ? [
                     BoxShadow(
-                      color: const Color(0xFF2AD5AA).withValues(alpha: 0.35),
+                      color: HominodeTheme.teal.withValues(alpha: 0.35),
                       blurRadius: 20,
                       offset: const Offset(0, 8),
                     ),
@@ -712,18 +712,18 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
                           height: 82.h.clamp(74.0, 90.0),
                           decoration: BoxDecoration(
                             color: _role == role
-                                ? const Color(0xFF12433E)
-                                : const Color(0xFF082C31),
+                                ? HominodeTheme.blue
+                                : const Color(0xFF0A2A46),
                             borderRadius: BorderRadius.circular(14.r),
                             border: Border.all(
                               color: _role == role
-                                  ? const Color(0xFF54E0BA)
-                                  : const Color(0xFF25645E),
+                                  ? HominodeTheme.teal
+                                  : const Color(0xFF245F84),
                               width: _role == role ? 2 : 1,
                             ),
                             boxShadow: _role == role ? [
                               BoxShadow(
-                                color: const Color(0xFF29D6A6).withValues(alpha: 0.20),
+                                color: HominodeTheme.teal.withValues(alpha: 0.20),
                                 blurRadius: 10,
                               ),
                             ] : null,
@@ -735,8 +735,8 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
                                 icons[role],
                                 size: 29.sp.clamp(24.0, 32.0),
                                 color: _role == role
-                                    ? const Color(0xFF58E3BE)
-                                    : const Color(0xFF91F2D8),
+                                    ? HominodeTheme.teal
+                                    : const Color(0xFFA8DCEB),
                               ),
                               SizedBox(height: 7.h),
                               FittedBox(
@@ -771,7 +771,7 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
       child: Scaffold(
-        backgroundColor: const Color(0xFF041A21),
+        backgroundColor: HominodeTheme.navy,
         resizeToAvoidBottomInset: true,
         body: Stack(
           fit: StackFit.expand,
@@ -788,9 +788,9 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                   colors: [
-                    Color(0xA8031720),
-                    Color(0xD0052025),
-                    Color(0xF004171B),
+                    Color(0xA8061C4C),
+                    Color(0xD0082A46),
+                    Color(0xF0061C4C),
                   ],
                 ),
               ),
@@ -846,7 +846,7 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
                                     'Smart housing society management, gate security, and digital community living—all in one place.',
                                     textAlign: TextAlign.center,
                                     style: TextStyle(
-                                      color: const Color(0xFF91F2D8),
+                                      color: const Color(0xFFA8DCEB),
                                       fontSize: 14.sp.clamp(13.0, 15.0),
                                       height: 1.4,
                                     ),
@@ -865,16 +865,14 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
                               child: Container(
                                 padding: EdgeInsets.all(16.w),
                                 decoration: BoxDecoration(
-                                  color: const Color(0xD3062429),
+                                  color: const Color(0xD3082340),
                                   borderRadius: BorderRadius.circular(24.r),
                                   border: Border.all(
-                                    color: const Color(0xFF1D625D),
+                                    color: const Color(0xFF245F84),
                                   ),
                                   boxShadow: [
                                     BoxShadow(
-                                      color: const Color(
-                                        0xFF29D6A6,
-                                      ).withValues(alpha: 0.25),
+                                      color: HominodeTheme.teal.withValues(alpha: 0.25),
                                       blurRadius: 26,
                                       offset: const Offset(0, 14),
                                     ),
@@ -887,7 +885,7 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
                                     if (widget.staffOtpVerifier != null) ...[
                                       _buildRoleSelector(),
                                       SizedBox(height: 16.h),
-                                      const Divider(color: Color(0xFF28635D)),
+                                      const Divider(color: Color(0xFF245F84)),
                                       SizedBox(height: 8.h),
                                     ],
                                     Text(
@@ -902,7 +900,7 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
                                     Text(
                                       'Use the mobile number registered with your selected role.',
                                       style: TextStyle(
-                                        color: const Color(0xFFA5C9C2),
+                                        color: const Color(0xFFB8CEDB),
                                         fontSize: 12.sp.clamp(12.0, 13.0),
                                         height: 1.35,
                                       ),
@@ -941,36 +939,36 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
                                             decoration: InputDecoration(
                                               hintText: '912 345 6789',
                                               hintStyle: TextStyle(
-                                                color: const Color(0xFF779B96),
+                                                color: const Color(0xFF7F9DB1),
                                                 fontSize: 14.sp,
                                               ),
                                               filled: true,
                                               fillColor: const Color(
-                                                0xFF082C31,
+                                                0xFF0A2A46,
                                               ),
                                               prefixIcon: const Icon(
                                                 Icons.phone,
-                                                color: Color(0xFF51DFB9),
+                                                color: HominodeTheme.teal,
                                               ),
                                               border: OutlineInputBorder(
                                                 borderRadius:
                                                     BorderRadius.circular(14.r),
                                                 borderSide: const BorderSide(
-                                                  color: Color(0xFF25645E),
+                                                  color: Color(0xFF245F84),
                                                 ),
                                               ),
                                               enabledBorder: OutlineInputBorder(
                                                 borderRadius:
                                                     BorderRadius.circular(14.r),
                                                 borderSide: const BorderSide(
-                                                  color: Color(0xFF25645E),
+                                                  color: Color(0xFF245F84),
                                                 ),
                                               ),
                                               focusedBorder: OutlineInputBorder(
                                                 borderRadius:
                                                     BorderRadius.circular(14.r),
                                                 borderSide: const BorderSide(
-                                                  color: Color(0xFF54E0BA),
+                                                  color: HominodeTheme.teal,
                                                   width: 1.4,
                                                 ),
                                               ),
@@ -987,12 +985,12 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
                                     SizedBox(height: 8.h),
                                     _buildInlineError(),
                                     SizedBox(height: 8.h),
-                                    const Divider(color: Color(0xFF28635D)),
+                                    const Divider(color: Color(0xFF245F84)),
                                     SizedBox(height: 8.h),
                                     Row(
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [
-                                        const Icon(Icons.shield_outlined, color: Color(0xFF59E2BF), size: 22),
+                                        const Icon(Icons.shield_outlined, color: HominodeTheme.teal, size: 22),
                                         SizedBox(width: 10.w),
                                         Expanded(
                                           child: Text(
@@ -1000,7 +998,7 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
                                                 ? 'Access is restricted to authorized Hominode community Admins, Security staff and Residents only.'
                                                 : 'Your Resident account must already be created by your Community Admin.',
                                             style: TextStyle(
-                                              color: const Color(0xFFE0F3EE),
+                                              color: const Color(0xFFDDEBF2),
                                               height: 1.4,
                                               fontSize: 12.sp.clamp(11.0, 13.0),
                                             ),
@@ -1019,7 +1017,7 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
                             child: Text(
                               'Need help? Contact Admin',
                               style: TextStyle(
-                                color: const Color(0xFF90D8C8),
+                                color: const Color(0xFF9CCFE0),
                                 fontSize: 12.sp.clamp(11.0, 13.0),
                                 fontWeight: FontWeight.w600,
                               ),
@@ -1031,7 +1029,7 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
                                 : () => _sendOtp(intent: ResidentAuthenticationIntent.accountDeletion),
                             child: Text(
                               'Request account deletion',
-                              style: TextStyle(color: const Color(0xFF90D8C8), fontSize: 12.sp.clamp(11.0, 13.0)),
+                              style: TextStyle(color: const Color(0xFF9CCFE0), fontSize: 12.sp.clamp(11.0, 13.0)),
                             ),
                           ),
                           SizedBox(height: 4.h),

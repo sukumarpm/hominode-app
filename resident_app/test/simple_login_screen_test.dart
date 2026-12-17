@@ -1,3 +1,4 @@
+import 'package:admin_app/theme/hominode_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +9,7 @@ import 'package:resident_app/src/services/single_app_role.dart';
 
 class _FakePhoneAuthGateway implements ResidentPhoneAuthGateway {
   int sendCount = 0;
+  String? lastPhoneNumber;
 
   @override
   String formatPhoneNumber(String phone) => phone;
@@ -23,6 +25,7 @@ class _FakePhoneAuthGateway implements ResidentPhoneAuthGateway {
     bool forceResend = false,
   }) async {
     sendCount++;
+    lastPhoneNumber = phoneNumber;
     onCodeSent('verification-id');
   }
 }
@@ -45,6 +48,8 @@ void main() {
     await tester.pumpWidget(_app(gateway, staffOtpVerifier: (_, __, ___) async => null));
     await tester.pumpAndSettle();
     expect(find.byType(TextField), findsOneWidget);
+    expect(tester.widget<Scaffold>(find.byType(Scaffold)).backgroundColor,
+        HominodeTheme.navy);
     expect(find.text('Select your role'), findsOneWidget);
     for (final role in SingleAppRole.values) {
       expect(find.byKey(ValueKey('role-${role.name}')), findsOneWidget);
@@ -79,6 +84,39 @@ void main() {
     expect(find.text('New resident? Register'), findsNothing);
   });
 
+  // The country prefix must not be stripped from a national number that
+  // happens to begin with the same digits.
+  for (final role in SingleAppRole.values) {
+    testWidgets('${role.label} preserves Indian numbers beginning with 91', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({
+        'resident_login_country_iso2': 'IN',
+      });
+      final gateway = _FakePhoneAuthGateway();
+      await tester.pumpWidget(
+        _app(gateway, staffOtpVerifier: (_, __, ___) async => null),
+      );
+      await tester.pumpAndSettle();
+
+      final roleButton = find.byKey(ValueKey('role-${role.name}'));
+      await tester.ensureVisible(roleButton);
+      await tester.tap(roleButton);
+      await tester.pumpAndSettle();
+      expect(find.text('+91'), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField), '9100000001');
+      await tester.ensureVisible(find.text('Send OTP'));
+      await tester.tap(find.text('Send OTP'));
+      await tester.pumpAndSettle();
+
+      expect(gateway.sendCount, 1);
+      expect(gateway.lastPhoneNumber, '+919100000001');
+      expect(find.textContaining('OTP started:'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 65));
+    });
+  }
+
   testWidgets('Send OTP starts resident OTP screen', (tester) async {
     final gateway = _FakePhoneAuthGateway();
     await tester.pumpWidget(_app(gateway));
@@ -89,6 +127,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(gateway.sendCount, 1);
+    expect(gateway.lastPhoneNumber, '+639171234567');
     expect(find.textContaining('OTP started:'), findsOneWidget);
     await tester.pump(const Duration(seconds: 65));
   });
