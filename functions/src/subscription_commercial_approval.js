@@ -8,50 +8,105 @@ const {commercialPaymentState} = require("./subscription_commercial_record");
 const {requireAdminScope, notifyAdmin} = require("./subscription_commercial_submission");
 
 const fail = (code, message) => { throw new RegistrationError(code, message); };
-const money = value => "INR " + (value / 100).toFixed(2);
+const path = require("node:path");
+const sharp = require("sharp");
+const money = value => "INR " + new Intl.NumberFormat("en-IN", {minimumFractionDigits: 2, maximumFractionDigits: 2}).format(value / 100);
+const date = ms => new Intl.DateTimeFormat("en-GB", {timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric"}).format(ms);
+const dateTime = ms => date(ms) + " " + new Intl.DateTimeFormat("en-GB", {timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hourCycle: "h23"}).format(ms) + " IST";
 const pdfEscape = value => String(value ?? "").replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)").replace(/[^\x20-\x7E]/g, "?");
-function receiptPdf(receipt) {
-  const nl = String.fromCharCode(10);
-  const rows = [
-    "HOMINODE - SUBSCRIPTION PAYMENT RECEIPT",
-    "Receipt number: " + receipt.receiptNumber,
-    "Community: " + (receipt.communityName || receipt.communityId),
-    "Community ID: " + receipt.communityId,
-    "Plan: " + receipt.planId,
-    "Contract: " + new Date(receipt.contractStartsAtMs).toISOString().slice(0, 10) + " to " + new Date(receipt.contractEndsAtMs).toISOString().slice(0, 10),
-    "Payment date: " + new Date(receipt.paidAtMs).toISOString().slice(0, 10),
-    "Receipt generated: " + new Date(receipt.generatedAtMs).toISOString(),
-    "Amount received: " + money(receipt.amountMinor),
-    "Method: " + receipt.method,
-    "Transaction reference: " + (receipt.reference || "Not provided"),
-    "Installment: " + receipt.installment,
-    "Contract amount: " + money(receipt.totalAmountMinor),
-    "Paid to date: " + money(receipt.totalPaidMinor),
-    "Remaining balance: " + money(receipt.remainingMinor),
-    "Verification status: APPROVED",
-    "Verified by Super Admin: " + receipt.verifiedBy
-  ];
-  const stream = "BT /F1 10 Tf 50 790 Td 14 TL " +
-    rows.map((line, i) => (i ? "T* " : "") + "(" + pdfEscape(line) + ") Tj").join(" ") + " ET";
-  const objects = [
+
+async function receiptPdf(receipt) {
+  const logo = await sharp(path.join(__dirname, "../assets/hominode-report-logo.png"))
+    .flatten({background: "#ffffff"}).trim({threshold: 12})
+    .resize(420, 240, {fit: "inside", withoutEnlargement: true})
+    .jpeg({quality: 90}).toBuffer({resolveWithObject: true});
+  const navy = "0.09 0.17 0.27", teal = "0.04 0.36 0.38", muted = "0.29 0.35 0.42";
+  const pale = "0.94 0.97 0.97", line = "0.83 0.87 0.89", white = "1 1 1";
+  const ops = [];
+  const rect = (x,y,w,h,color) => ops.push(color + " rg " + [x,y,w,h].join(" ") + " re f");
+  const rule = (x,y,w) => ops.push(line + " RG 0.7 w " + x + " " + y + " m " + (x+w) + " " + y + " l S");
+  const text = (value,x,y,size=11,bold=false,color=navy) => ops.push("BT /" + (bold ? "F2" : "F1") + " " + size + " Tf " + color + " rg 1 0 0 1 " + x + " " + y + " Tm (" + pdfEscape(value) + ") Tj ET");
+  // Conservative text widths for the built-in Helvetica fonts, including long references.
+  const width = (value,size) => [...String(value)].reduce((sum,c)=>sum+(c===" "||/[ilI1.,:;!]/.test(c)?0.34:/[MW@%]/.test(c)?0.95:0.66)*size,0);
+  const fitted = (value,x,y,max,size,bold=false,color=navy) => {
+    const v=String(value ?? "");
+    const actual=Math.min(size, max/Math.max(width(v,1),1));
+    text(v,x,y,Math.max(1,Math.floor(actual*10)/10),bold,color);
+  };
+  const label = (value,x,y) => text(value,x,y,9,true,muted);
+  const field = (name,value,x,y,max=235) => {label(name,x,y);fitted(value,x,y-17,max,12,true);};
+  const section = (name,y) => {text(name,42,y,11,true,teal);rule(42,y-9,511);};
+  rect(0,830,595,12,teal);
+  const scale=Math.min(135/logo.info.width,58/logo.info.height);
+  const lw=logo.info.width*scale, lh=logo.info.height*scale;
+  ops.push("q "+lw+" 0 0 "+lh+" 42 "+(780-lh/2)+" cm /Logo Do Q");
+  text("HOMINODE",200,791,20,true);
+  text("SUBSCRIPTION PAYMENT RECEIPT",200,772,11,true,teal);
+  fitted(receipt.communityName || receipt.communityId,42,713,511,27,true);
+  text("Community ID: "+receipt.communityId,42,693,10,false,muted);
+  rule(42,678,511);
+  field("RECEIPT NUMBER",receipt.receiptNumber,42,655);
+  field("ISSUED ON",dateTime(receipt.generatedAtMs),310,655);
+  rect(42,542,511,70,pale);
+  label("AMOUNT RECEIVED",56,588);
+  fitted(money(receipt.amountMinor),56,558,300,25,true,teal);
+  rect(421,564,116,26,teal);
+  text("APPROVED",443,573,11,true,white);
+  section("SUBSCRIPTION DETAILS",516);
+  const plan = {premium:"Hominode Premium",essential:"Hominode Essential",promotional:"Hominode Promotional"}[receipt.planId] || receipt.planId;
+  field("PLAN",plan,42,484);
+  field("INSTALLMENT",String(receipt.installment),310,484);
+  field("CONTRACT PERIOD",date(receipt.contractStartsAtMs)+" to "+date(receipt.contractEndsAtMs),42,441,511);
+  section("PAYMENT DETAILS",395);
+  field("PAYMENT DATE",date(receipt.paidAtMs),42,363);
+  field("PAYMENT METHOD",({bank_transfer:"Bank transfer",upi:"UPI"})[receipt.method] || receipt.method,310,363);
+  label("TRANSACTION REFERENCE",42,320);
+  const reference=String(receipt.reference || "Not provided");
+  // Split long references rather than truncating them.
+  const refLines=[]; let part="";
+  for(const c of reference){if(part && width(part+c,11)>511){refLines.push(part);part="";}part+=c;}
+  if(part)refLines.push(part);
+  refLines.forEach((v,i)=>text(v,42,303-i*14,11,true));
+  section("CONTRACT PAYMENT SUMMARY",254);
+  const summaryRow=(name,amount,y,bold=false)=>{
+    text(name,55,y,11,bold);
+    const value=money(amount);
+    const size=bold?14:12;
+    text(value,540-width(value,size),y,size,bold,bold?teal:navy);
+  };
+  summaryRow("Contract amount",receipt.totalAmountMinor,224);
+  summaryRow("Total verified paid to date",receipt.totalPaidMinor,198);
+  rect(42,150,511,34,pale);
+  summaryRow("Remaining balance",receipt.remainingMinor,162,true);
+  text("Verified by Hominode Super Admin",42,119,11,true);
+  text("Verification status: Approved",42,102,10,false,muted);
+  rule(42,82,511);
+  text("System-generated receipt. No signature required.",42,61,10,false,muted);
+  text("Subscription payment only - not a community maintenance bill.",42,45,9,false,muted);
+
+  const stream=Buffer.from(ops.join("\n"),"ascii");
+  const streamObject=(dict,bytes)=>Buffer.concat([Buffer.from(dict+" /Length "+bytes.length+" >>\nstream\n","ascii"),bytes,Buffer.from("\nendstream","ascii")]);
+  const objects=[
     "<< /Type /Catalog /Pages 2 0 R >>",
     "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> /XObject << /Logo 7 0 R >> >> /Contents 6 0 R >>",
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-    "<< /Length " + Buffer.byteLength(stream, "ascii") + " >>" + nl + "stream" + nl + stream + nl + "endstream"
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>",
+    streamObject("<<",stream),
+    streamObject("<< /Type /XObject /Subtype /Image /Width "+logo.info.width+" /Height "+logo.info.height+" /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode",logo.data),
   ];
-  let pdf = "%PDF-1.4" + nl;
-  const offsets = [0];
-  objects.forEach((obj, i) => {
-    offsets.push(Buffer.byteLength(pdf, "ascii"));
-    pdf += (i + 1) + " 0 obj" + nl + obj + nl + "endobj" + nl;
+  const chunks=[Buffer.from("%PDF-1.4\n","ascii")],offsets=[0];
+  let length=chunks[0].length;
+  objects.forEach((obj,i)=>{
+    offsets.push(length);
+    const chunk=Buffer.concat([Buffer.from((i+1)+" 0 obj\n","ascii"),Buffer.isBuffer(obj)?obj:Buffer.from(obj,"ascii"),Buffer.from("\nendobj\n","ascii")]);
+    chunks.push(chunk);length+=chunk.length;
   });
-  const xref = Buffer.byteLength(pdf, "ascii");
-  pdf += "xref" + nl + "0 " + (objects.length + 1) + nl + "0000000000 65535 f " + nl;
-  offsets.slice(1).forEach(offset => { pdf += String(offset).padStart(10, "0") + " 00000 n " + nl; });
-  pdf += "trailer" + nl + "<< /Size " + (objects.length + 1) + " /Root 1 0 R >>" + nl +
-    "startxref" + nl + xref + nl + "%%EOF";
-  return Buffer.from(pdf, "ascii");
+  const xref=length;
+  chunks.push(Buffer.from("xref\n0 "+(objects.length+1)+"\n0000000000 65535 f \n"+
+    offsets.slice(1).map(n=>String(n).padStart(10,"0")+" 00000 n \n").join("")+
+    "trailer\n<< /Size "+(objects.length+1)+" /Root 1 0 R >>\nstartxref\n"+xref+"\n%%EOF","ascii"));
+  return Buffer.concat(chunks);
 }
 
 async function reviewCommercialSubscriptionPaymentCore({db, auth, data, messaging, now = Date.now}) {
@@ -140,7 +195,7 @@ async function reviewCommercialSubscriptionPaymentCore({db, auth, data, messagin
     const file = bucket.file(result.receipt.storagePath);
     const [exists] = await file.exists();
     if (!exists) {
-      await file.save(receiptPdf(result.receipt), {resumable: false, contentType: "application/pdf",
+      await file.save(await receiptPdf(result.receipt), {resumable: false, contentType: "application/pdf",
         metadata: {metadata: {receiptNumber: result.receipt.receiptNumber, communityId: result.receipt.communityId}}});
     }
   }
@@ -167,7 +222,9 @@ async function getCommercialSubscriptionReceiptCore({db, auth, data, now = Date.
   }
   const submission = snapshot.data();
   await requireAdminScope(db, uid, phoneNumber, submission.communityId);
-  const [bytes] = await getStorage().bucket().file(submission.receipt.storagePath).download();
+  // Render from the immutable approval snapshot, including for receipts issued with the old layout.
+  // Preserve the originally stored PDF and receipt number; no financial state is changed.
+  const bytes = await receiptPdf(submission.receipt);
   return {receiptNumber: submission.receipt.receiptNumber, contentBase64: bytes.toString("base64")};
 }
 
