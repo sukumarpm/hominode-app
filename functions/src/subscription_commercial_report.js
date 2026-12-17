@@ -1,6 +1,7 @@
 "use strict";
 const {RegistrationError,verifiedPhoneAuth}=require("./register_resident");
 const {commercialPaymentState,assignedPaymentSchedule}=require("./subscription_commercial_record");
+const {pendingConversion}=require("./subscription_promotional_conversion");
 const millis=v=>Number.isSafeInteger(v)&&v>0?v:null;
 function buildSubscriptionReportRow(communityId,community,record,nowMs){
   const base={communityId,communityName:typeof community?.name==="string"&&community.name.trim()?community.name:communityId,
@@ -48,8 +49,17 @@ async function getCommercialSubscriptionReportCore({db,auth,data,now=Date.now}){
   const records=new Map(subscriptions.docs.map(d=>[d.id,d.data()]));
   // Include orphan subscription records too, rather than losing their balances.
   const ids=new Set([...names.keys(),...records.keys()]);
-  const rows=[...ids].map(id=>buildSubscriptionReportRow(id,names.get(id),records.get(id),nowMs))
-    .sort((a,b)=>a.communityName.localeCompare(b.communityName)||a.communityId.localeCompare(b.communityId));
-  return {asOfMs:nowMs,rows};
+  const conversionDues=[];
+  const rows=[...ids].map(id=>{
+    const root=records.get(id),current=buildSubscriptionReportRow(id,names.get(id),root,nowMs);
+    const conversion=pendingConversion(root);
+    if(!conversion)return current;
+    const pending=buildSubscriptionReportRow(id,names.get(id),{...conversion.contract,communityId:id,status:"conversion_scheduled"},nowMs);
+    // Only the initial payment is payable before conversion activates. Keep
+    // the current free contract out of future-contract collection totals.
+    conversionDues.push({...pending,renewalMode:null,obligations:pending.obligations.filter(o=>o.installment===1)});
+    return {...current,conversionPlanId:conversion.contract.planId,conversionEffectiveAtMs:conversion.effectiveAtMs};
+  }).sort((a,b)=>a.communityName.localeCompare(b.communityName)||a.communityId.localeCompare(b.communityId));
+  return {asOfMs:nowMs,rows,conversionDues};
 }
 module.exports={getCommercialSubscriptionReportCore,buildSubscriptionReportRow};
