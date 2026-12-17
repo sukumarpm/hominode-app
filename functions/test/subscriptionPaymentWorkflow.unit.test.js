@@ -16,7 +16,7 @@ const phone = "+919876543210";
 const auth = uid => ({uid, token:{phone_number:phone, firebase:{sign_in_provider:"phone"}}});
 const config = {upi:{enabled:true,vpa:"hominode@bank",payeeName:"Hominode"},
   bank:{enabled:false}};
-const input = {communityId,contractStartsAtMs:start,installment:1,amountMinor:300000,
+const input = {communityId,contractStartsAtMs:start,installment:1,amountMinor:1078800,
   paidAtMs:start,method:"upi",reference:"QA-REF-001"};
 
 function fixture() {
@@ -91,6 +91,7 @@ test("submission is scoped, validates method and proof ownership, and leaves bal
   await assert.rejects(submit(f,"admin",{method:"bank_transfer"}),{code:"failed-precondition"});
   await assert.rejects(submit(f,"admin",{proofStoragePath:"subscription-payment-proofs/GREEN-WAVE/other/proof.pdf"}),{code:"invalid-argument"});
   await assert.rejects(submit(f,"admin",{amountMinor:1078801}),{code:"failed-precondition"});
+  await assert.rejects(submit(f,"admin",{amountMinor:1078799}),{code:"failed-precondition"});
   const first=await submit(f);
   assert.equal(first.status,"pending");
   assert.equal(first.duplicate,false);
@@ -140,18 +141,26 @@ test("Super Admin review is idempotent, rejection preserves balance, approval cr
   await assert.rejects(decide(first.submissionId,"approve"),{code:"failed-precondition"});
   assert.equal(f.record().obligations[0].verifiedPaidMinor,0);
   const second=await submit(f,"admin",{reference:"QA-REF-002"});
+  const secondPath="subscriptionPaymentSubmissions/"+second.submissionId;
+  // A pending partial report from an older client must not be approved.
+  f.docs.get(secondPath).amountMinor=300000;
+  await assert.rejects(decide(second.submissionId,"approve"),{code:"failed-precondition"});
+  assert.equal(f.docs.get(secondPath).status,"pending");
+  assert.equal(f.record().obligations[0].verifiedPaidMinor,0);
+  assert.equal(files.size,0);
+  f.docs.get(secondPath).amountMinor=1078800;
   const result=await decide(second.submissionId,"approve");
   assert.equal(result.status,"approved");
-  assert.equal(result.receipt.remainingMinor,778800);
-  assert.equal(f.record().obligations[0].verifiedPaidMinor,300000);
+  assert.equal(result.receipt.remainingMinor,0);
+  assert.equal(f.record().obligations[0].verifiedPaidMinor,1078800);
   assert.equal((await decide(second.submissionId,"approve")).duplicate,true);
-  assert.equal(f.record().obligations[0].verifiedPaidMinor,300000);
+  assert.equal(f.record().obligations[0].verifiedPaidMinor,1078800);
   assert.equal(files.size,1);
   assert.equal(result.receipt.storagePath,"private_subscription_receipts/GREEN-WAVE/HOM-00000001.pdf");
   const pdf=files.get(result.receipt.storagePath).toString("ascii");
   assert.ok(pdf.startsWith("%PDF-1.4"));
   assert.ok(pdf.includes("HOM-00000001"));
-  for (const marker of ["/Subtype /Image", "/Logo Do", "Green Wave", "Hominode Premium", "01 Jan 2027", "AMOUNT RECEIVED", "INR 3,000.00", "INR 7,788.00", "QA-REF-002", "CONTRACT PAYMENT SUMMARY"]) {
+  for (const marker of ["/Subtype /Image", "/Logo Do", "Green Wave", "Hominode Premium", "01 Jan 2027", "AMOUNT RECEIVED", "INR 10,788.00", "INR 0.00", "QA-REF-002", "CONTRACT PAYMENT SUMMARY"]) {
     assert.ok(pdf.includes(marker), "Receipt must contain " + marker);
   }
   const read=uid=>receipt({db:f.db,auth:auth(uid),data:{submissionId:second.submissionId}});
@@ -164,8 +173,28 @@ test("Super Admin review is idempotent, rejection preserves balance, approval cr
   files.set(result.receipt.storagePath,oldPdf);
   assert.equal(Buffer.from((await read("sa")).contentBase64,"base64").toString("ascii"),pdf);
   assert.deepEqual(files.get(result.receipt.storagePath),oldPdf);
-  assert.equal(f.record().obligations[0].verifiedPaidMinor,300000);
+  assert.equal(f.record().obligations[0].verifiedPaidMinor,1078800);
   await assert.rejects(read("other"),{code:"permission-denied"});
+});
+
+test("half-yearly and existing part-paid obligations require exact scheduled outstanding amount",async()=>{
+  const f=fixture();
+  await configure(f);
+  f.docs.set("subscriptions/"+communityId,{...buildCommercialRecord({planId:"premium",startsAtMs:start,
+    paymentSchedule:"half-yearly"},{annualPricesMinor:{premium:1078800},halfYearlySurchargeBps:1000}),communityId,status:"active"});
+  const [first,second]=f.record().obligations;
+  assert.equal(first.amountMinor,593340);
+  assert.equal(second.amountMinor,593340);
+  await assert.rejects(submit(f,"admin",{amountMinor:100000}),{code:"failed-precondition"});
+  await assert.rejects(submit(f,"admin",{amountMinor:1186680}),{code:"failed-precondition"});
+  assert.equal((await submit(f,"admin",{amountMinor:first.amountMinor})).status,"pending");
+  assert.equal((await submit(f,"admin",{installment:2,amountMinor:second.amountMinor,reference:"QA-HALF-002"})).status,"pending");
+  const legacy=fixture();
+  await configure(legacy);
+  legacy.record().obligations[0].verifiedPaidMinor=100000;
+  await assert.rejects(submit(legacy,"admin",{amountMinor:100000}),{code:"failed-precondition"});
+  assert.equal((await submit(legacy,"admin",{amountMinor:978800})).status,"pending");
+  assert.equal(legacy.record().obligations[0].verifiedPaidMinor,100000);
 });
 
 test("deadline extension requires Super Admin, preserves original due date and cannot shorten",async()=>{
