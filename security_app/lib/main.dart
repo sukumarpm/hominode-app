@@ -150,7 +150,11 @@ Future<void> _initializeNotificationsSafely() async {
 }
 
 class SecurityApp extends StatelessWidget {
-  const SecurityApp({super.key});
+  const SecurityApp({super.key, this.hostInitialized = false});
+
+  final bool hostInitialized;
+
+  Widget _startup(Widget child) => hostInitialized ? child : _securityStartupGate(child);
 
   @override
   Widget build(BuildContext context) {
@@ -162,9 +166,9 @@ class SecurityApp extends StatelessWidget {
         colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF0E4778)),
         useMaterial3: true,
       ),
-      home: _securityStartupGate(const SecurityAuthGate()),
+      home: _startup(const SecurityAuthGate()),
       routes: {
-        '/dashboard': (_) => _securityStartupGate(const SecurityAuthGate()),
+        '/dashboard': (_) => _startup(const SecurityAuthGate()),
       },
       onGenerateRoute: (settings) {
         if (settings.name == '/login') {
@@ -173,7 +177,7 @@ class SecurityApp extends StatelessWidget {
             transitionDuration: Duration.zero,
             reverseTransitionDuration: Duration.zero,
             pageBuilder: (_, __, ___) =>
-                _securityStartupGate(const SecurityAuthGate()),
+                _startup(const SecurityAuthGate()),
           );
         }
 

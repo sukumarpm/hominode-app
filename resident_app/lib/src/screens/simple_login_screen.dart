@@ -6,16 +6,18 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../data/country_dial_codes.dart';
 import '../services/firebase_auth_service.dart';
 import '../services/resident_auth_routing.dart';
+import '../services/single_app_role.dart';
 import 'verify_otp_screen_single_field.dart';
 
 typedef ResidentOtpScreenBuilder =
     Widget Function(String phoneNumber, String verificationId, ResidentAuthenticationIntent intent);
 
 class SimpleLoginScreen extends StatefulWidget {
-  const SimpleLoginScreen({super.key, this.authGateway, this.otpScreenBuilder});
+  const SimpleLoginScreen({super.key, this.authGateway, this.otpScreenBuilder, this.staffOtpVerifier});
 
   final ResidentPhoneAuthGateway? authGateway;
   final ResidentOtpScreenBuilder? otpScreenBuilder;
+  final StaffOtpVerifier? staffOtpVerifier;
 
   @override
   State<SimpleLoginScreen> createState() => _SimpleLoginScreenState();
@@ -47,6 +49,7 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
   late final Animation<double> _logoScaleAnimation;
   late final Animation<Offset> _cardSlideAnimation;
 
+  SingleAppRole _role = SingleAppRole.resident;
   bool _isLoading = false;
   bool _navigationStarted = false;
   String? _lastOtpPhone;
@@ -147,6 +150,7 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
       return;
     }
 
+    final selectedRole = _role;
     final forceResend = _lastOtpPhone == phone;
 
     setState(() {
@@ -202,6 +206,8 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
                         mobileNumber: phone,
                         verificationId: verificationId,
                         intent: intent,
+                        role: selectedRole,
+                        staffOtpVerifier: widget.staffOtpVerifier,
                       ),
                 ),
               )
@@ -260,8 +266,10 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
           'Contact Admin',
           style: TextStyle(color: Colors.white),
         ),
-        content: const Text(
-          'Your Resident account is created and managed by your Community Admin. Contact your Community Admin if you cannot access your account.',
+        content: Text(
+          _role == SingleAppRole.resident
+              ? 'Your Resident account is created and managed by your Community Admin. Contact your Community Admin if you cannot access your account.'
+              : 'Contact your administrator if you cannot access your ${_role.label} account.',
           style: TextStyle(color: Color(0xFFB8D7F6), height: 1.4),
         ),
         actions: [
@@ -677,7 +685,7 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
               ),
               SizedBox(width: 8.w),
               Text(
-                'SECURE RESIDENT ACCESS',
+                'SECURE ${_role.label.toUpperCase()} ACCESS',
                 style: TextStyle(
                   color: const Color(0xFF34D9FF),
                   fontSize: 10.sp.clamp(10.0, 11.0),
@@ -802,7 +810,7 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
                                     ),
                                   ),
                                   child: Text(
-                                    'Resident Access',
+                                    '${_role.label} Access',
                                     style: TextStyle(
                                       color: const Color(0xFF88E8FF),
                                       fontSize: 11.sp.clamp(11.0, 12.0),
@@ -842,6 +850,38 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
                                   crossAxisAlignment:
                                       CrossAxisAlignment.stretch,
                                   children: [
+                                    if (widget.staffOtpVerifier != null) ...[
+                                      Row(
+                                        children: [
+                                          for (final role in SingleAppRole.values)
+                                            Expanded(
+                                              child: Padding(
+                                                padding: EdgeInsets.symmetric(horizontal: 3.w),
+                                                child: ChoiceChip(
+                                                  label: Text(role.label),
+                                                  selected: _role == role,
+                                                  onSelected: _isLoading ? null : (selected) {
+                                                    if (selected) setState(() {
+                                                      _role = role;
+                                                      _inlineError = null;
+                                                    });
+                                                  },
+                                                  showCheckmark: false,
+                                                  labelStyle: TextStyle(
+                                                    color: _role == role ? const Color(0xFF061B3B) : Colors.white,
+                                                    fontSize: 12.sp,
+                                                    fontWeight: FontWeight.w600,
+                                                  ),
+                                                  selectedColor: const Color(0xFF34D9FF),
+                                                  backgroundColor: const Color(0xFF081E40),
+                                                  side: const BorderSide(color: Color(0xFF1A5E96)),
+                                                ),
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                      SizedBox(height: 12.h),
+                                    ],
                                     Text(
                                       'Phone Number',
                                       style: TextStyle(
@@ -962,7 +1002,9 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
                                   SizedBox(width: 10.w),
                                   Expanded(
                                     child: Text(
-                                      'Your Resident account must already be created by your Community Admin.',
+                                      _role == SingleAppRole.resident
+                                          ? 'Your Resident account must already be created by your Community Admin.'
+                                          : 'Use the phone number registered for your ${_role.label} account.',
                                       style: TextStyle(
                                         color: const Color(0xFFE5F4FF),
                                         height: 1.4,
@@ -986,7 +1028,7 @@ class _SimpleLoginScreenState extends State<SimpleLoginScreen>
                               ),
                             ),
                           ),
-                          TextButton(
+                          if (_role == SingleAppRole.resident) TextButton(
                             onPressed: _isLoading
                                 ? null
                                 : () => _sendOtp(intent: ResidentAuthenticationIntent.accountDeletion),

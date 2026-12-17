@@ -179,6 +179,17 @@ import 'package:firebase_storage/firebase_storage.dart';
 //   }
 // }
 import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:admin_app/admin_app.dart' as admin_app;
+import 'package:admin_app/services/auth_service.dart' as admin_auth;
+import 'package:admin_app/services/admin_notification_router.dart';
+import 'package:security_app/main.dart' as security_app;
+import 'package:security_app/services/auth_service.dart' as security_auth;
+import 'package:security_app/services/security_notification_router.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'src/services/single_app_role.dart';
 
 import 'package:easy_localization/easy_localization.dart';
 import 'package:firebase_app_check/firebase_app_check.dart';
@@ -255,7 +266,7 @@ Future<void> main() async {
             ChangeNotifierProvider(create: (_) => LocalizationProvider()),
             ChangeNotifierProvider(create: (_) => TenantResolutionService()),
           ],
-          child: const MyApp(),
+          child: const SingleAppRoleHost(),
         ),
       ),
     ),
@@ -355,8 +366,206 @@ Future<void> _initializeResidentNotificationsSafely() async {
   }
 }
 
+/// A saved role is only a UI destination. Each existing app still checks
+/// verified phone identity, canonical profile, legal state and tenant access.
+class SingleAppRoleHost extends StatefulWidget {
+  const SingleAppRoleHost({super.key});
+
+  @override
+  State<SingleAppRoleHost> createState() => _SingleAppRoleHostState();
+}
+
+class _SingleAppRoleHostState extends State<SingleAppRoleHost> {
+  static const _roleKey = 'hominode_single_app_role';
+  static const _uidKey = 'hominode_single_app_role_uid';
+  SingleAppRole _role = SingleAppRole.resident;
+  String? _roleUid;
+  bool _ready = false;
+  StreamSubscription<User?>? _authSubscription;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_restore());
+  }
+
+  Future<void> _restore() async {
+    try {
+      final user = await FirebaseAuth.instance.authStateChanges().first;
+      final prefs = await SharedPreferences.getInstance();
+      if (user != null && prefs.getString(_uidKey) == user.uid) {
+        final saved = prefs.getString(_roleKey);
+        for (final role in SingleAppRole.values) {
+          if (role.name == saved) {
+            _role = role;
+            _roleUid = user.uid;
+          }
+        }
+      }
+      await _setNotificationRouter(_role);
+    } catch (_) {
+      _role = SingleAppRole.resident;
+      _roleUid = null;
+    }
+    if (!mounted) return;
+    _authSubscription = FirebaseAuth.instance.authStateChanges().listen((user) {
+      if (_role != SingleAppRole.resident && user?.uid != _roleUid) {
+        unawaited(_returnToLogin());
+      }
+    });
+    setState(() => _ready = true);
+  }
+
+  Future<void> _setNotificationRouter(SingleAppRole role) async {
+    if (_localPaymentEmulatorMode) return;
+    try {
+      switch (role) {
+        case SingleAppRole.resident:
+          await _initializeResidentNotificationsSafely();
+          break;
+        case SingleAppRole.admin:
+          await HominodePushNotifications.instance.initialize(
+            onAuthorizedTap: AdminNotificationRouter.handle,
+          ).timeout(const Duration(seconds: 5));
+          break;
+        case SingleAppRole.security:
+          await HominodePushNotifications.instance.initialize(
+            onAuthorizedTap: SecurityNotificationRouter.handle,
+          ).timeout(const Duration(seconds: 5));
+          break;
+      }
+    } catch (_) {
+      // Existing workspace authorization remains independent of push setup.
+    }
+  }
+
+  Future<void> _returnToLogin() async {
+    if (_role == SingleAppRole.resident) return;
+    _role = SingleAppRole.resident;
+    _roleUid = null;
+    if (mounted) setState(() {});
+    await _setNotificationRouter(SingleAppRole.resident);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_roleKey);
+    await prefs.remove(_uidKey);
+  }
+
+  Future<String?> _verifyStaff(
+    SingleAppRole role, String code, String? verificationId,
+  ) async {
+    if (verificationId == null || verificationId.isEmpty ||
+        role == SingleAppRole.resident) {
+      return 'Request a new OTP to continue.';
+    }
+    String? verifiedUid;
+    try {
+      if (role == SingleAppRole.admin) {
+        final result = await admin_auth.AuthService().verifyOtp(
+          verificationId: verificationId, smsCode: code,
+        );
+        if (!result.success) {
+          if (FirebaseAuth.instance.currentUser != null) {
+            await admin_auth.AuthService().signOut();
+          }
+          return result.message;
+        }
+        verifiedUid = result.user?.uid;
+      } else {
+        await security_auth.AuthService().verifyOtp(
+          verificationId: verificationId, smsCode: code,
+        );
+        verifiedUid = FirebaseAuth.instance.currentUser?.uid;
+      }
+      if (!mounted || verifiedUid == null ||
+          FirebaseAuth.instance.currentUser?.uid != verifiedUid) {
+        return 'Your session changed. Please sign in again.';
+      }
+      final prefs = await SharedPreferences.getInstance();
+      if (!await prefs.setString(_roleKey, role.name) ||
+          !await prefs.setString(_uidKey, verifiedUid)) {
+        throw StateError('Unable to save role.');
+      }
+      await _setNotificationRouter(role);
+      if (!mounted || FirebaseAuth.instance.currentUser?.uid != verifiedUid) {
+        return 'Your session changed. Please sign in again.';
+      }
+      setState(() {
+        _role = role;
+        _roleUid = verifiedUid;
+      });
+      return null;
+    } on security_auth.SecurityAuthException catch (error) {
+      if (FirebaseAuth.instance.currentUser != null) {
+        await security_auth.AuthService().logout();
+      }
+      return error.message;
+    } catch (_) {
+      if (FirebaseAuth.instance.currentUser != null) {
+        if (role == SingleAppRole.admin) {
+          await admin_auth.AuthService().signOut();
+        } else {
+          await security_auth.AuthService().logout();
+        }
+      }
+      return 'Unable to verify this account. Please try again.';
+    }
+  }
+
+  @override
+  void dispose() {
+    unawaited(_authSubscription?.cancel());
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_ready) return const MaterialApp(home: _ResidentLegalLoadingScreen());
+    switch (_role) {
+      case SingleAppRole.resident:
+        return MyApp(staffOtpVerifier: _verifyStaff);
+      case SingleAppRole.admin:
+        return EasyLocalization(
+          key: const ValueKey('admin-workspace'),
+          supportedLocales: const [
+            Locale('en'), Locale('ta'), Locale('hi'), Locale('es'), Locale('ar'),
+          ],
+          path: 'packages/admin_app/assets/translations',
+          fallbackLocale: const Locale('en'),
+          child: DefaultAssetBundle(
+            bundle: _RoleAssetBundle('admin_app'),
+            child: const admin_app.MyApp(),
+          ),
+        );
+      case SingleAppRole.security:
+        return DefaultAssetBundle(
+          bundle: _RoleAssetBundle('security_app'),
+          child: const security_app.SecurityApp(hostInitialized: true),
+        );
+    }
+  }
+}
+
+/// Package assets retain their original paths in the existing role modules.
+class _RoleAssetBundle extends CachingAssetBundle {
+  _RoleAssetBundle(this.package);
+  final String package;
+
+  @override
+  Future<ByteData> load(String key) async {
+    if (key.startsWith('assets/') || key.startsWith('lib/assets/')) {
+      try {
+        return await rootBundle.load('packages/$package/$key');
+      } on FlutterError {
+        // A shared host asset may intentionally be used by a role module.
+      }
+    }
+    return rootBundle.load(key);
+  }
+}
+
 class MyApp extends StatelessWidget {
-  const MyApp({super.key});
+  const MyApp({super.key, this.staffOtpVerifier});
+  final StaffOtpVerifier? staffOtpVerifier;
 
   @override
   Widget build(BuildContext context) {
@@ -432,7 +641,7 @@ class MyApp extends StatelessWidget {
 
               case '/login':
                 return MaterialPageRoute(
-                  builder: (context) => const SimpleLoginScreen(),
+                  builder: (context) => SimpleLoginScreen(staffOtpVerifier: staffOtpVerifier),
                 );
 
               case '/account-deletion-request':
@@ -481,7 +690,7 @@ class MyApp extends StatelessWidget {
 
               default:
                 return MaterialPageRoute(
-                  builder: (context) => const SimpleLoginScreen(),
+                  builder: (context) => SimpleLoginScreen(staffOtpVerifier: staffOtpVerifier),
                 );
             }
           },

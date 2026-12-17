@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../services/firebase_auth_service.dart';
 import '../services/resident_auth_routing.dart';
+import '../services/single_app_role.dart';
 import '../services/tenant_resolution_service.dart';
 
 /// OTP Screen with Single TextField Input
@@ -13,12 +14,16 @@ class VerifyOTPScreenSingleField extends StatefulWidget {
   final String? mobileNumber;
   final String? verificationId;
   final ResidentAuthenticationIntent intent;
+  final SingleAppRole role;
+  final StaffOtpVerifier? staffOtpVerifier;
 
   const VerifyOTPScreenSingleField({
     super.key,
     this.mobileNumber,
     this.verificationId,
     this.intent = ResidentAuthenticationIntent.login,
+    this.role = SingleAppRole.resident,
+    this.staffOtpVerifier,
   });
 
   @override
@@ -106,6 +111,19 @@ class _VerifyOTPScreenSingleFieldState extends State<VerifyOTPScreenSingleField>
     });
 
     try {
+      if (widget.role != SingleAppRole.resident) {
+        final verifier = widget.staffOtpVerifier;
+        final error = verifier == null
+            ? 'This role is unavailable.'
+            : await verifier(widget.role, _otp, _verificationId);
+        if (!mounted) return;
+        if (error != null) {
+          setState(() => _isLoading = false);
+          _showInlineError(error);
+        }
+        return;
+      }
+
       final result = await _authService.verifyOtp(
         smsCode: _otp,
         verificationId: _verificationId,
@@ -225,8 +243,10 @@ class _VerifyOTPScreenSingleFieldState extends State<VerifyOTPScreenSingleField>
           'Contact Admin',
           style: TextStyle(color: Colors.white),
         ),
-        content: const Text(
-          'Your Resident account is created and managed by your Community Admin. Contact your Community Admin if you cannot access your account.',
+        content: Text(
+          widget.role == SingleAppRole.resident
+              ? 'Your Resident account is created and managed by your Community Admin. Contact your Community Admin if you cannot access your account.'
+              : 'Contact your administrator if you cannot access your ${widget.role.label} account.',
           style: TextStyle(color: Color(0xFFB8D7F6), height: 1.4),
         ),
         actions: [
@@ -348,7 +368,7 @@ class _VerifyOTPScreenSingleFieldState extends State<VerifyOTPScreenSingleField>
                                     ),
                                   ),
                                   child: Text(
-                                    'Resident Access',
+                                    '${widget.role.label} Access',
                                     style: TextStyle(
                                       color: const Color(0xFF88E8FF),
                                       fontSize: 11.sp.clamp(11.0, 12.0),
@@ -468,7 +488,9 @@ class _VerifyOTPScreenSingleFieldState extends State<VerifyOTPScreenSingleField>
                                   SizedBox(width: 10.w),
                                   Expanded(
                                     child: Text(
-                                      'Your resident account access depends on your community profile status.',
+                                      widget.role == SingleAppRole.resident
+                                          ? 'Your resident account access depends on your community profile status.'
+                                          : 'Your ${widget.role.label} account access depends on your authorized profile status.',
                                       style: TextStyle(
                                         color: const Color(0xFFE5F4FF),
                                         height: 1.4,
@@ -758,7 +780,7 @@ class _VerifyOTPScreenSingleFieldState extends State<VerifyOTPScreenSingleField>
               ),
               SizedBox(width: 8.w),
               Text(
-                'SECURE RESIDENT ACCESS',
+                'SECURE ${widget.role.label.toUpperCase()} ACCESS',
                 style: TextStyle(
                   color: const Color(0xFF34D9FF),
                   fontSize: 10.sp.clamp(10.0, 11.0),

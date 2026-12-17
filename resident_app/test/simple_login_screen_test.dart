@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:resident_app/src/screens/simple_login_screen.dart';
 import 'package:resident_app/src/services/firebase_auth_service.dart';
+import 'package:resident_app/src/services/single_app_role.dart';
 
 class _FakePhoneAuthGateway implements ResidentPhoneAuthGateway {
   int sendCount = 0;
@@ -25,17 +27,39 @@ class _FakePhoneAuthGateway implements ResidentPhoneAuthGateway {
   }
 }
 
-Widget _app(_FakePhoneAuthGateway gateway) => ScreenUtilInit(
+Widget _app(_FakePhoneAuthGateway gateway, {StaffOtpVerifier? staffOtpVerifier}) => ScreenUtilInit(
   designSize: const Size(390, 844),
   builder: (_, __) => MaterialApp(
     home: SimpleLoginScreen(
       authGateway: gateway,
+      staffOtpVerifier: staffOtpVerifier,
       otpScreenBuilder: (_, __, intent) => Scaffold(body: Text('OTP started: $intent')),
     ),
   ),
 );
 
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+  testWidgets('common login offers three roles using one phone field', (tester) async {
+    final gateway = _FakePhoneAuthGateway();
+    await tester.pumpWidget(_app(gateway, staffOtpVerifier: (_, __, ___) async => null));
+    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsOneWidget);
+    for (final role in SingleAppRole.values) {
+      expect(find.widgetWithText(ChoiceChip, role.label), findsOneWidget);
+    }
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Admin'));
+    await tester.pumpAndSettle();
+    expect(find.text('Admin Access'), findsOneWidget);
+    expect(find.text('Request account deletion'), findsNothing);
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Security'));
+    await tester.pumpAndSettle();
+    expect(find.text('Security Access'), findsOneWidget);
+    expect(find.byType(TextField), findsOneWidget);
+    expect(gateway.sendCount, 0);
+  });
+
+
   testWidgets('Register link is not shown in active resident login', (
     tester,
   ) async {
