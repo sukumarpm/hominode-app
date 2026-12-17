@@ -34,6 +34,19 @@ void main() {
     expect(result, CommunityWallAccessStatus.featureUnavailable);
   });
 
+  test('resident without an active Community Wall entitlement cannot enter the Wall', () {
+    expect(
+      CommunityWallEntitlementPolicy.evaluate(
+        _entitlement(
+          planId: 'essential',
+          enabled: true,
+          status: HominodeSubscriptionStatus.expired,
+        ),
+      ),
+      isNot(CommunityWallAccessStatus.allowed),
+    );
+  });
+
   test('missing entitlement remains blocked', () {
     expect(
       CommunityWallEntitlementPolicy.evaluate(null),

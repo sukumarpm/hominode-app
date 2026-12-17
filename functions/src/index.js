@@ -673,11 +673,20 @@ exports.checkoutVisitors = securityWorkflowCallable(
   checkoutVisitorsCore,
   "Visitor checkout could not be confirmed."
 );
+// Creation and decision events share the same transactional delivery claim.
+exports.dispatchVisitorApprovalRequestNotification = onDocumentCreated({
+  region: REGION,
+  document: "visitors/{visitorId}",
+  retry: true,
+  timeoutSeconds: 120,
+}, (event) => dispatchVisitorDecisionCore({
+  db: getFirestore(), messaging: getMessaging(), event,
+}));
 exports.dispatchVisitorDecisionNotification = onDocumentUpdated({
   region: REGION,
   document: "visitors/{visitorId}",
-  // Delivery retries are bounded inside the handler. Replaying this event can
-  // resend a push accepted by FCM before the Firestore delivery marker updates.
+  // Preserve the existing update-trigger retry policy. Device retries remain
+  // bounded inside the handler; its shared claim suppresses duplicate events.
   retry: false,
   timeoutSeconds: 120,
 }, (event) => dispatchVisitorDecisionCore({

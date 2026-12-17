@@ -1,4 +1,3 @@
-const crypto = require("node:crypto");
 const {FieldValue} = require("firebase-admin/firestore");
 const {
   notificationAudienceKey,
@@ -27,6 +26,16 @@ const INVALID_TOKEN_CODES = new Set([
 const wait = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 function eventForTransition(before = {}, after = {}) {
+  const policy = after.visitorPolicySnapshot;
+  const requiresApproval = policy?.enforced === true && (policy.emergency === true ||
+    policy.approvalMode === 'all_approval_required' ||
+    (policy.approvalMode === 'tenant_approval_required' && policy.residentType === 'tenant'));
+  if (Object.keys(before).length === 0 && requiresApproval &&
+      after.authorizationManaged === true && after.authorizationState === 'pending_admin' &&
+      after.status === 'expected' && after.isApproved === false && after.createdAt != null &&
+      after.actualArrival == null && after.departure == null) {
+    return {eventType:'visitor_approval_requested', actorUid:after.hostUserId || after.residentId, eventAt:after.createdAt};
+  }
   if (after.status === "approved" && before.status !== "approved" &&
       after.isApproved === true && after.approvedBy && after.approvedAt != null) {
     return {eventType: "visitor_approved", actorUid: after.approvedBy, eventAt: after.approvedAt};
@@ -70,8 +79,9 @@ function safeReason(value) {
 }
 
 function eventCopy(eventType, visitorName, reason) {
-  const name = String(visitorName || "Your visitor").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 120) || "Your visitor";
+  const name = safeReason(visitorName || "Your visitor").slice(0, 120) || "Your visitor";
   switch (eventType) {
+    case "visitor_approval_requested": return {title:"Visitor approval requested", message:`${name}'s visit request needs Admin approval.`};
     case "visitor_approved": return {title: "Visitor approved", message: `${name} was approved to visit.`};
     case "visitor_rejected": return {title: "Visitor rejected", message: `${name}'s visit request was rejected.`};
     case "visitor_checked_in": return {title: "Visitor checked in", message: `${name} checked in.`};
@@ -82,12 +92,6 @@ function eventCopy(eventType, visitorName, reason) {
     case "visitor_checked_out": return {title: "Visitor checked out", message: `${name} checked out.`};
     default: return null;
   }
-}
-
-function timestampString(value) {
-  if (value && typeof value.toDate === "function") return value.toDate().toISOString();
-  if (value instanceof Date) return value.toISOString();
-  return "";
 }
 
 async function sendTokenBatch({messaging, tokens, message, waitForRetry}) {
@@ -125,79 +129,109 @@ async function sendTokenBatch({messaging, tokens, message, waitForRetry}) {
 
 async function dispatchVisitorDecisionCore({db, messaging, event, waitForRetry = wait}) {
   const before = event.data?.before?.data() || {};
-  const after = event.data?.after?.data() || {};
+  // The creation trigger passes a DocumentSnapshot; the existing update trigger
+  // passes a Change. Both feed the same delivery records and dispatcher.
+  const after = event.data?.after?.data() || event.data?.data?.() || {};
   const transition = eventForTransition(before, after);
   const hostUserId = after.hostUserId || after.residentId;
   if (!transition || !after.communityId || !hostUserId ||
       (after.hostUserId && after.residentId && after.hostUserId !== after.residentId) ||
       (before.communityId && before.communityId !== after.communityId) ||
-      (before.hostUserId && before.hostUserId !== hostUserId)) {
+      (before.hostUserId && before.hostUserId !== hostUserId) ||
+      (before.residentId && before.residentId !== hostUserId)) {
     return {ignored: true};
   }
-
   const visitorId = event.params.visitorId;
-  const eventId = visitorNotificationId(visitorId, transition.eventType, hostUserId);
+  if (transition.eventType !== 'visitor_approval_requested') {
+    return dispatchToRecipient({db, messaging, waitForRetry, after, transition,
+      visitorId, recipientUid:hostUserId, role:'resident'});
+  }
+  // A request is addressed to canonical Community Admin UIDs, never adminId,
+  // phone-number aliases, device owners, or Super Admin accounts.
+  try {
+    await requireCanonicalRecipient(db, {recipientUid:hostUserId,
+      communityId:after.communityId, role:'resident', appId:'resident'});
+    await requireActiveCommunity(db, after.communityId);
+  } catch (error) {
+    if (error.code !== 'failed-precondition') throw error;
+    return {ignored:true, recipientUnavailable:true};
+  }
+  const admins = await db.collection('admins')
+    .where('authorizedCommunityIds', 'array-contains', after.communityId).get();
+  const recipients = admins.docs.filter(doc => {
+    const admin = doc.data();
+    return admin.uid === doc.id && admin.role === 'admin' && admin.isActive === true;
+  });
+  const deliveries = await Promise.all(recipients.map(doc => dispatchToRecipient({
+    db, messaging, waitForRetry, after, transition, visitorId,
+    recipientUid:doc.id, role:'admin',
+  })));
+  return {eventType:transition.eventType, recipients:recipients.length, deliveries};
+}
+
+async function dispatchToRecipient({db, messaging, waitForRetry, after, transition,
+  visitorId, recipientUid, role}) {
+  const eventId = visitorNotificationId(visitorId, transition.eventType, recipientUid);
   const deliveryRef = db.collection(DELIVERY_COLLECTION).doc(eventId);
   const notificationRef = db.collection(NOTIFICATION_COLLECTION).doc(eventId);
   const copy = eventCopy(transition.eventType, after.visitorName, transition.reason);
   let eligible = false;
   try {
     await requireCanonicalRecipient(db, {
-      recipientUid: hostUserId, communityId: after.communityId,
-      role: "resident", appId: "resident",
+      recipientUid, communityId: after.communityId, role, appId:role,
     });
     await requireActiveCommunity(db, after.communityId);
     eligible = true;
-  } catch (_) {
-    // Do not persist or send a visitor notification to an inactive or mismatched host.
+  } catch (error) {
+    if (error.code !== 'failed-precondition') throw error;
+    // Do not persist or send to an inactive or mismatched canonical recipient.
   }
   if (!eligible) return {ignored: true, recipientUnavailable: true};
 
   const data = {
     visitorId,
-    visitorName: String(after.visitorName || "Your visitor").slice(0, 120),
+    visitorName: safeReason(after.visitorName || "Your visitor").slice(0, 120),
     status: after.status || "",
     actorUid: transition.actorUid,
     eventAt: transition.eventAt || null,
     ...(transition.verificationMethod ? {verificationMethod: transition.verificationMethod} : {}),
     ...(transition.reason ? {reason: transition.reason} : {}),
   };
-  let claimed = false;
-  await db.runTransaction(async (transaction) => {
+  const claimed = await db.runTransaction(async (transaction) => {
     const existing = await transaction.get(deliveryRef);
-    if (existing.exists) return;
+    if (existing.exists) return false;
     transaction.create(deliveryRef, {
-      visitorId, recipientUid: hostUserId, communityId: after.communityId,
+      visitorId, recipientUid, communityId: after.communityId,
       eventType: transition.eventType, actorUid: transition.actorUid,
       eventAt: transition.eventAt || null, deliveryStatus: "sending",
       createdAt: FieldValue.serverTimestamp(),
     });
     transaction.create(notificationRef, {
-      communityId: after.communityId, recipientId: hostUserId,
-      audience: "resident", role: "resident", appId: "resident",
+      communityId: after.communityId, recipientId: recipientUid,
+      audience: role, role, appId: role,
       title: copy.title, message: copy.message,
       type: "visitor", eventType: transition.eventType, data,
-      priority: "normal", sourceEntityId: visitorId,
+      priority: "medium", sourceEntityId: visitorId,
       createdBy: transition.actorUid, actorUid: transition.actorUid,
       eventAt: transition.eventAt || null,
       isRead: false, deliveryStatus: "pending",
       createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),
     });
-    claimed = true;
+    return true;
   });
   if (!claimed) return {duplicate: true};
 
   try {
     const devices = await db.collection("notificationDevices")
       .where("audienceKey", "==", notificationAudienceKey({
-        appId: "resident", role: "resident", communityId: after.communityId, uid: hostUserId,
+        appId: role, role, communityId: after.communityId, uid: recipientUid,
       })).get();
     const tokenDevices = new Map();
     for (const doc of devices.docs) {
       const device = doc.data();
-      if (device.active === true && device.uid === hostUserId &&
-          device.communityId === after.communityId && device.appId === "resident" &&
-          device.role === "resident" && typeof device.token === "string") {
+      if (device.active === true && device.uid === recipientUid &&
+          device.communityId === after.communityId && device.appId === role &&
+          device.role === role && typeof device.token === "string") {
         if (!tokenDevices.has(device.token)) tokenDevices.set(device.token, []);
         tokenDevices.get(device.token).push(doc);
       }
@@ -212,9 +246,7 @@ async function dispatchVisitorDecisionCore({db, messaging, event, waitForRetry =
         const batchTokens = tokens.slice(index, index + 500);
         const pushData = {
           type: "notification", entityId: eventId, communityId: after.communityId,
-          eventType: transition.eventType, visitorId,
-          visitorName: data.visitorName, status: data.status,
-          actorUid: transition.actorUid, eventAt: timestampString(transition.eventAt),
+          eventType: transition.eventType,
         };
         const result = await sendTokenBatch({
           messaging, tokens: batchTokens, waitForRetry,

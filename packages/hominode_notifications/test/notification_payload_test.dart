@@ -57,6 +57,33 @@ void main() {
     },
   );
 
+  test(
+    'accepts visitor request and decision pushes using the existing envelope',
+    () {
+      for (final event in [
+        'visitor_approval_requested',
+        'visitor_approved',
+        'visitor_rejected',
+      ]) {
+        final payload = HominodeNotificationPayload.tryParse({
+          'type': 'notification',
+          'entityId': 'private-inbox-id',
+          'communityId': 'community-1',
+          'eventType': event,
+        });
+        expect(payload, isNotNull);
+        expect(payload!.eventType, event);
+        expect(
+          HominodeNotificationPayload.tryParse({
+            ...payload.toJson(),
+            'visitorId': 'legacy-extra-field',
+          }),
+          isNull,
+        );
+      }
+    },
+  );
+
   test('rejects unsupported notification types', () {
     expect(
       HominodeNotificationPayload.tryParse({

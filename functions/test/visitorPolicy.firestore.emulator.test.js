@@ -1379,3 +1379,40 @@ test('enforcement toggle OFF restores baseline for pending visits without revivi
   await assertAccessDenied(accessAt(f, expired.visitorId, await f.secret(expired.visitorId), Date.now()));
   await assert.rejects(f.verify({qrToken: 'Z'.repeat(43)}));
 });
+
+test('pending owner invitations follow relaxed approval requirements across private and gate paths', {skip: !enabled}, async () => {
+  const f = await fixture({mode: 'all_approval_required'});
+  const invitations = [];
+  for (const path of ['qr', 'manual', 'transition']) {
+    const issued = await f.create();
+    const secret = await f.secret(issued.visitorId);
+    assert.equal((await f.get(issued.visitorId)).authorizationState, 'pending_admin');
+    await assertAccessDenied(accessAt(f, issued.visitorId, secret, Date.now()), 'failed-precondition');
+    invitations.push({path, visitorId: issued.visitorId, secret});
+  }
+  await f.configure(policy({approvalMode: 'tenant_approval_required'}), 1);
+  for (const {path, visitorId, secret} of invitations) {
+    const access = accessAt(f, visitorId, secret, Date.now());
+    assert.equal((await access.retrieve()).qrToken, secret.qrToken);
+    assert.equal((await access.resolve()).visitorId, visitorId);
+    // Retrieval confirms availability without rewriting the historical state.
+    assert.equal((await f.get(visitorId)).authorizationState, 'pending_admin');
+    assert.equal((await access[path]()).status, 'inside');
+  }
+});
+
+test('pending invitations recover at emergency expiry without a visitor or community rewrite', {skip: !enabled}, async () => {
+  const f = await fixture();
+  const startAt = Date.now() - 1000, endAt = Date.now() + 3600000;
+  await f.configure(policy({emergency: {startAt, endAt}}), 1);
+  const issued = await f.create({expectedArrival: endAt});
+  const secret = await f.secret(issued.visitorId);
+  const before = await f.get(issued.visitorId);
+  assert.equal(before.authorizationState, 'pending_admin');
+  await assertAccessDenied(accessAt(f, issued.visitorId, secret, endAt - 1), 'failed-precondition');
+  const access = accessAt(f, issued.visitorId, secret, endAt);
+  assert.equal((await access.retrieve()).qrToken, secret.qrToken);
+  assert.equal((await access.resolve()).visitorId, issued.visitorId);
+  assert.deepEqual(await f.get(issued.visitorId), before);
+  assert.equal((await access.manual()).currentStatus, 'inside');
+});
