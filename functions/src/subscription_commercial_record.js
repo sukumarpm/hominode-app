@@ -73,4 +73,23 @@ function commercialPaymentState(record, nowMs = Date.now()) {
     restrictNewPaidFacilityBookings: overdue};
 }
 
-module.exports = {buildCommercialRecord, commercialPaymentState, addIndiaMonths};
+// The frozen Super Admin contract is the only authority for payment schedule,
+// scheduled amounts and installment identities. Never derive these from client input.
+function assignedPaymentSchedule(record) {
+  const price = record?.price;
+  const schedule = price?.paymentSchedule;
+  const count = record?.planId === "promotional" ? 0 :
+    schedule === "yearly" ? 1 : schedule === "half-yearly" ? 2 : -1;
+  if (count < 0 || (count === 0 && schedule !== "none") ||
+      !Array.isArray(price?.installmentsMinor) || price.installmentsMinor.length !== count ||
+      !Array.isArray(record.obligations) || record.obligations.length !== count ||
+      !Number.isSafeInteger(price.totalMinor) || price.totalMinor < 0 ||
+      !price.installmentsMinor.every(n => Number.isSafeInteger(n) && n >= 0) ||
+      price.installmentsMinor.reduce((sum,n) => sum+n,0) !== price.totalMinor ||
+      !price.installmentsMinor.every((amount,i) => record.obligations.filter(o =>
+        o.installment === i+1 && o.amountMinor === amount).length === 1))
+    throw new TypeError("Stored subscription payment schedule is inconsistent. Contact Hominode support.");
+  return schedule;
+}
+
+module.exports = {buildCommercialRecord, commercialPaymentState, addIndiaMonths, assignedPaymentSchedule};
