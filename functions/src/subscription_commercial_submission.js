@@ -6,6 +6,7 @@ const {RegistrationError, verifiedPhoneAuth} = require("./register_resident");
 const {normalizeCommunityId} = require("./tenant_management");
 const {sendCanonicalNotification} = require("./notifications");
 const {assignedPaymentSchedule} = require("./subscription_commercial_record");
+const {paymentContract,pendingConversion}=require("./subscription_promotional_conversion");
 
 const fail = (code, message) => { throw new RegistrationError(code, message); };
 const hash = value => createHash("sha256").update(value).digest("hex");
@@ -118,8 +119,10 @@ async function submitCommercialSubscriptionPaymentCore({db, auth, data, messagin
         input.method === "bank_transfer" && config.bank?.enabled !== true) {
       fail("failed-precondition", "This subscription payment method is not currently enabled.");
     }
-    const record = subscription.data();
-    if (!subscription.exists || record?.schemaVersion !== 2 || record.planId === "promotional" ||
+    const root = subscription.data();
+    const record = paymentContract(root);
+    if (pendingConversion(root) && input.installment !== 1) fail("failed-precondition", "Only the first payment is accepted before conversion activates.");
+    if (!subscription.exists || record?.schemaVersion !== 2 ||
         record.startsAtMs !== input.contractStartsAtMs || !Array.isArray(record.obligations)) {
       fail("failed-precondition", "The specified paid subscription contract is not current.");
     }
