@@ -2,7 +2,7 @@
 
 const {RegistrationError, verifiedPhoneAuth} = require("./register_resident");
 const {normalizeCommunityId} = require("./tenant_management");
-const {commercialPaymentState} = require("./subscription_commercial_record");
+const {commercialPaymentState, assignedPaymentSchedule} = require("./subscription_commercial_record");
 
 async function getAdminCommercialSubscriptionPaymentContextCore({db, auth, data}) {
   const {uid, phoneNumber} = verifiedPhoneAuth(auth);
@@ -32,6 +32,9 @@ async function getAdminCommercialSubscriptionPaymentContextCore({db, auth, data}
     throw new RegistrationError("failed-precondition", "A paid commercial subscription is required.");
   }
   const record = subscriptionSnap.data();
+  let paymentSchedule;
+  try { paymentSchedule = assignedPaymentSchedule(record); }
+  catch (e) { throw new RegistrationError("failed-precondition", e.message); }
   const payment = commercialPaymentState(record);
   const obligations = payment.obligations.map(state => {
     const raw = record.obligations.find(item => item.installment === state.installment);
@@ -42,7 +45,7 @@ async function getAdminCommercialSubscriptionPaymentContextCore({db, auth, data}
   return {
     communityId, communityName: community.name || community.communityName || communityId,
     planId: record.planId, contractStartsAtMs: record.startsAtMs, contractEndsAtMs: record.endsAtMs,
-    totalAmountMinor: record.price.totalMinor, obligations,
+    paymentSchedule, totalAmountMinor: record.price.totalMinor, obligations,
     upi: config.upi?.enabled ? {enabled: true, vpa: config.upi.vpa, payeeName: config.upi.payeeName} : {enabled: false},
     bank: config.bank?.enabled ? {
       enabled: true, accountHolderName: config.bank.accountHolderName, bankName: config.bank.bankName,
