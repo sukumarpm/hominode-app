@@ -151,8 +151,20 @@ test("Super Admin review is idempotent, rejection preserves balance, approval cr
   const pdf=files.get(result.receipt.storagePath).toString("ascii");
   assert.ok(pdf.startsWith("%PDF-1.4"));
   assert.ok(pdf.includes("HOM-00000001"));
+  for (const marker of ["/Subtype /Image", "/Logo Do", "Green Wave", "Hominode Premium", "01 Jan 2027", "AMOUNT RECEIVED", "INR 3,000.00", "INR 7,788.00", "QA-REF-002", "CONTRACT PAYMENT SUMMARY"]) {
+    assert.ok(pdf.includes(marker), "Receipt must contain " + marker);
+  }
   const read=uid=>receipt({db:f.db,auth:auth(uid),data:{submissionId:second.submissionId}});
   assert.equal(Buffer.from((await read("admin")).contentBase64,"base64").toString("ascii"),pdf);
+  // A later change to community details must not change the original receipt snapshot.
+  f.docs.get("communities/"+communityId).name="Renamed community";
+  assert.equal(Buffer.from((await read("admin")).contentBase64,"base64").toString("ascii"),pdf);
+  // Old stored receipt files remain untouched; authorized downloads use the saved snapshot.
+  const oldPdf=Buffer.from("%PDF-1.4 old layout");
+  files.set(result.receipt.storagePath,oldPdf);
+  assert.equal(Buffer.from((await read("sa")).contentBase64,"base64").toString("ascii"),pdf);
+  assert.deepEqual(files.get(result.receipt.storagePath),oldPdf);
+  assert.equal(f.record().obligations[0].verifiedPaidMinor,300000);
   await assert.rejects(read("other"),{code:"permission-denied"});
 });
 
