@@ -72,3 +72,23 @@ test("non-Super Admin, inactive, unauthenticated and invalid requests cannot rea
   await assert.rejects(getReport({db:f.db,auth,data:{communityId:"GREEN-WAVE"}}),{code:"invalid-argument"});
   assert.deepEqual(f.reads,[]);
 });
+
+test("scheduled Promotional conversion exposes only initial payable obligation separately from current free contract",async()=>{
+  const f=fixture();
+  const original=f.db.collection;
+  const effective=Date.parse("2027-03-17T00:00:00+05:30");
+  const free=contract("FREE","promotional","none");
+  free.conversion={state:"scheduled",effectiveAtMs:effective,contract:buildCommercialRecord({
+    planId:"premium",startsAtMs:effective,paymentSchedule:"half-yearly"
+  },pricing)};
+  f.db.collection=name=>name==="subscriptions"?{async get(){return {docs:[{id:"FREE",data:()=>free}]};}}:original(name);
+  const result=await getReport({db:f.db,auth,data:{},now:()=>now});
+  const current=result.rows.find(r=>r.communityId==="FREE");
+  assert.equal(current.planId,"promotional");
+  assert.equal(current.totalMinor,0);
+  assert.equal(current.conversionPlanId,"premium");
+  assert.equal(result.conversionDues.length,1);
+  assert.equal(result.conversionDues[0].status,"conversion_scheduled");
+  assert.equal(result.conversionDues[0].obligations.length,1);
+  assert.equal(result.conversionDues[0].obligations[0].dueAtMs,effective);
+});
