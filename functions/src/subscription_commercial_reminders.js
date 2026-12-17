@@ -5,6 +5,7 @@ const {createHash} = require("node:crypto");
 const {RegistrationError, verifiedPhoneAuth} = require("./register_resident");
 const {normalizeCommunityId} = require("./tenant_management");
 const {resolvePaymentObligation} = require("./subscription_commercial_plans");
+const {paymentContract,pendingConversion,activateScheduledConversionIfReady}=require("./subscription_promotional_conversion");
 const {sendCanonicalNotification} = require("./notifications");
 
 const fail = (code, message) => { throw new RegistrationError(code, message); };
@@ -127,9 +128,16 @@ async function runCommercialSubscriptionRemindersCore({db, messaging, now = Date
     if (page.empty) break;
     for (const doc of page.docs) {
       summary.scanned++;
-      const record = doc.data();
-      if (!Array.isArray(record.obligations) || record.planId === "promotional") continue;
+      const root = doc.data();
+      const conversion=pendingConversion(root);
+      if(conversion && nowMs>=conversion.effectiveAtMs) {
+        try {if(await activateScheduledConversionIfReady({db,ref:doc.ref,nowMs}))continue;}
+        catch(error){summary.errors++;logger.error?.("Promotional conversion activation failed",{communityId:doc.id,code:error?.code||"unknown"});continue;}
+      }
+      const record = paymentContract(root);
+      if (!Array.isArray(record?.obligations)) continue;
       for (const obligation of record.obligations) {
+        if(conversion&&obligation.installment!==1)continue;
         try {
           const dueAtMs = obligation.extendedDueAtMs ?? obligation.originalDueAtMs;
           if (!Number.isSafeInteger(dueAtMs) || !Number.isSafeInteger(obligation.amountMinor) ||
@@ -145,8 +153,11 @@ async function runCommercialSubscriptionRemindersCore({db, messaging, now = Date
             obligation.installment, dueAtMs, stage].join("|"));
           const changed = await db.runTransaction(async tx => {
             const fresh = await tx.get(doc.ref);
-            const current = fresh.data();
-            if (!fresh.exists || current?.schemaVersion !== 2 || current.startsAtMs !== record.startsAtMs) return false;
+            const freshRoot = fresh.data();
+            const current = paymentContract(freshRoot);
+            const freshConversion = pendingConversion(freshRoot);
+            if (!fresh.exists || current?.schemaVersion !== 2 || current.startsAtMs !== record.startsAtMs ||
+                Boolean(freshConversion)!==Boolean(conversion)) return false;
             const rows = current.obligations.map(o => {
               if (o.installment !== obligation.installment) return o;
               const currentDue = o.extendedDueAtMs ?? o.originalDueAtMs;
@@ -157,7 +168,8 @@ async function runCommercialSubscriptionRemindersCore({db, messaging, now = Date
                 sentReminderStages: [...new Set([...currentStages, ...state.skippedReminderStages, stage])].sort()};
             });
             if (rows.every((o, i) => o === current.obligations[i])) return false;
-            tx.update(doc.ref, {obligations: rows, updatedAt: FieldValue.serverTimestamp()});
+            if(freshConversion)tx.update(doc.ref,{conversion:{...freshConversion,contract:{...current,obligations:rows}},updatedAt:FieldValue.serverTimestamp()});
+            else tx.update(doc.ref, {obligations: rows, updatedAt: FieldValue.serverTimestamp()});
             tx.create(db.collection("subscriptionEvents").doc(eventId), {
               communityId: doc.id, subscriptionId: doc.id, type: "commercial_payment_reminder_sent",
               schemaVersion: 2, contractStartsAtMs: record.startsAtMs,
@@ -185,4 +197,4 @@ async function runCommercialSubscriptionRemindersCore({db, messaging, now = Date
   return summary;
 }
 
-module.exports = {extendCommercialSubscriptionDeadlineCore, runCommercialSubscriptionRemindersCore};
+module.exports = {extendCommercialSubscriptionDeadlineCore, runCommercialSubscriptionRemindersCore,notifyCommunityAdmins};
