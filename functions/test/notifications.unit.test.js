@@ -469,3 +469,27 @@ test("trusted web apps cannot register another role or grant Resident web Admin 
   }), {code: "permission-denied"});
   assert.equal([...db.values.keys()].some(key => key.startsWith("notificationDevices/")), false);
 });
+
+test("Single App: staff notifications keep canonical role, tenant and physical app ownership", async () => {
+  const db = fakeDb({
+    "admins/admin-a": activeAdmin,
+    "securityStaff/security-a": {uid:"security-a", role:"security", isActive:true, communityId:"COMMUNITY_A"},
+    "users/resident-a": activeResident,
+    "communities/COMMUNITY_A": activeCommunity,
+  });
+  const app = {appId: RESIDENT_ANDROID};
+  const data = {installationId:"installation_123456", token:"token_12345678901234567890", selectedCommunityId:"COMMUNITY_A"};
+  const admin = await registerNotificationDeviceCore({db, auth:phoneAuth("admin-a"), app, data:{...data, workspaceRole:"admin"}});
+  const stored = db.values.get(`notificationDevices/${admin.deviceId}`);
+  assert.equal(stored.firebaseAppId, RESIDENT_ANDROID);
+  assert.equal(stored.audienceKey, "admin|admin|COMMUNITY_A|admin-a");
+  await assert.rejects(registerNotificationDeviceCore({db, auth:phoneAuth("resident-a"), app, data:{...data, workspaceRole:"admin"}}), {code:"permission-denied"});
+  await assert.rejects(registerNotificationDeviceCore({db, auth:phoneAuth("admin-a"), app, data:{...data, selectedCommunityId:"OTHER", workspaceRole:"admin"}}), {code:"failed-precondition"});
+  const wrong = await unregisterNotificationDeviceCore({db, auth:phoneAuth("admin-a"), app, data:{installationId:data.installationId}});
+  assert.equal(wrong.removed, false);
+  assert.ok(db.values.has(`notificationDevices/${admin.deviceId}`));
+  const removed = await unregisterNotificationDeviceCore({db, auth:phoneAuth("admin-a"), app, data:{installationId:data.installationId, workspaceRole:"admin"}});
+  assert.equal(removed.removed, true);
+  const security = await registerNotificationDeviceCore({db, auth:phoneAuth("security-a"), app, data:{...data, workspaceRole:"security"}});
+  assert.equal(db.values.get(`notificationDevices/${security.deviceId}`).audienceKey, "security|security|COMMUNITY_A|security-a");
+});

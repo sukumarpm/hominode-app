@@ -76,6 +76,7 @@ class CommunityLocationService implements CommunityLocationGateway {
       final response = await _functions
           .httpsCallable('searchCommunityLocations')
           .call({
+            'workspaceRole': 'admin',
             'query': cleaned,
             'sessionToken': sessionToken,
             if (countryCode != null) 'countryCode': countryCode,
@@ -111,7 +112,7 @@ class CommunityLocationService implements CommunityLocationGateway {
     try {
       final response = await _functions
           .httpsCallable('resolveCommunityLocationPlace')
-          .call({'placeId': placeId, 'sessionToken': sessionToken});
+          .call({'placeId': placeId, 'sessionToken': sessionToken, 'workspaceRole': 'admin'});
       final data = response.data;
       final value = data is Map ? data['result'] : null;
       if (value is! Map) throw const FormatException();
@@ -141,7 +142,7 @@ class CommunityLocationService implements CommunityLocationGateway {
     try {
       final response = await _functions
           .httpsCallable('reverseGeocodeCommunityLocation')
-          .call({'latitude': latitude, 'longitude': longitude});
+          .call({'latitude': latitude, 'longitude': longitude, 'workspaceRole': 'admin'});
       final data = response.data;
       final value = data is Map ? data['result'] : null;
       if (value == null) return null;

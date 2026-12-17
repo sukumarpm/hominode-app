@@ -104,3 +104,21 @@ test("an account present in both staff role collections cannot authorize either 
   });
   await assert.rejects(f.register(id(21)),{code:"permission-denied"});
 });
+
+test("Single App: unified staff installations use existing role-specific limits and revocation", {skip:!enabled}, async () => {
+  const f = await fixture("essential", {maxAdminMobileDevices:1, maxSecurityMobileDevices:1});
+  const app = appFor("resident", "ios");
+  const register = (role, auth, n) => authorizeMobileInstallationCore({db,auth,app,data:{
+    installationId:id(n),selectedCommunityId:f.communityId,workspaceRole:role,
+  }});
+  const first = await register("admin",f.admin,51);
+  assert.equal(first.used,1);
+  assert.equal((await register("admin",f.admin,51)).installationKey,first.installationKey);
+  await assert.rejects(f.register(id(52)),{code:"resource-exhausted"});
+  await assert.rejects(register("admin",f.security,51),{code:"permission-denied"});
+  assert.equal((await register("security",f.security,51)).used,1);
+  await assert.rejects(register("security",f.security,52),{code:"resource-exhausted"});
+  await f.revoke(first.installationKey);
+  await assert.rejects(register("admin",f.admin,51),{code:"permission-denied"});
+  assert.equal((await register("admin",f.admin,52)).used,1);
+});

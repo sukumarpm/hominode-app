@@ -144,12 +144,15 @@ class HominodePushNotifications {
   final RetryableInitialization _initialization = RetryableInitialization();
   bool _active = false;
   Future<Map<String, dynamic>> Function()? _registrationPreferences;
+  String? _workspaceRole;
 
   Future<void> initialize({
     required HominodeNotificationTapHandler onAuthorizedTap,
     Future<Map<String, dynamic>> Function()? registrationPreferences,
+    String? workspaceRole,
   }) async {
     _registrationPreferences = registrationPreferences;
+    _workspaceRole = workspaceRole;
     _tapHandler = onAuthorizedTap;
     await _initialization.run(
       _initialize,
@@ -320,14 +323,16 @@ class HominodePushNotifications {
     if (!_active || _auth.currentUser == null) return;
     try {
       final uid = _auth.currentUser?.uid;
+      final workspaceRole = _workspaceRole;
       final installationId = await _installationId();
       final preferences = await _registrationPreferences?.call();
-      if (_auth.currentUser?.uid != uid) {
+      if (!_active || _auth.currentUser?.uid != uid || _workspaceRole != workspaceRole) {
         throw StateError('Notification session changed.');
       }
       final data = <String, dynamic>{
         'token': token,
         'installationId': installationId,
+        if (workspaceRole != null) 'workspaceRole': workspaceRole,
         if (preferences != null) 'eventPreferences': preferences,
       };
       final selectedCommunityId = _selectedCommunityId;
@@ -345,6 +350,7 @@ class HominodePushNotifications {
   Future<void> deactivateForLogout() async {
     _active = false;
     _pendingTap = null;
+    final workspaceRole = _workspaceRole;
 
     try {
       final user = _auth.currentUser;
@@ -369,6 +375,7 @@ class HominodePushNotifications {
 
         await _functions.httpsCallable('unregisterNotificationDevice').call({
           'installationId': await _installationId(),
+          if (workspaceRole != null) 'workspaceRole': workspaceRole,
         });
       }
     } catch (error, stackTrace) {

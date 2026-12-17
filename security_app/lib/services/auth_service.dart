@@ -85,6 +85,7 @@ Future<void> _authorizeSecurityInstallation(String communityId) async {
       .httpsCallable('authorizeMobileInstallation').call({
     'installationId': id,
     'selectedCommunityId': communityId,
+    'workspaceRole': 'security',
   });
   if ((result.data as Map)['authorized'] != true) {
     throw const SecurityAuthException('installation-denied', 'Mobile installation is not authorized.');

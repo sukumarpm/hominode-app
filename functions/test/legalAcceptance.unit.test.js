@@ -246,3 +246,18 @@ test("Resident web legal acceptance rejects missing, mismatched, inactive and wr
   }), {code: "permission-denied"});
   assert.equal(db.values.get("users/a").legalAcceptance, undefined);
 });
+
+test("Single App: legal acceptance updates only the selected authorized canonical profile", async () => {
+  const uid = "multi-a";
+  const db = fakeDb({
+    [`users/${uid}`]: {uid,role:"resident",isActive:true,approvalStatus:"approved"},
+    [`admins/${uid}`]: {uid,role:"admin",isActive:true},
+  });
+  const args = {db, auth:{uid}, app:{appId:APP_IDS.resident}};
+  await acceptCurrentLegalTermsCore({...args, data:{...displayedVersions,workspaceRole:"admin"}});
+  assert.ok(db.values.get(`admins/${uid}`).legalAcceptance.acceptedAt);
+  assert.equal(db.values.get(`users/${uid}`).legalAcceptance,undefined);
+  await assert.rejects(acceptCurrentLegalTermsCore({...args, data:{...displayedVersions,workspaceRole:"security"}}), {code:"permission-denied"});
+  await acceptCurrentLegalTermsCore({...args, data:displayedVersions});
+  assert.ok(db.values.get(`users/${uid}`).legalAcceptance.acceptedAt);
+});

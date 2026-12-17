@@ -157,8 +157,8 @@ const {
   registerNotificationDeviceCore,
   unregisterNotificationDeviceCore,
   sendNotificationCore,
-  APP_CONTEXTS,
 } = require("./notifications");
+const {resolveAppContext} = require("./app_context");
 const { acceptCurrentLegalTermsCore } = require("./legal_acceptance");
 const { getResidentNoticeIdsCore } = require("./resident_notices");
 const {
@@ -228,12 +228,18 @@ function requireVisitorCredentialHmacKey() {
   return key;
 }
 
-function requireAdminAppContext(app) {
-  const context = APP_CONTEXTS[app?.appId];
+function requireAdminAppContext(app, workspaceRole) {
+  const context = resolveAppContext(app, workspaceRole);
   if (!context || context.role !== "admin" || context.appId !== "admin") {
     throw new HttpsError("failed-precondition", "This app cannot perform this operation.");
   }
   return context;
+}
+
+function withoutWorkspaceRole(data) {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return data;
+  const {workspaceRole, ...payload} = data;
+  return payload;
 }
 
 function requirePhoneAuth(auth) {
@@ -1145,7 +1151,7 @@ exports.registerCommunityInvoiceCode = appCheckedCallable(
 exports.searchCommunityLocations = onCall(
   { region: REGION, secrets: [GOOGLE_GEOCODING_API_KEY], enforceAppCheck: true },
   async (request) => {
-    const appContext = requireAdminAppContext(request.app);
+    const appContext = requireAdminAppContext(request.app, request.data?.workspaceRole);
     try {
       requirePhoneAuth(request.auth);
       const db = getFirestore();
@@ -1155,7 +1161,7 @@ exports.searchCommunityLocations = onCall(
       return await communityLocationSearchCore({
         db,
         auth: request.auth,
-        data: request.data,
+        data: withoutWorkspaceRole(request.data),
         app: request.app,
         appContext,
         apiKey: GOOGLE_GEOCODING_API_KEY.value(),
@@ -1174,7 +1180,7 @@ exports.searchCommunityLocations = onCall(
 exports.resolveCommunityLocationPlace = onCall(
   { region: REGION, secrets: [GOOGLE_GEOCODING_API_KEY], enforceAppCheck: true },
   async (request) => {
-    const appContext = requireAdminAppContext(request.app);
+    const appContext = requireAdminAppContext(request.app, request.data?.workspaceRole);
     try {
       requirePhoneAuth(request.auth);
       const db = getFirestore();
@@ -1184,7 +1190,7 @@ exports.resolveCommunityLocationPlace = onCall(
       return await resolveCommunityLocationPlaceCore({
         db,
         auth: request.auth,
-        data: request.data,
+        data: withoutWorkspaceRole(request.data),
         app: request.app,
         appContext,
         apiKey: GOOGLE_GEOCODING_API_KEY.value(),
@@ -1203,7 +1209,7 @@ exports.resolveCommunityLocationPlace = onCall(
 exports.reverseGeocodeCommunityLocation = onCall(
   { region: REGION, secrets: [GOOGLE_GEOCODING_API_KEY], enforceAppCheck: true },
   async (request) => {
-    const appContext = requireAdminAppContext(request.app);
+    const appContext = requireAdminAppContext(request.app, request.data?.workspaceRole);
     try {
       requirePhoneAuth(request.auth);
       const db = getFirestore();
@@ -1213,7 +1219,7 @@ exports.reverseGeocodeCommunityLocation = onCall(
       return await reverseGeocodeCommunityLocationCore({
         db,
         auth: request.auth,
-        data: request.data,
+        data: withoutWorkspaceRole(request.data),
         app: request.app,
         appContext,
         apiKey: GOOGLE_GEOCODING_API_KEY.value(),

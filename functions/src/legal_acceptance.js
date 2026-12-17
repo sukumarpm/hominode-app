@@ -1,6 +1,6 @@
 const {FieldValue} = require("firebase-admin/firestore");
 const {RegistrationError} = require("./register_resident");
-const {APP_CONTEXTS} = require("./notifications");
+const {resolveAppContext} = require("./app_context");
 
 const CURRENT_LEGAL_VERSIONS = Object.freeze({
   termsVersion: "2026-08-28.v1",
@@ -13,10 +13,6 @@ const PROFILE_COLLECTIONS = Object.freeze({
   security: "securityStaff",
 });
 
-function normalizedString(value) {
-  return typeof value === "string" ? value.trim() : "";
-}
-
 function requireAuthenticated(auth) {
   if (!auth?.uid) {
     throw new RegistrationError("unauthenticated", "Authentication is required.");
@@ -24,9 +20,8 @@ function requireAuthenticated(auth) {
   return auth.uid;
 }
 
-function requireAppContext(app) {
-  const firebaseAppId = normalizedString(app?.appId);
-  const context = Object.hasOwn(APP_CONTEXTS, firebaseAppId) ? APP_CONTEXTS[firebaseAppId] : null;
+function requireAppContext(app, workspaceRole) {
+  const context = resolveAppContext(app, workspaceRole);
   if (!context) {
     throw new RegistrationError(
       "failed-precondition",
@@ -71,7 +66,7 @@ function legalAcceptanceIsCurrent(value) {
 
 async function acceptCurrentLegalTermsCore({db, auth, app, data}) {
   const uid = requireAuthenticated(auth);
-  const appContext = requireAppContext(app);
+  const appContext = requireAppContext(app, data?.workspaceRole);
   requireDisplayedVersions(data);
 
   const collection = PROFILE_COLLECTIONS[appContext.role];

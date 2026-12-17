@@ -43,10 +43,14 @@ class _HominodeLegalAcceptanceGateState
   }
 
   Future<void> _accept() async {
+    final workspaceRole = const {
+      'users': 'resident', 'admins': 'admin', 'securityStaff': 'security',
+    }[widget.profileCollection];
     final result =
         await FirebaseFunctions.instanceFor(
           region: 'asia-southeast1',
         ).httpsCallable('acceptCurrentLegalTerms').call(<String, dynamic>{
+          if (workspaceRole != null) 'workspaceRole': workspaceRole,
           'termsVersion': HominodeLegalAcceptance.termsVersion,
           'privacyVersion': HominodeLegalAcceptance.privacyVersion,
         });

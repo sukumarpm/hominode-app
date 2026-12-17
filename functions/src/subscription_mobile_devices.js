@@ -2,7 +2,7 @@
 const crypto = require("node:crypto");
 const {FieldValue} = require("firebase-admin/firestore");
 const {RegistrationError, verifiedPhoneAuth} = require("./register_resident");
-const {APP_CONTEXTS} = require("./notifications");
+const {resolveAppContext} = require("./app_context");
 const {resolveCommercialCapacity} = require("./subscription_commercial_plans");
 
 const DEVICE_INACTIVITY_MS = 90 * 24 * 60 * 60 * 1000;
@@ -25,14 +25,14 @@ function installationKey(context, installationId) {
 }
 async function authorizeMobileInstallationCore({db,auth,app,data}) {
   const {uid,phoneNumber} = verifiedPhoneAuth(auth);
-  const context = APP_CONTEXTS[app?.appId];
+  const context = resolveAppContext(app, data?.workspaceRole);
   if (!context || !["admin","security"].includes(context.role) || !["android","ios"].includes(context.platform))
     throw new RegistrationError("permission-denied","This application does not use mobile installation authorization.");
   if (!data || typeof data !== "object" || Array.isArray(data) ||
-      Object.keys(data).some(k=>!["installationId","selectedCommunityId"].includes(k)) ||
+      Object.keys(data).some(k=>!["installationId","selectedCommunityId","workspaceRole"].includes(k)) ||
       typeof data.installationId !== "string" || !/^[A-Za-z0-9_-]{16,128}$/.test(data.installationId))
     throw new RegistrationError("invalid-argument","A valid installation ID is required.");
-  const key = installationKey({...context,firebaseAppId:app.appId},data.installationId);
+  const key = installationKey(context,data.installationId);
   return db.runTransaction(async tx=>{
     const profile = await tx.get(db.collection(context.role==="admin"?"admins":"securityStaff").doc(uid));
     const oppositeProfile = await tx.get(db.collection(context.role==="admin"?"securityStaff":"admins").doc(uid));

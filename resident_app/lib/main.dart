@@ -426,11 +426,13 @@ class _SingleAppRoleHostState extends State<SingleAppRoleHost> {
         case SingleAppRole.admin:
           await HominodePushNotifications.instance.initialize(
             onAuthorizedTap: AdminNotificationRouter.handle,
+            workspaceRole: 'admin',
           ).timeout(const Duration(seconds: 5));
           break;
         case SingleAppRole.security:
           await HominodePushNotifications.instance.initialize(
             onAuthorizedTap: SecurityNotificationRouter.handle,
+            workspaceRole: 'security',
           ).timeout(const Duration(seconds: 5));
           break;
       }

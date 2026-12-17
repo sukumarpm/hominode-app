@@ -49,6 +49,7 @@ class NotificationFirestoreService {
       print('📝 STEP 3: Sending trusted notification request...');
       final sourceEntityId = _sourceEntityId(metadata);
       final result = await _functions.httpsCallable('sendNotification').call({
+        'workspaceRole': 'admin',
         'communityId': _adminService.requireCurrentCommunityId(),
         'recipientUid': recipientId,
         'title': title,

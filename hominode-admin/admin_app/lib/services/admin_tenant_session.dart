@@ -23,6 +23,7 @@ Future<void> _authorizeInstallation(String communityId) async {
       .httpsCallable('authorizeMobileInstallation').call({
     'installationId': id,
     'selectedCommunityId': communityId,
+    'workspaceRole': 'admin',
   });
   if ((result.data as Map)['authorized'] != true) {
     throw StateError('Mobile installation is not authorized.');

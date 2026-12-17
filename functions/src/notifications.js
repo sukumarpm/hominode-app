@@ -6,48 +6,7 @@ const NOTIFICATION_CHANNEL_ID = "hominode_high_importance";
 const DEVICE_COLLECTION = "notificationDevices";
 const NOTIFICATION_COLLECTION = "notifications";
 
-const APP_CONTEXTS = Object.freeze({
-  "1:551984029668:android:ef652ea4d8e070ca0db1f1": {
-    appId: "resident",
-    platform: "android",
-    role: "resident",
-  },
-  "1:551984029668:ios:cb57ef578d5066b50db1f1": {
-    appId: "resident",
-    platform: "ios",
-    role: "resident",
-  },
-  "1:551984029668:web:1a46284d081d68170db1f1": {
-    appId: "resident",
-    platform: "web",
-    role: "resident",
-  },
-  "1:551984029668:android:322fd085a03f0ff70db1f1": {
-    appId: "admin",
-    platform: "android",
-    role: "admin",
-  },
-  "1:551984029668:ios:c385b8730137f2710db1f1": {
-    appId: "admin",
-    platform: "ios",
-    role: "admin",
-  },
-  "1:551984029668:web:5845083359a375d90db1f1": {
-    appId: "admin",
-    platform: "web",
-    role: "admin",
-  },
-  "1:551984029668:android:93f99854319c9f9a0db1f1": {
-    appId: "security",
-    platform: "android",
-    role: "security",
-  },
-  "1:551984029668:ios:7063832b4b5d53fc0db1f1": {
-    appId: "security",
-    platform: "ios",
-    role: "security",
-  },
-});
+const {APP_CONTEXTS, resolveAppContext} = require("./app_context");
 
 const ALLOWED_CATEGORIES = new Set([
   "visitor",
@@ -76,16 +35,15 @@ function requireAuthenticated(auth) {
   return auth.uid;
 }
 
-function requireAppContext(app) {
-  const firebaseAppId = normalizedString(app?.appId);
-  const context = Object.hasOwn(APP_CONTEXTS, firebaseAppId) ? APP_CONTEXTS[firebaseAppId] : null;
+function requireAppContext(app, workspaceRole) {
+  const context = resolveAppContext(app, workspaceRole);
   if (!context) {
     throw new RegistrationError(
       "failed-precondition",
       "This Firebase application is not authorized for notifications.",
     );
   }
-  return {...context, firebaseAppId};
+  return context;
 }
 
 function requireInstallationId(value) {
@@ -191,7 +149,7 @@ async function resolveDeviceAuthority({db, auth, appContext, data}) {
 }
 
 async function registerNotificationDeviceCore({db, auth, app, data}) {
-  const appContext = requireAppContext(app);
+  const appContext = requireAppContext(app, data?.workspaceRole);
   const installationId = requireInstallationId(data?.installationId);
   const token = requireToken(data?.token);
   const eventPreferences = data?.eventPreferences === undefined ? null :
@@ -245,7 +203,7 @@ async function registerNotificationDeviceCore({db, auth, app, data}) {
 
 async function unregisterNotificationDeviceCore({db, auth, app, data}) {
   const uid = requireAuthenticated(auth);
-  const appContext = requireAppContext(app);
+  const appContext = requireAppContext(app, data?.workspaceRole);
   const installationId = requireInstallationId(data?.installationId);
   const deviceId = notificationDeviceId(appContext.appId, uid, installationId);
   const ref = db.collection(DEVICE_COLLECTION).doc(deviceId);
@@ -265,9 +223,9 @@ async function unregisterNotificationDeviceCore({db, auth, app, data}) {
   return {removed: snapshot.exists, deviceId};
 }
 
-async function requireAdminSender(db, auth, app, communityId) {
+async function requireAdminSender(db, auth, app, communityId, workspaceRole) {
   const uid = requireAuthenticated(auth);
-  const appContext = requireAppContext(app);
+  const appContext = requireAppContext(app, workspaceRole);
   if (appContext.appId !== "admin") {
     throw new RegistrationError(
       "permission-denied",
@@ -490,7 +448,7 @@ async function sendNotificationCore({db, messaging, auth, app, data}) {
   if (!ALLOWED_CATEGORIES.has(category) || !ALLOWED_PRIORITIES.has(priority)) {
     throw new RegistrationError("invalid-argument", "Invalid notification category or priority.");
   }
-  const senderUid = await requireAdminSender(db, auth, app, communityId);
+  const senderUid = await requireAdminSender(db, auth, app, communityId, data?.workspaceRole);
   await requireResidentRecipient(db, recipientUid, communityId);
   if (category === "visitor") {
     if (!sourceEntityId) {
