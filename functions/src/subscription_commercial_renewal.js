@@ -51,6 +51,7 @@ async function renewCommercialSubscriptionCore({db, auth, data, now = Date.now})
         record.startsAt?.toMillis() !== record.startsAtMs ||
         record.endsAt?.toMillis() !== record.endsAtMs)
       fail("failed-precondition","A current active paid-plan contract is required.");
+    if (record.renewalSettings) fail("failed-precondition","Use the current renewal configuration workflow.");
     const payment = commercialPaymentState(record,nowMs);
     if (payment.obligations.some(item => item.outstandingMinor > 0))
       fail("failed-precondition","Settle all current contract obligations before renewal.");
