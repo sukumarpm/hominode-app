@@ -44,15 +44,15 @@
 		<string>paytmmp</string>
 	</array>
 	<key>NSCameraUsageDescription</key>
-	<string>Hominode uses the camera to add photos to marketplace listings.</string>
+	<string>Hominode uses the camera to scan visitor QR codes and take photos you choose to attach to profiles, marketplace listings or community records.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Optionally share your location once when requesting emergency assistance.</string>
+	<string>Hominode uses your location when you share it for emergency assistance, configure a community or its attendance location, or check in or out for duty.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>Hominode uses your location only when you choose to share it while requesting emergency assistance. Hominode does not continuously track your location in the background.</string>
+	<string>Hominode uses your location during emergency assistance, community location setup or duty check-in and check-out. Hominode does not continuously track your location in the background.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Hominode uses the microphone for video recording.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Hominode uses the photo library to attach photos to marketplace listings.</string>
+	<string>Hominode uses the photo library to attach photos you select to profiles, marketplace listings or community records.</string>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
 	<key>UIBackgroundModes</key>
