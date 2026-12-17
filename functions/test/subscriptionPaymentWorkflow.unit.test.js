@@ -99,6 +99,9 @@ test("submission is scoped, validates method and proof ownership, and leaves bal
   assert.equal(f.record().obligations[0].verifiedPaidMinor,0);
   assert.equal(f.events().filter(e=>e.type==="commercial_payment_submitted").length,1);
   const view=await context(f);
+  assert.equal(view.paymentSchedule,"yearly");
+  await assert.rejects(submit(f,"admin",{paymentSchedule:"half-yearly"}),{code:"invalid-argument"});
+  await assert.rejects(submit(f,"admin",{installment:2}),{code:"failed-precondition"});
   assert.equal(view.submissions[0].submissionId,first.submissionId);
   assert.equal(view.obligations[0].outstandingMinor,1078800);
   await assert.rejects(context(f,"other"),{code:"permission-denied"});
@@ -151,6 +154,7 @@ test("Super Admin review is idempotent, rejection preserves balance, approval cr
   f.docs.get(secondPath).amountMinor=1078800;
   const result=await decide(second.submissionId,"approve");
   assert.equal(result.status,"approved");
+  assert.equal(result.receipt.paymentSchedule,"yearly");
   assert.equal(result.receipt.remainingMinor,0);
   assert.equal(f.record().obligations[0].verifiedPaidMinor,1078800);
   assert.equal((await decide(second.submissionId,"approve")).duplicate,true);
@@ -182,6 +186,7 @@ test("half-yearly and existing part-paid obligations require exact scheduled out
   await configure(f);
   f.docs.set("subscriptions/"+communityId,{...buildCommercialRecord({planId:"premium",startsAtMs:start,
     paymentSchedule:"half-yearly"},{annualPricesMinor:{premium:1078800},halfYearlySurchargeBps:1000}),communityId,status:"active"});
+  assert.equal((await context(f)).paymentSchedule,"half-yearly");
   const [first,second]=f.record().obligations;
   assert.equal(first.amountMinor,593340);
   assert.equal(second.amountMinor,593340);
@@ -195,6 +200,12 @@ test("half-yearly and existing part-paid obligations require exact scheduled out
   await assert.rejects(submit(legacy,"admin",{amountMinor:100000}),{code:"failed-precondition"});
   assert.equal((await submit(legacy,"admin",{amountMinor:978800})).status,"pending");
   assert.equal(legacy.record().obligations[0].verifiedPaidMinor,100000);
+  // Fail closed if the stored obligations do not match the assigned schedule.
+  const corrupt=fixture();
+  await configure(corrupt);
+  corrupt.record().obligations.push({...corrupt.record().obligations[0],installment:2});
+  await assert.rejects(context(corrupt),{code:"failed-precondition"});
+  await assert.rejects(submit(corrupt,"admin",{installment:2}),{code:"failed-precondition"});
 });
 
 test("deadline extension requires Super Admin, preserves original due date and cannot shorten",async()=>{
