@@ -81,6 +81,44 @@ void main() {
     );
   });
 
+  group('Admin bill status filter', () {
+    test('matches displayed legacy and V2 bill states', () {
+      final pending = makeBill(status: 'pending');
+      final overdue = makeBill(schemaVersion: 2, status: 'overdue');
+      final partial = makeBill(schemaVersion: 2, status: 'partially_paid');
+      final paid = makeBill(status: 'paid');
+      final settled = makeBill(
+        schemaVersion: 2, status: 'partially_paid',
+        paidAmountMinor: 250000, creditAppliedMinor: 0, outstandingAmountMinor: 0,
+      );
+      final malformed = makeBill(schemaVersion: 2, currency: 'USD');
+      final bills = [pending, overdue, partial, paid, settled, malformed];
+      expect(bills.where((bill) => billMatchesBillingStatus(bill, 'all')), hasLength(6));
+      expect(bills.where((bill) => billMatchesBillingStatus(bill, 'pending')), [pending]);
+      expect(bills.where((bill) => billMatchesBillingStatus(bill, 'overdue')), [overdue]);
+      expect(bills.where((bill) => billMatchesBillingStatus(bill, 'partially_paid')), [partial]);
+      expect(bills.where((bill) => billMatchesBillingStatus(bill, 'paid')), [paid]);
+      expect(bills.where((bill) => billMatchesBillingStatus(bill, 'settled')), [settled]);
+      expect(bills.where((bill) => billMatchesBillingStatus(bill, 'unavailable')), [malformed]);
+      expect(adminBillingStatusLabel(settled), 'Settled');
+      expect(isAdminBillingHistoryBill(settled), isTrue);
+      expect(isAdminBillingCurrentBill(malformed), isTrue);
+    });
+
+    test('makes the status filter visible outside the advanced-search panel', () {
+      final source = File('lib/billing_screen.dart').readAsStringSync();
+      final search = source.indexOf('Widget _buildBillingSearch(');
+      final advanced = source.indexOf('Widget _buildAdvancedBillingFilters(');
+      final visible = source.substring(search, advanced);
+      expect(visible, contains("labelText: 'Bill status'"));
+      expect(visible.indexOf("labelText: 'Bill status'"), lessThan(visible.indexOf('AnimatedCrossFade(')));
+      expect(visible, contains("_statusFilter == 'paid' || _statusFilter == 'settled'"));
+      expect(visible, contains('_selectedTab = 1'));
+      expect(visible, contains('_selectedTab = 0'));
+      expect(source, contains('billMatchesBillingStatus(bill, _statusFilter)'));
+    });
+  });
+
   group('Admin V2 proof UI source contracts', () {
     final source = File('lib/billing_screen.dart').readAsStringSync();
 

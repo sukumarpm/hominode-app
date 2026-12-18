@@ -44,6 +44,28 @@ bool isAdminBillingCurrentBill(BillModel bill) {
   return !isAdminBillingHistoryBill(bill);
 }
 
+// Match the status shown on the bill card, not a stale V2 status field.
+String adminBillingStatus(BillModel bill) {
+  if (bill.isV2 && !bill.hasValidInrV2Financials) return 'unavailable';
+  if (bill.isV2 && bill.isSettledV2) return 'settled';
+  if (bill.isV2 && bill.status == 'partially_paid') return 'partially_paid';
+  if (!bill.isV2 && bill.status == 'paid') return 'paid';
+  if (bill.status == 'overdue') return 'overdue';
+  return 'pending';
+}
+
+String adminBillingStatusLabel(BillModel bill) => const {
+  'pending': 'Pending',
+  'overdue': 'Overdue',
+  'partially_paid': 'Partially Paid',
+  'paid': 'Paid',
+  'settled': 'Settled',
+  'unavailable': 'Unavailable',
+}[adminBillingStatus(bill)]!;
+
+bool billMatchesBillingStatus(BillModel bill, String filter) =>
+    filter == 'all' || adminBillingStatus(bill) == filter;
+
 bool billMatchesBillingSearch(BillModel bill, String rawQuery) {
   final query = rawQuery.trim().toLowerCase();
   if (query.isEmpty) return true;
@@ -906,8 +928,7 @@ class _BillingScreenState extends State<BillingScreen> {
       }
 
       // Status
-      if (_statusFilter != 'all' &&
-          bill.status.toLowerCase() != _statusFilter) {
+      if (!billMatchesBillingStatus(bill, _statusFilter)) {
         return false;
       }
 
@@ -1091,6 +1112,37 @@ class _BillingScreenState extends State<BillingScreen> {
             ],
           ),
 
+          SizedBox(height: 10.h),
+          DropdownButtonFormField<String>(
+            key: ValueKey('billing-status-$_statusFilter'),
+            initialValue: _statusFilter,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'Bill status',
+              border: OutlineInputBorder(),
+              filled: true,
+              fillColor: Colors.white,
+            ),
+            items: const [
+              DropdownMenuItem(value: 'all', child: Text('All statuses')),
+              DropdownMenuItem(value: 'pending', child: Text('Pending')),
+              DropdownMenuItem(value: 'overdue', child: Text('Overdue')),
+              DropdownMenuItem(value: 'partially_paid', child: Text('Partially Paid')),
+              DropdownMenuItem(value: 'paid', child: Text('Paid')),
+              DropdownMenuItem(value: 'settled', child: Text('Settled')),
+              DropdownMenuItem(value: 'unavailable', child: Text('Unavailable')),
+            ],
+            onChanged: (value) => setState(() {
+              _statusFilter = value ?? 'all';
+              // Paid/settled records live in history; all other statuses
+              // are current bills. Move to the appropriate tab automatically.
+              if (_statusFilter == 'paid' || _statusFilter == 'settled') {
+                _selectedTab = 1;
+              } else if (_statusFilter != 'all') {
+                _selectedTab = 0;
+              }
+            }),
+          ),
           AnimatedCrossFade(
             duration: const Duration(milliseconds: 200),
             crossFadeState: _showAdvancedSearch
@@ -1150,53 +1202,23 @@ class _BillingScreenState extends State<BillingScreen> {
 
           SizedBox(height: 8.h),
 
-          Row(
-            children: [
-              Expanded(
-                child: DropdownButtonFormField<String>(
-                  initialValue: _statusFilter,
-                  decoration: const InputDecoration(
-                    labelText: 'Status',
-                    border: OutlineInputBorder(),
-                  ),
-                  items: const [
-                    DropdownMenuItem(value: 'all', child: Text('All')),
-                    DropdownMenuItem(value: 'pending', child: Text('Pending')),
-                    DropdownMenuItem(value: 'overdue', child: Text('Overdue')),
-                    DropdownMenuItem(value: 'paid', child: Text('Paid')),
-                  ],
-                  onChanged: (value) {
-                    setState(() {
-                      _statusFilter = value ?? 'all';
-                    });
-                  },
-                ),
-              ),
-
-              SizedBox(width: 10.w),
-
-              Expanded(
-                child: DropdownButtonFormField<String>(
-                  initialValue: _monthFilter,
-                  decoration: const InputDecoration(
-                    labelText: 'Month',
-                    border: OutlineInputBorder(),
-                  ),
-                  items: [
-                    const DropdownMenuItem(value: 'all', child: Text('All')),
-                    ...months.map(
-                      (month) =>
-                          DropdownMenuItem(value: month, child: Text(month)),
-                    ),
-                  ],
-                  onChanged: (value) {
-                    setState(() {
-                      _monthFilter = value ?? 'all';
-                    });
-                  },
-                ),
+          DropdownButtonFormField<String>(
+            initialValue: _monthFilter,
+            decoration: const InputDecoration(
+              labelText: 'Month',
+              border: OutlineInputBorder(),
+            ),
+            items: [
+              const DropdownMenuItem(value: 'all', child: Text('All')),
+              ...months.map(
+                (month) => DropdownMenuItem(value: month, child: Text(month)),
               ),
             ],
+            onChanged: (value) {
+              setState(() {
+                _monthFilter = value ?? 'all';
+              });
+            },
           ),
 
           SizedBox(height: 12.h),
@@ -4250,7 +4272,7 @@ class _BillingScreenState extends State<BillingScreen> {
                         : '₹${bill.amount.toStringAsFixed(0)}',
                     maxLines: bill.isV2 ? 4 : null,
                   ),
-                  cell(bill.status),
+                  cell(adminBillingStatusLabel(bill)),
                   SizedBox(width: 250, child: _buildActionButtons(bill)),
                 ],
               ),
@@ -4503,6 +4525,14 @@ class _BillingScreenState extends State<BillingScreen> {
     );
   }
 
+  void _selectBillingTab(int tab) {
+    if (tab == _selectedTab) return;
+    setState(() {
+      _selectedTab = tab;
+      _statusFilter = 'all';
+    });
+  }
+
   Widget _buildTabs() {
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: 16.w),
@@ -4518,14 +4548,14 @@ class _BillingScreenState extends State<BillingScreen> {
               child: _buildTabButton(
                 label: 'Bills',
                 isSelected: _selectedTab == 0,
-                onTap: () => setState(() => _selectedTab = 0),
+                onTap: () => _selectBillingTab(0),
               ),
             ),
             Expanded(
               child: _buildTabButton(
                 label: 'Payment History',
                 isSelected: _selectedTab == 1,
-                onTap: () => setState(() => _selectedTab = 1),
+                onTap: () => _selectBillingTab(1),
               ),
             ),
           ],
@@ -4729,17 +4759,7 @@ class _BillingScreenState extends State<BillingScreen> {
         ? const Color(0xFFEF4444)
         : const Color(0xFFF59E0B);
 
-    final statusText = bill.isV2 && !bill.hasValidInrV2Financials
-        ? 'Unavailable'
-        : bill.isV2 && bill.isSettledV2
-        ? 'Settled'
-        : bill.isV2 && bill.status == 'partially_paid'
-        ? 'Partially Paid'
-        : !bill.isV2 && bill.status == 'paid'
-        ? 'Paid'
-        : bill.status == 'overdue'
-        ? 'Overdue'
-        : 'Pending';
+    final statusText = adminBillingStatusLabel(bill);
 
     final semanticAmount = !bill.isV2
         ? 'amount ₹${bill.amount.toStringAsFixed(0)}'

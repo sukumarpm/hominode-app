@@ -108,6 +108,23 @@ test("Community Admin context shows frozen contract pricing and exact outstandin
   await assert.rejects(context(f,"other"),{code:"permission-denied"});
 });
 
+test("Community Admin history includes prior contract years and only its own community",async()=>{
+  const f=fixture();
+  await configure(f);
+  const past=start-365*day;
+  f.docs.set("subscriptionPaymentSubmissions/prior",{...input,contractStartsAtMs:past,
+    paidAtMs:start,submittedBy:"previous-admin",status:"rejected",reviewReason:"No matching payment"});
+  f.docs.set("subscriptionPaymentSubmissions/other",{...input,communityId:"BLUE-VALLEY",
+    contractStartsAtMs:past,submittedBy:"other",status:"rejected",reviewReason:"Private other community"});
+  const view=await context(f);
+  assert.equal(view.submissions.length,1);
+  assert.equal(view.submissions[0].submissionId,"prior");
+  assert.equal(view.submissions[0].contractStartsAtMs,past);
+  assert.equal(view.submissions[0].paidAtMs,start);
+  assert.equal(view.submissions[0].reviewReason,"No matching payment");
+  assert.equal(view.obligations[0].outstandingMinor,1078800);
+});
+
 test("submission is scoped, validates method and proof ownership, and leaves balance unchanged",async()=>{
   const f=fixture();
   await configure(f);
@@ -169,6 +186,17 @@ test("Super Admin review is idempotent, rejection preserves balance, approval cr
   assert.equal(files.size,0);
   await assert.rejects(decide(first.submissionId,"approve"),{code:"failed-precondition"});
   assert.equal(f.record().obligations[0].verifiedPaidMinor,0);
+  // Rejected reports are history, not successful money movement. A scoped
+  // Community Admin must receive the reason and original contract year.
+  const rejectedView=await context(f);
+  assert.equal(rejectedView.obligations[0].outstandingMinor,1078800);
+  const rejected=rejectedView.submissions.find(item=>item.submissionId===first.submissionId);
+  assert.equal(rejected.status,"rejected");
+  assert.equal(rejected.reviewReason,reason);
+  assert.equal(rejected.contractStartsAtMs,start);
+  assert.equal(rejected.reference,input.reference);
+  assert.equal(rejected.receiptNumber,null);
+  await assert.rejects(context(f,"other"),{code:"permission-denied"});
   const second=await submit(f,"admin",{reference:"QA-REF-002"});
   const secondPath="subscriptionPaymentSubmissions/"+second.submissionId;
   // A pending partial report from an older client must not be approved.
@@ -183,6 +211,13 @@ test("Super Admin review is idempotent, rejection preserves balance, approval cr
   assert.equal(result.receipt.paymentSchedule,"yearly");
   assert.equal(result.receipt.remainingMinor,0);
   assert.equal(f.record().obligations[0].verifiedPaidMinor,1078800);
+  const approvedView=await context(f);
+  assert.equal(approvedView.obligations[0].outstandingMinor,0);
+  assert.equal(approvedView.submissions.find(item=>item.submissionId===first.submissionId).status,"rejected");
+  const approved=approvedView.submissions.find(item=>item.submissionId===second.submissionId);
+  assert.equal(approved.status,"approved");
+  assert.equal(approved.reviewReason,null);
+  assert.equal(approved.receiptNumber,result.receipt.receiptNumber);
   assert.equal((await decide(second.submissionId,"approve")).duplicate,true);
   assert.equal(f.record().obligations[0].verifiedPaidMinor,1078800);
   assert.equal(files.size,1);

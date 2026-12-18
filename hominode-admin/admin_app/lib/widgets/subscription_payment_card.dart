@@ -41,6 +41,8 @@ class _SubscriptionPaymentCardState extends State<SubscriptionPaymentCard> {
   Map<String, dynamic>? _context;
   int _installment = 1;
   String _method = 'upi';
+  String _historyStatusFilter = 'all';
+  String _historyYearFilter = 'all';
   XFile? _proof;
   bool _loading = true;
   bool _submitting = false;
@@ -349,6 +351,115 @@ class _SubscriptionPaymentCardState extends State<SubscriptionPaymentCard> {
     ]);
   }
 
+  String _submissionContractYear(Map<String, dynamic> item) {
+    final value = item['contractStartsAtMs'];
+    if (value is! num || !value.isFinite || value <= 0) return 'unknown';
+    // Match the Super Admin web filter: contract start year in India,
+    // not the payment date or the device's local year.
+    return DateTime.fromMillisecondsSinceEpoch(value.toInt(), isUtc: true)
+        .add(const Duration(hours: 5, minutes: 30)).year.toString();
+  }
+
+  Widget _submissionHistory() {
+    final submissions = ((_context?['submissions'] as List?) ?? const [])
+        .map((item) => Map<String, dynamic>.from(item as Map)).toList()
+      ..sort((a, b) => ((b['paidAtMs'] as num?) ?? 0)
+          .compareTo((a['paidAtMs'] as num?) ?? 0));
+    final contractYears = submissions.map(_submissionContractYear).toSet();
+    final years = contractYears.where((year) => year != 'unknown').toList()
+      ..sort((a, b) => b.compareTo(a));
+    if (contractYears.contains('unknown')) years.add('unknown');
+    final selectedYear = years.contains(_historyYearFilter)
+        ? _historyYearFilter : 'all';
+    final filtered = submissions.where((item) =>
+        (_historyStatusFilter == 'all' || item['status'] == _historyStatusFilter) &&
+        (selectedYear == 'all' || _submissionContractYear(item) == selectedYear)).toList();
+
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Text('Payment submissions', style: TextStyle(fontWeight: FontWeight.w600)),
+      const SizedBox(height: 12),
+      Row(children: [
+        Expanded(child: DropdownButtonFormField<String>(
+          key: const ValueKey('subscription-history-status'),
+          initialValue: _historyStatusFilter,
+          isExpanded: true,
+          decoration: const InputDecoration(labelText: 'Status', border: OutlineInputBorder()),
+          items: const [
+            DropdownMenuItem(value: 'all', child: Text('All statuses')),
+            DropdownMenuItem(value: 'pending', child: Text('Pending')),
+            DropdownMenuItem(value: 'approved', child: Text('Approved')),
+            DropdownMenuItem(value: 'rejected', child: Text('Rejected')),
+          ],
+          onChanged: (value) => setState(() => _historyStatusFilter = value ?? 'all'),
+        )),
+        const SizedBox(width: 8),
+        Expanded(child: DropdownButtonFormField<String>(
+          key: ValueKey('subscription-history-year-$selectedYear'),
+          initialValue: selectedYear,
+          isExpanded: true,
+          decoration: const InputDecoration(labelText: 'Contract year', border: OutlineInputBorder()),
+          items: [
+            const DropdownMenuItem(value: 'all', child: Text('All years')),
+            for (final year in years)
+              DropdownMenuItem(value: year, child: Text(year == 'unknown' ? 'Not recorded' : year)),
+          ],
+          onChanged: (value) => setState(() => _historyYearFilter = value ?? 'all'),
+        )),
+      ]),
+      const SizedBox(height: 6),
+      Text('Year is based on the subscription start date.',
+        style: Theme.of(context).textTheme.bodySmall),
+      if (filtered.isEmpty)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: Text(submissions.isEmpty
+            ? 'No payment submissions yet.'
+            : 'No payment submissions match the filters.'),
+        ),
+      for (final item in filtered) ...[
+        const Divider(),
+        _submissionRow(item),
+      ],
+    ]);
+  }
+
+  Widget _submissionRow(Map<String, dynamic> item) {
+    final status = item['status'];
+    final reference = (item['reference'] as String? ?? '').trim();
+    final reason = (item['reviewReason'] as String? ?? '').trim();
+    final year = _submissionContractYear(item);
+    final statusColor = status == 'rejected' ? Theme.of(context).colorScheme.error
+        : status == 'approved' ? Colors.green.shade700
+        : Theme.of(context).colorScheme.onSurface;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(child: Text(
+            'Installment ${item['installment']} · ${_money((item['amountMinor'] as num).toInt())}',
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          )),
+          const SizedBox(width: 8),
+          Text(_label(status), style: TextStyle(color: statusColor, fontWeight: FontWeight.w600)),
+        ]),
+        const SizedBox(height: 4),
+        Text('${_label(item['method'])} · ${_date(item['paidAtMs'])}'),
+        Text('Contract year: ${year == 'unknown' ? 'Not recorded' : year}'),
+        if (reference.isNotEmpty) Text('Reference: $reference'),
+        if (status == 'rejected' && reason.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text('Rejection reason: $reason', style: TextStyle(color: statusColor)),
+          ),
+        if (status == 'approved' && item['submissionId'] is String)
+          Align(alignment: Alignment.centerRight, child: TextButton(
+            onPressed: () => _downloadReceipt(item['submissionId'] as String),
+            child: const Text('Receipt'),
+          )),
+      ]),
+    );
+  }
+
   String _rupees(int minor) => (minor / 100).toStringAsFixed(2);
   String _money(int minor) => NumberFormat.currency(locale: 'en_IN', symbol: '₹').format(minor / 100);
 
@@ -453,12 +564,7 @@ class _SubscriptionPaymentCardState extends State<SubscriptionPaymentCard> {
           if (_error != null) Text(_error!, style: const TextStyle(color: Colors.red)),
           if (_message != null) Text(_message!, style: const TextStyle(color: Colors.green)),
           const Divider(),
-          const Text('Payment submissions', style: TextStyle(fontWeight: FontWeight.w600)),
-          ...List<Map<String, dynamic>>.from((_context!['submissions'] as List).map((e) => Map<String, dynamic>.from(e as Map))).map((item) => ListTile(
-            dense: true, title: Text('Installment ${item['installment']} · ${_money((item['amountMinor'] as num).toInt())}'),
-            subtitle: Text('${item['method']} · ${item['status']}'),
-            trailing: item['status'] == 'approved' && item['submissionId'] is String ? TextButton(onPressed: () => _downloadReceipt(item['submissionId'] as String), child: const Text('Receipt')) : null,
-          )),
+          _submissionHistory(),
         ]),
       ),
     );

@@ -65,8 +65,9 @@ async function getAdminCommercialSubscriptionPaymentContextCore({db, auth, data}
         installment: item.installment, amountMinor: item.amountMinor,
         paidAtMs: item.paidAtMs, method: item.method, reference: item.reference || null,
         status: item.status, proofStoragePath: item.proofStoragePath || null,
+        reviewReason: item.status === "rejected" ? item.reviewReason || null : null,
         receiptNumber: item.receipt?.receiptNumber || null};
-    }).filter(item => item.status !== "rejected"),
+    }),
   };
 }
 module.exports = {getAdminCommercialSubscriptionPaymentContextCore};

@@ -5,7 +5,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 const start = 1799856000000;
 
-Map<String, dynamic> _context({bool upi = true, bool pending = false}) => {
+Map<String, dynamic> _context({bool upi = true, bool pending = false, List<Map<String, dynamic>> history = const []}) => {
   'communityId': 'GREEN-WAVE',
   'communityName': 'Green Wave Residences',
   'planId': 'premium',
@@ -40,6 +40,7 @@ Map<String, dynamic> _context({bool upi = true, bool pending = false}) => {
     'ifsc': 'TEST0123456',
   },
   'submissions': [
+    ...history,
     if (pending)
       {
         'contractStartsAtMs': start,
@@ -55,6 +56,7 @@ Future<void> _pump(WidgetTester tester, {
   bool upi = true,
   bool pending = false,
   bool ios = true,
+  List<Map<String, dynamic>> history = const [],
   Future<bool> Function(Uri)? launch,
 }) async {
   await tester.binding.setSurfaceSize(const Size(500, 1600));
@@ -63,7 +65,7 @@ Future<void> _pump(WidgetTester tester, {
     home: Scaffold(
       body: SingleChildScrollView(
         child: SubscriptionPaymentCard(
-          loadContext: () async => _context(upi: upi, pending: pending),
+          loadContext: () async => _context(upi: upi, pending: pending, history: history),
           isIosOverride: ios,
           canLaunchPaymentApp: (uri) async => uri.scheme == 'phonepe',
           launchPayment: launch ?? (_) async => true,
@@ -184,4 +186,86 @@ void main() {
     expect(find.text('Pay now'), findsNothing);
     expect(find.text('I have paid'), findsNothing);
   });
+  testWidgets('shows rejected submissions and filters by status and India contract year without blocking payment', (tester) async {
+    final olderStart = DateTime.parse('2026-01-01T00:00:00+05:30').millisecondsSinceEpoch;
+    await _pump(tester, history: [
+      {
+        'submissionId': 'old-payment',
+        'contractStartsAtMs': olderStart,
+        'paidAtMs': start, // paid in 2027, but contract year is 2026
+        'installment': 1,
+        'amountMinor': 100000,
+        'method': 'bank_transfer',
+        'reference': 'OLD-APPROVED',
+        'status': 'approved',
+      },
+      {
+        'submissionId': 'qa-rejected',
+        'contractStartsAtMs': start,
+        'paidAtMs': start + 86400000,
+        'installment': 1,
+        'amountMinor': 978800,
+        'method': 'upi',
+        'reference': 'QA-TEST-SUB-001',
+        'status': 'rejected',
+        'reviewReason': 'QA test — no actual payment made',
+      },
+      {
+        'submissionId': 'old-rejected',
+        'contractStartsAtMs': olderStart,
+        'paidAtMs': start,
+        'installment': 1,
+        'amountMinor': 100000,
+        'method': 'upi',
+        'reference': 'OLD-REJECTED',
+        'status': 'rejected',
+        'reviewReason': 'No matching transaction',
+      },
+    ]);
+
+    expect(find.text('Rejection reason: QA test — no actual payment made'), findsOneWidget);
+    expect(find.text('Reference: OLD-APPROVED'), findsOneWidget);
+    expect(find.text('Reference: OLD-REJECTED'), findsOneWidget);
+    expect(find.text('Receipt'), findsOneWidget);
+    expect(tester.widget<Text>(find.byKey(const ValueKey('subscription-amount-due'))).data, '₹9,788.00');
+    expect(find.text('Pay now'), findsOneWidget);
+    expect(find.text('I have paid'), findsOneWidget);
+
+    final statusFilter = find.byKey(const ValueKey('subscription-history-status'));
+    await tester.ensureVisible(statusFilter);
+    await tester.tap(statusFilter);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Rejected').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Reference: OLD-APPROVED'), findsNothing);
+    expect(find.text('Reference: QA-TEST-SUB-001'), findsOneWidget);
+    expect(find.text('Reference: OLD-REJECTED'), findsOneWidget);
+    expect(find.text('Receipt'), findsNothing);
+
+    final yearFilter = find.byKey(const ValueKey('subscription-history-year-all'));
+    await tester.ensureVisible(yearFilter);
+    await tester.tap(yearFilter);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('2026').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Reference: QA-TEST-SUB-001'), findsNothing);
+    expect(find.text('Reference: OLD-REJECTED'), findsOneWidget);
+    expect(find.text('Contract year: 2026'), findsOneWidget);
+    expect(find.text('Pay now'), findsOneWidget);
+  });
+
+  testWidgets('history filtering cannot bypass a pending current installment', (tester) async {
+    await _pump(tester, pending: true);
+    final statusFilter = find.byKey(const ValueKey('subscription-history-status'));
+    await tester.ensureVisible(statusFilter);
+    await tester.tap(statusFilter);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Rejected').last);
+    await tester.pumpAndSettle();
+    expect(find.text('No payment submissions match the filters.'), findsOneWidget);
+    expect(find.textContaining('Awaiting Super Admin verification'), findsOneWidget);
+    expect(find.text('Pay now'), findsNothing);
+    expect(find.text('I have paid'), findsNothing);
+  });
+
 }
