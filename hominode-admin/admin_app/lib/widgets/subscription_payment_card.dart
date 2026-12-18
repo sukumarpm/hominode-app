@@ -58,7 +58,7 @@ class _SubscriptionPaymentCardState extends State<SubscriptionPaymentCard> {
   void dispose() { _reference.dispose(); super.dispose(); }
 
   Future<void> _load() async {
-    setState(() { _loading = true; _error = null; });
+    setState(() { _loading = true; _error = null; _context = null; });
     try {
       final Map<String, dynamic> loaded;
       if (widget.loadContext != null) {
@@ -81,7 +81,14 @@ class _SubscriptionPaymentCardState extends State<SubscriptionPaymentCard> {
         _installment = (selected.first['installment'] as num).toInt();
       }
     } catch (e) {
-      if (mounted) _error = e.toString();
+      if (mounted) {
+        _context = null;
+        _error = e is FirebaseFunctionsException &&
+                e.code == 'failed-precondition' &&
+                e.message == 'A paid commercial subscription is required.'
+            ? 'No paid commercial subscription is available for this community.'
+            : 'Unable to load subscription details. Please try again.';
+      }
     } finally { if (mounted) setState(() => _loading = false); }
   }
 
@@ -466,7 +473,27 @@ class _SubscriptionPaymentCardState extends State<SubscriptionPaymentCard> {
   @override
   Widget build(BuildContext context) {
     if (_loading) return const Card(child: Padding(padding: EdgeInsets.all(20), child: Center(child: CircularProgressIndicator())));
-    if (_context == null) return const SizedBox.shrink();
+    if (_context == null) {
+      return Card(
+        margin: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (_message != null) Text(_message!),
+              Text(_error ?? 'Unable to load subscription details. Please try again.'),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: _submitting ? null : _load,
+                icon: const Icon(Icons.refresh),
+                label: const Text('Retry'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     final obligations = _obligations;
     final payable = obligations.where((e) => (e['outstandingMinor'] as num? ?? 0) > 0).toList();
     final upi = Map<String, dynamic>.from(_context!['upi'] as Map);
@@ -481,7 +508,16 @@ class _SubscriptionPaymentCardState extends State<SubscriptionPaymentCard> {
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('Hominode subscription payment', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+          Row(children: [
+            const Expanded(child: Text('Hominode subscription payment', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700))),
+            IconButton(
+              tooltip: 'Refresh subscription',
+              // Do not replace a prepared payment or its evidence mid-entry.
+              onPressed: busy || _attemptedUpi || _reference.text.trim().isNotEmpty || _proof != null
+                  ? null : _load,
+              icon: const Icon(Icons.refresh),
+            ),
+          ]),
           const SizedBox(height: 6),
           Text('${_context!['communityName']}'),
           const SizedBox(height: 8),

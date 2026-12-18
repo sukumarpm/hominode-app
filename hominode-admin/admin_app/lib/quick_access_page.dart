@@ -4,6 +4,7 @@ import 'manage_buildings_page.dart';
 import 'visitor_management_screen.dart';
 import 'complaint_management_screen.dart';
 import 'billing_screen.dart';
+import 'subscription_screen.dart';
 import 'communication_center_screen.dart';
 import 'parking_management_screen.dart';
 import 'staff_vendor_management_screen.dart';
@@ -24,10 +25,12 @@ class QuickAccessPage extends StatelessWidget {
     super.key,
     this.communityPhotosBuilder,
     this.moderationBuilder,
+    this.subscriptionBuilder,
   });
 
   final WidgetBuilder? communityPhotosBuilder;
   final WidgetBuilder? moderationBuilder;
+  final WidgetBuilder? subscriptionBuilder;
 
   @override
   Widget build(BuildContext context) {
@@ -140,6 +143,20 @@ class QuickAccessPage extends StatelessWidget {
           Navigator.push(
             context,
             MaterialPageRoute(builder: (context) => const BillingScreen()),
+          );
+        },
+      ),
+      ModernQuickAccessTile(
+        icon: Icons.workspace_premium_outlined,
+        label: 'Subscriptions',
+        color: const Color(0xFF0E4778),
+        bgColor: const Color(0xFFEEF2FF),
+        onTap: (context) {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: subscriptionBuilder ?? (_) => const SubscriptionScreen(),
+            ),
           );
         },
       ),
