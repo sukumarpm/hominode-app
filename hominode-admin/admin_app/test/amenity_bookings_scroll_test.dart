@@ -97,8 +97,10 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
     await tester.tap(find.text('Bookings'));
     await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
     final scroll = find.byKey(const ValueKey('amenity-bookings-page-scroll'));
     final calendar = find.byType(TableCalendar<AmenityBookingModel>);
     expect(scroll, findsOneWidget);

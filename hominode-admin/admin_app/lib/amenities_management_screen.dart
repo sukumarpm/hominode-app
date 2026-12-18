@@ -1781,11 +1781,13 @@ class _BookingsCalendarViewState extends State<_BookingsCalendarView> {
                               color: Color(0xFF6B7280),
                             ),
                             SizedBox(width: 4.w),
-                            Text(
-                              firstBooking.timeSlot,
-                              style: TextStyle(
-                                fontSize: 13.sp,
-                                color: Color(0xFF6B7280),
+                            Flexible(
+                              child: Text(
+                                firstBooking.timeSlot,
+                                style: TextStyle(
+                                  fontSize: 13.sp,
+                                  color: Color(0xFF6B7280),
+                                ),
                               ),
                             ),
                           ],
