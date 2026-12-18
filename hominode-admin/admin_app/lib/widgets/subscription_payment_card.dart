@@ -363,8 +363,16 @@ class _SubscriptionPaymentCardState extends State<SubscriptionPaymentCard> {
           if (payable.isNotEmpty) ...[
             DropdownButtonFormField<int>(
               value: _installment,
+              isExpanded: true,
               decoration: const InputDecoration(labelText: 'Installment'),
-              items: payable.map((e) => DropdownMenuItem(value: (e['installment'] as num).toInt(), child: Text('Installment ${e['installment']} · Due ${_money((e['outstandingMinor'] as num).toInt())}'))).toList(),
+              items: payable.map((e) => DropdownMenuItem(
+                value: (e['installment'] as num).toInt(),
+                child: Text(
+                  'Installment ${e['installment']} · Due ${_money((e['outstandingMinor'] as num).toInt())}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              )).toList(),
               onChanged: busy ? null : (value) => setState(() {
                 _installment = value!;
                 _reference.clear();
@@ -380,8 +388,9 @@ class _SubscriptionPaymentCardState extends State<SubscriptionPaymentCard> {
             const SizedBox(height: 12),
             if (upi['enabled'] == true || bank['enabled'] == true) DropdownButtonFormField<String>(
               value: _method,
+              isExpanded: true,
               decoration: const InputDecoration(labelText: 'Payment method'),
-              items: [if (upi['enabled'] == true) const DropdownMenuItem(value: 'upi', child: Text('UPI')), if (bank['enabled'] == true) const DropdownMenuItem(value: 'bank_transfer', child: Text('Bank transfer'))],
+              items: [if (upi['enabled'] == true) const DropdownMenuItem(value: 'upi', child: Text('UPI')), if (bank['enabled'] == true) const DropdownMenuItem(value: 'bank_transfer', child: Text('Bank transfer', maxLines: 1, overflow: TextOverflow.ellipsis))],
               onChanged: busy ? null : (value) => setState(() {
                 _method = value ?? _method;
                 _reference.clear();
