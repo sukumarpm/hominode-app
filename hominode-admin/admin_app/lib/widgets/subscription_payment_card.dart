@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:cloud_functions/cloud_functions.dart';
@@ -45,6 +46,7 @@ class _SubscriptionPaymentCardState extends State<SubscriptionPaymentCard> {
   bool _submitting = false;
   bool _openingUpi = false;
   bool _attemptedUpi = false;
+  String _upiAttemptId = _newUpiAttemptId();
   String? _error;
   String? _message;
 
@@ -66,6 +68,8 @@ class _SubscriptionPaymentCardState extends State<SubscriptionPaymentCard> {
       }
       if (!mounted) return;
       _context = loaded;
+      _upiAttemptId = _newUpiAttemptId();
+      _attemptedUpi = false;
       final upiEnabled = (_context!['upi'] as Map)['enabled'] == true;
       final bankEnabled = (_context!['bank'] as Map)['enabled'] == true;
       _method = upiEnabled ? 'upi' : (bankEnabled ? 'bank_transfer' : 'upi');
@@ -126,6 +130,18 @@ class _SubscriptionPaymentCardState extends State<SubscriptionPaymentCard> {
     } finally { if (mounted) setState(() => _submitting = false); }
   }
 
+  // Generate a fresh, compact correlation token for a prepared payment.
+  // The memo is not a bank transaction reference or proof of payment.
+  static String _newUpiAttemptId() {
+    final random = Random.secure();
+    return List.generate(10, (_) =>
+      random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+    ).join().toUpperCase();
+  }
+
+  String get _upiNote =>
+      'HN-SUB-${_context!['communityId']}-I$_installment-$_upiAttemptId';
+
   // Build the QR and all payment app links from the same selected server
   // obligation. A UPI app launch or callback is never proof of payment.
   Uri _upiUri(Map<String, dynamic> upi, int amountMinor) => Uri(
@@ -134,7 +150,7 @@ class _SubscriptionPaymentCardState extends State<SubscriptionPaymentCard> {
       'pn': upi['payeeName'].toString(),
       'am': _rupees(amountMinor),
       'cu': 'INR',
-      'tn': 'Hominode subscription ${_context!['communityId']}',
+      'tn': _upiNote,
     },
   );
 
@@ -217,6 +233,7 @@ class _SubscriptionPaymentCardState extends State<SubscriptionPaymentCard> {
           ),
         );
         if (!mounted || retry != true) return;
+        setState(() => _upiAttemptId = _newUpiAttemptId());
       }
       final genericUri = _upiUri(upi, _outstandingMinor);
       final uri = (widget.isIosOverride ?? (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS))
@@ -374,6 +391,7 @@ class _SubscriptionPaymentCardState extends State<SubscriptionPaymentCard> {
                 ),
               )).toList(),
               onChanged: busy ? null : (value) => setState(() {
+                if (value != _installment) _upiAttemptId = _newUpiAttemptId();
                 _installment = value!;
                 _reference.clear();
                 _proof = null;

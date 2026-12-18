@@ -107,7 +107,6 @@ void main() {
       'pn': 'Hominode',
       'am': '9788.00',
       'cu': 'INR',
-      'tn': 'Hominode subscription GREEN-WAVE',
     };
     await tester.tap(find.text('Pay now'));
     await tester.pumpAndSettle();
@@ -119,7 +118,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(launched.single.scheme, 'phonepe');
     expect(launched.single.host, 'pay');
-    expect(launched.single.queryParameters, expectedPaymentParameters);
+    final note = launched.single.queryParameters['tn'];
+    expect(note, matches(RegExp(r'^HN-SUB-GREEN-WAVE-I1-[0-9A-F]{20}$')));
+    expect(launched.single.queryParameters, {
+      ...expectedPaymentParameters,
+      'tn': note,
+    });
     final submitButton = tester.widget<FilledButton>(
       find.widgetWithText(FilledButton, 'I have paid'),
     );
@@ -131,7 +135,7 @@ void main() {
     ).onPressed, isNotNull);
   });
 
-  testWidgets('Android uses the generic UPI link', (tester) async {
+  testWidgets('Android uses the generic UPI link and a new note on confirmed retry', (tester) async {
     final launched = <Uri>[];
     await _pump(tester, ios: false, launch: (uri) async {
       launched.add(uri);
@@ -141,6 +145,29 @@ void main() {
     await tester.pumpAndSettle();
     expect(launched.single.scheme, 'upi');
     expect(launched.single.queryParameters['am'], '9788.00');
+    final first = launched.single;
+    expect(first.queryParameters['tn'],
+      matches(RegExp(r'^HN-SUB-GREEN-WAVE-I1-[0-9A-F]{20}$')));
+
+    await tester.tap(find.text('Pay now'));
+    await tester.pumpAndSettle();
+    expect(find.text('Check previous payment'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(launched, hasLength(1));
+
+    await tester.tap(find.text('Pay now'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Pay again'));
+    await tester.pumpAndSettle();
+    expect(launched, hasLength(2));
+    final second = launched.last;
+    final newNote = second.queryParameters['tn'];
+    expect(newNote, matches(RegExp(r'^HN-SUB-GREEN-WAVE-I1-[0-9A-F]{20}$')));
+    expect(newNote, isNot(first.queryParameters['tn']));
+    expect(second.scheme, first.scheme);
+    expect(second.host, first.host);
+    expect(second.queryParameters, {...first.queryParameters, 'tn': newNote});
   });
 
   testWidgets('Bank-only configuration keeps manual payment and hides UPI', (tester) async {
