@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'services/facility_finance.dart';
 import 'widgets/facility_booking_actions.dart';
+import 'widgets/facility_reconciliation_screen.dart';
+import 'services/admin_tenant_context.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:table_calendar/table_calendar.dart';
@@ -72,7 +74,7 @@ class _AmenitiesManagementScreenState extends State<AmenitiesManagementScreen> {
       allowed = entitlement?.canUseFeature('facilityBooking') == true;
     } catch (error) {
       failed = true;
-      debugPrint('Facility booking entitlement resolution failed: $error');
+      debugPrint('Amenity booking entitlement resolution failed: $error');
     }
 
     if (!mounted) return;
@@ -108,9 +110,9 @@ class _AmenitiesManagementScreenState extends State<AmenitiesManagementScreen> {
     return showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Facility booking unavailable'),
+        title: const Text('Amenity booking unavailable'),
         content: const Text(
-          'Facility booking management is available with Hominode Plus and Pro.',
+          'Amenity booking management is available with Hominode Plus and Pro.',
         ),
         actions: [
           TextButton(
@@ -122,13 +124,28 @@ class _AmenitiesManagementScreenState extends State<AmenitiesManagementScreen> {
     );
   }
 
+  void _openFacilityReconciliation() {
+    try {
+      final communityId = AdminTenantContext.instance.requireCommunityId();
+      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => FacilityReconciliationScreen(communityId: communityId)));
+    } catch (e) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     if (AdminDesktopPresentationScope.isActive(context)) {
       return AdminDesktopPageFrame(
         title: 'Amenities',
-        subtitle: 'Manage facilities, availability, and resident bookings.',
+        subtitle: 'Manage amenities, availability, and resident bookings.',
         actions: [
+          // Historical refunds must remain accessible even if booking is restricted.
+          AdminDesktopPrimaryAction(
+            label: 'Reconciliation & refunds',
+            icon: Icons.account_balance_wallet_outlined,
+            onPressed: _openFacilityReconciliation,
+          ),
           AdminDesktopPrimaryAction(
             label: selectedTab == 0 ? 'Add Amenity' : 'View All Bookings',
             icon: selectedTab == 0
@@ -210,6 +227,19 @@ class _AmenitiesManagementScreenState extends State<AmenitiesManagementScreen> {
 
           SizedBox(height: 20.h),
 
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: 20.w),
+            child: SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: _openFacilityReconciliation,
+                icon: const Icon(Icons.account_balance_wallet_outlined),
+                label: const Text('Reconciliation & refunds'),
+              ),
+            ),
+          ),
+          SizedBox(height: 12.h),
+
           // Content (Expanded to fill remaining space)
           Expanded(child: _buildContent()),
         ],
@@ -226,7 +256,7 @@ class _AmenitiesManagementScreenState extends State<AmenitiesManagementScreen> {
         if (_entitlementFailed)
           AdminContentStatus(
             message:
-                'Unable to verify facility booking access. You can still view amenities.',
+                'Unable to verify amenity booking access. You can still view amenities.',
             onRetry: _loadEntitlement,
           ),
         Expanded(
@@ -2048,7 +2078,7 @@ class _AmenityPhotoCarouselState extends State<_AmenityPhotoCarousel> {
                 bottom: 0,
                 child: Center(
                   child: _AmenityCarouselArrow(
-                    tooltip: 'Previous facility photo',
+                    tooltip: 'Previous amenity photo',
                     icon: Icons.chevron_left,
                     onPressed: _previous,
                   ),
@@ -2060,7 +2090,7 @@ class _AmenityPhotoCarouselState extends State<_AmenityPhotoCarousel> {
                 bottom: 0,
                 child: Center(
                   child: _AmenityCarouselArrow(
-                    tooltip: 'Next facility photo',
+                    tooltip: 'Next amenity photo',
                     icon: Icons.chevron_right,
                     onPressed: _next,
                   ),

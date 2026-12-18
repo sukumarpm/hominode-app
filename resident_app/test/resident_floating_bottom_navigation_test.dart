@@ -12,7 +12,7 @@ const _items = [
   ResidentNavigationItem(
     icon: Icons.event_outlined,
     activeIcon: Icons.event,
-    label: 'Facilities',
+    label: 'Amenities',
   ),
   ResidentNavigationItem(
     icon: Icons.groups_outlined,
@@ -43,7 +43,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Home'), findsOneWidget);
-    expect(find.text('Facilities'), findsOneWidget);
+    expect(find.text('Amenities'), findsOneWidget);
     expect(find.text('Community'), findsOneWidget);
     expect(find.text('Payments'), findsOneWidget);
     expect(find.text('More'), findsOneWidget);
@@ -90,15 +90,15 @@ void main() {
       expect(tester.takeException(), isNull);
     }
 
-    // Explicitly cover the Home -> Facilities -> Home navigation loop.
+    // Explicitly cover the Home -> Amenities -> Home navigation loop.
     await tester.tap(find.byKey(const ValueKey('resident-nav-button-Home')));
     await tester.pumpAndSettle();
     expect(find.text('Home page'), findsOneWidget);
     await tester.tap(
-      find.byKey(const ValueKey('resident-nav-button-Facilities')),
+      find.byKey(const ValueKey('resident-nav-button-Amenities')),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Facilities page'), findsOneWidget);
+    expect(find.text('Amenities page'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('resident-nav-button-Home')));
     await tester.pumpAndSettle();
     expect(selected, 0);
@@ -181,7 +181,7 @@ Widget _host({
                 index: selectedIndex.clamp(0, 3),
                 children: const [
                   Center(child: Text('Home page')),
-                  Center(child: Text('Facilities page')),
+                  Center(child: Text('Amenities page')),
                   Center(child: Text('Community page')),
                   Center(child: Text('Payments page')),
                 ],

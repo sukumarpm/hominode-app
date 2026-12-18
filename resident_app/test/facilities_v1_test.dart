@@ -132,7 +132,7 @@ class ReadReference implements DocumentReference<Data> {
   final String path;
   ReadDocument result() {
     if (!path.startsWith('users/')) {
-      throw StateError('Direct facility read is forbidden in this test');
+      throw StateError('Direct amenity read is forbidden in this test');
     }
     store.directReads.add(path);
     return ReadDocument(path.split('/').last, store.rows[path]);
@@ -417,9 +417,9 @@ void main() {
         ),
       );
 
-      expect(find.text('Facility booking unavailable'), findsOneWidget);
+      expect(find.text('Amenity booking unavailable'), findsOneWidget);
       expect(
-        find.text('Facility booking is available with Hominode Plus and Pro.'),
+        find.text('Amenity booking is available with Hominode Plus and Pro.'),
         findsOneWidget,
       );
       expect(find.byType(BookingModal), findsNothing);
@@ -435,7 +435,7 @@ void main() {
 
     expect(
       find.text(
-        'Facility booking access could not be verified. Please try again.',
+        'Amenity booking access could not be verified. Please try again.',
       ),
       findsOneWidget,
     );
@@ -459,7 +459,7 @@ void main() {
   );
   for (final value in [null, '', ' ', 99]) {
     test(
-      'missing/malformed community $value never broadens facility reads',
+      'missing/malformed community $value never broadens amenity reads',
       () async {
         store.rows['users/resident-a'] = {...profile, 'communityId': value};
         final events = <List<AmenityModel>>[];
@@ -474,7 +474,7 @@ void main() {
     );
   }
   test(
-    'unauthenticated and inactive resident issue no facility query',
+    'unauthenticated and inactive resident issue no amenity query',
     () async {
       auth.currentUser = null;
       expect(await service.getAmenityDetails('a'), isNull);
@@ -576,7 +576,7 @@ void main() {
     },
   );
   test(
-    'managed facility images preserve order and override legacy primary',
+    'managed amenity images preserve order and override legacy primary',
     () {
       final amenity = AmenityModel.fromMap('a', {
         ...canonical,
@@ -637,7 +637,7 @@ void main() {
     expect(noUsableImage.primaryImageUrl, isNull);
   });
 
-  test('managed facility gallery is capped at six valid photos', () {
+  test('managed amenity gallery is capped at six valid photos', () {
     final amenity = AmenityModel.fromMap('a', {
       ...canonical,
       'images': List.generate(
@@ -812,7 +812,7 @@ void main() {
     );
   });
 
-  test('service applies canonical resident type to facility pricing', () async {
+  test('service applies canonical resident type to amenity pricing', () async {
     store.rows['users/resident-a'] = {
       ...profile,
       'residentType': 'owner',
@@ -907,7 +907,7 @@ void main() {
       );
     },
   );
-  testWidgets('no-photo facility uses the approved architectural fallback', (
+  testWidgets('no-photo amenity uses the approved architectural fallback', (
     tester,
   ) async {
     final amenity = AmenityModel.fromMap('a', {
@@ -994,7 +994,7 @@ void main() {
       );
     },
   );
-  testWidgets('multi-image facility renders count and carousel navigation', (
+  testWidgets('multi-image amenity renders count and carousel navigation', (
     tester,
   ) async {
     // Keep image completion deterministic and independent of HTTP/network state.
@@ -1018,14 +1018,14 @@ void main() {
       await pumpUntilVisible(tester, find.byType(FacilityImage));
       expect(amenity.images, hasLength(2));
       expect(find.text('1 / 2'), findsOneWidget);
-      expect(find.byTooltip('Next facility photo'), findsOneWidget);
+      expect(find.byTooltip('Next amenity photo'), findsOneWidget);
 
-      await tester.tap(find.byTooltip('Next facility photo'));
+      await tester.tap(find.byTooltip('Next amenity photo'));
       await tester.pumpAndSettle();
 
       expect(find.text('2 / 2'), findsOneWidget);
 
-      await tester.tap(find.byTooltip('Previous facility photo'));
+      await tester.tap(find.byTooltip('Previous amenity photo'));
       await tester.pumpAndSettle();
 
       expect(find.text('1 / 2'), findsOneWidget);
@@ -1104,10 +1104,10 @@ void main() {
       controller.add(null);
       await pumpUntilVisible(
         tester,
-        find.text('This facility is unavailable or no longer exists.'),
+        find.text('This amenity is unavailable or no longer exists.'),
       );
       expect(
-        find.text('This facility is unavailable or no longer exists.'),
+        find.text('This amenity is unavailable or no longer exists.'),
         findsOneWidget,
       );
       expect(find.textContaining('Stale name'), findsNothing);
@@ -1132,10 +1132,10 @@ void main() {
       controller.add(null);
       await pumpUntilVisible(
         tester,
-        find.text('This facility is unavailable or no longer exists.'),
+        find.text('This amenity is unavailable or no longer exists.'),
       );
       expect(
-        find.text('This facility is unavailable or no longer exists.'),
+        find.text('This amenity is unavailable or no longer exists.'),
         findsOneWidget,
       );
       expect(find.text('Select Date'), findsNothing);
@@ -1250,7 +1250,7 @@ void main() {
   });
 
   for (final width in [320.0, 390.0]) {
-    testWidgets('Facilities layout is compact at ${width.toInt()}px in RTL', (
+    testWidgets('Amenities layout is compact at ${width.toInt()}px in RTL', (
       tester,
     ) async {
       tester.view.physicalSize = Size(width, 844);

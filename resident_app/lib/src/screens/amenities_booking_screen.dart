@@ -635,19 +635,19 @@ class _AmenitiesBookingScreenState extends State<AmenitiesBookingScreen> {
 
     if (error is FirebaseFunctionsException) {
       debugPrint(
-        '[Facility entitlement] $contextDetails '
+        '[Amenity entitlement] $contextDetails '
         'code=${error.code} message=${error.message ?? ''}',
       );
       return;
     }
 
     debugPrint(
-      '[Facility entitlement] Unexpected exception; $contextDetails '
+      '[Amenity entitlement] Unexpected exception; $contextDetails '
       'type=${error.runtimeType} error=$error',
     );
     debugPrintStack(
       stackTrace: stackTrace,
-      label: '[Facility entitlement] stack trace',
+      label: '[Amenity entitlement] stack trace',
     );
   }
 }

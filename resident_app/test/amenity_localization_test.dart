@@ -10,7 +10,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(initializeTestLocalization);
 
-  testWidgets('Tamil facility card localizes availability, fee and action', (
+  testWidgets('Tamil amenity card localizes availability, fee and action', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(320, 760);

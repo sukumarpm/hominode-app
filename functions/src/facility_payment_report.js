@@ -28,7 +28,7 @@ async function prepareFacilityPaymentCore({db,auth,data,now=Date.now}){
   if(guard&&(guard.bookingId!==bookingId||guard.communityId!==booking.communityId))fail('Payment reference conflict.');
   if(!guard)tx.create(guardRef,{bookingId,communityId:booking.communityId});
   const amount=`${Math.floor(booking.amountMinor/100)}.${String(booking.amountMinor%100).padStart(2,'0')}`;
-  const params=new URLSearchParams({pa:config.vpa,pn:config.payeeName,am:amount,cu:'INR',tr:paymentReference,tn:`Facility ${paymentReference}`});
+  const params=new URLSearchParams({pa:config.vpa,pn:config.payeeName,am:amount,cu:'INR',tr:paymentReference,tn:`Amenity ${paymentReference}`});
   return {bookingId,communityId:booking.communityId,residentId:booking.userId,amountMinor:booking.amountMinor,vpa:config.vpa,payeeName:config.payeeName,paymentReference,paymentUri:`upi://pay?${params}`,reservationExpiresAtMs:reservation.expiresAt(booking)};
  });
 }

@@ -113,7 +113,7 @@ async function requireOperationalResident(db, auth, transaction = null) {
       (Object.hasOwn(resident, "status") && resident.status !== "active") ||
       (identityVerificationRequired(resident.residentType, community) &&
         resident.identityVerificationStatus !== "verified")) {
-    throw new RegistrationError("permission-denied", "Your resident account or community is not eligible for facility booking.");
+    throw new RegistrationError("permission-denied", "Your resident account or community is not eligible for amenity booking.");
   }
   return {resident, community};
 }
@@ -132,7 +132,7 @@ function requireCommunityTimeZone(community) {
 
 function requireAmenityData(snapshot, resident) {
   if (!snapshot.exists) {
-    throw new RegistrationError("not-found", "This facility no longer exists.");
+    throw new RegistrationError("not-found", "This amenity no longer exists.");
   }
 
   const amenity = snapshot.data() || {};
@@ -142,7 +142,7 @@ function requireAmenityData(snapshot, resident) {
   ) {
     throw new RegistrationError(
       "failed-precondition",
-      "This facility is not available for booking.",
+      "This amenity is not available for booking.",
     );
   }
 
@@ -156,7 +156,7 @@ function requireAmenityData(snapshot, resident) {
   if (slots.length === 0) {
     throw new RegistrationError(
       "failed-precondition",
-      "This facility has no bookable time slots.",
+      "This amenity has no bookable time slots.",
     );
   }
 
@@ -168,7 +168,7 @@ function requireAmenityData(snapshot, resident) {
   if (allowMultipleBookings && !(Number.isInteger(rawCapacity) && rawCapacity > 0)) {
     throw new RegistrationError(
       "failed-precondition",
-      "This facility has an invalid booking capacity.",
+      "This amenity has an invalid booking capacity.",
     );
   }
 
@@ -376,7 +376,7 @@ function effectiveDailyPrice(amenity, resident) {
     if (!isFree) {
       throw new RegistrationError(
         "failed-precondition",
-        "This facility has invalid pricing.",
+        "This amenity has invalid pricing.",
       );
     }
     return 0;
@@ -387,7 +387,7 @@ function effectiveDailyPrice(amenity, resident) {
     if (isFree || value == null) {
       throw new RegistrationError(
         "failed-precondition",
-        "This facility price is unavailable.",
+        "This amenity price is unavailable.",
       );
     }
     return value;
@@ -397,7 +397,7 @@ function effectiveDailyPrice(amenity, resident) {
     if (isFree || numberPrice(amenity.pricePerDay) !== 0 || !resident.residentType) {
       throw new RegistrationError(
         "failed-precondition",
-        "Your owner or tenant facility price is unavailable.",
+        "Your owner or tenant amenity price is unavailable.",
       );
     }
 
@@ -409,7 +409,7 @@ function effectiveDailyPrice(amenity, resident) {
     if (value == null) {
       throw new RegistrationError(
         "failed-precondition",
-        "Your owner or tenant facility price is unavailable.",
+        "Your owner or tenant amenity price is unavailable.",
       );
     }
     return value;
@@ -417,7 +417,7 @@ function effectiveDailyPrice(amenity, resident) {
 
   throw new RegistrationError(
     "failed-precondition",
-    "This facility has an unsupported pricing mode.",
+    "This amenity has an unsupported pricing mode.",
   );
 }
 
@@ -442,7 +442,7 @@ function packagePrice(amenity, bookingType, dailyPrice) {
   if (amenity.hasSubscriptionPackages !== true || value == null) {
     throw new RegistrationError(
       "failed-precondition",
-      `${packageKey} booking is not configured for this facility.`,
+      `${packageKey} booking is not configured for this amenity.`,
     );
   }
   return value;
@@ -616,7 +616,7 @@ async function getAmenityAvailabilityCore({ db, auth, data, now = Date.now }) {
                 slot,
                 {
                   available: false,
-                  reason: "Requested group exceeds facility capacity",
+                  reason: "Requested group exceeds amenity capacity",
                   remainingSpots: 0,
                   totalCapacity: amenity.maxCapacity,
                   bookingCount: 0,
@@ -660,7 +660,7 @@ async function createAmenityBookingCore({ db, auth, data, now = Date.now }) {
     const entitlement = await resolveCommunitySubscriptionCore({db, communityId: resident.communityId, transaction});
     if (entitlement?.communityId !== resident.communityId ||
         !subscriptionCanUseFeature(entitlement, "facilityBooking", nowMs)) {
-      throw new RegistrationError("permission-denied", "Your community subscription does not allow new facility bookings.");
+      throw new RegistrationError("permission-denied", "Your community subscription does not allow new amenity bookings.");
     }
     const timeZone = requireCommunityTimeZone(community);
 
@@ -671,14 +671,14 @@ async function createAmenityBookingCore({ db, auth, data, now = Date.now }) {
     if (!amenity.timeSlots.includes(input.timeSlot)) {
       throw new RegistrationError(
         "failed-precondition",
-        "This time slot is no longer available for the facility.",
+        "This time slot is no longer available for the amenity.",
       );
     }
 
     if (input.numberOfPeople > amenity.maxCapacity) {
       throw new RegistrationError(
         "failed-precondition",
-        "The requested group exceeds this facility's capacity.",
+        "The requested group exceeds this amenity's capacity.",
       );
     }
 
@@ -717,7 +717,7 @@ async function createAmenityBookingCore({ db, auth, data, now = Date.now }) {
     const price = packagePrice(amenity, input.bookingType, dailyPrice);
     const priceMinor = Math.round(price * 100);
     if (!Number.isSafeInteger(priceMinor) || Math.abs(price * 100 - priceMinor) > 0.000001) {
-      throw new RegistrationError('failed-precondition', 'Facility price must be an exact supported INR amount.');
+      throw new RegistrationError('failed-precondition', 'Amenity price must be an exact supported INR amount.');
     }
     const paid = priceMinor > 0;
     // Use the authoritative resident-specific price, not a client price.
@@ -725,10 +725,10 @@ async function createAmenityBookingCore({ db, auth, data, now = Date.now }) {
     if (paid && entitlement.schemaVersion === 2 &&
         !subscriptionCanUseFeature(entitlement, "paidFacilityBooking", nowMs)) {
       throw new RegistrationError("failed-precondition",
-        "New paid facility bookings are temporarily unavailable for your community. Please contact your Community Admin.");
+        "New paid amenity bookings are temporarily unavailable for your community. Please contact your Community Admin.");
     }
     const startMs = paid ? reservation.bookingStart(selectedDay.key, input.timeSlot, timeZone) : null;
-    if (paid && startMs <= nowMs) throw new RegistrationError('failed-precondition', 'This facility slot has already started.');
+    if (paid && startMs <= nowMs) throw new RegistrationError('failed-precondition', 'This amenity slot has already started.');
     const expiryMs = paid ? Math.min(nowMs + 3 * 60 * 60 * 1000, startMs) : null;
     const packageData = packageDates(selectedDay.startMs, input.bookingType);
 
@@ -946,7 +946,7 @@ async function rescheduleAmenityBookingCore({db, auth, data, now = Date.now}) {
     }
     const entitlement = await resolveCommunitySubscriptionCore({db, communityId:resident.communityId, transaction:tx});
     if (!subscriptionCanUseFeature(entitlement, 'facilityBooking', nowMs)) {
-      throw new RegistrationError('permission-denied', 'Facility booking access is unavailable.');
+      throw new RegistrationError('permission-denied', 'Amenity booking access is unavailable.');
     }
     if (booking.cancellationStatus === 'requested' || ((booking.amountMinor ?? (booking.price || 0)*100)>0 && booking.paymentStatus!=='paid')) {
       throw new RegistrationError('failed-precondition','Paid bookings require verified payment, and cancellation requests must be resolved before rescheduling.');
@@ -957,7 +957,7 @@ async function rescheduleAmenityBookingCore({db, auth, data, now = Date.now}) {
     const amenity = requireAmenityData(await tx.get(db.collection('amenities').doc(requireDocumentId(booking.amenityId, 'Amenity'))), resident);
     if (!amenity.timeSlots.includes(timeSlot)) throw new RegistrationError('failed-precondition', 'The selected slot is unavailable.');
     const people = positivePeople(booking.numberOfPeople);
-    if (people > amenity.maxCapacity) throw new RegistrationError('failed-precondition', 'The group exceeds facility capacity.');
+    if (people > amenity.maxCapacity) throw new RegistrationError('failed-precondition', 'The group exceeds amenity capacity.');
     const day = dayBounds(dateMs, zone, offset);
     const startMs = reservation.bookingStart(day.key, ((booking.amountMinor ?? (booking.price||0)*100)===0 && !/^\d/.test(timeSlot))?'00:00 - 00:01':timeSlot, zone);
     if (startMs <= nowMs) throw new RegistrationError('failed-precondition', 'The selected slot has already started.');

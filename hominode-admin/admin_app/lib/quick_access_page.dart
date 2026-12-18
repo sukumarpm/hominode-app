@@ -5,6 +5,7 @@ import 'visitor_management_screen.dart';
 import 'complaint_management_screen.dart';
 import 'billing_screen.dart';
 import 'subscription_screen.dart';
+import 'amenities_management_screen.dart';
 import 'communication_center_screen.dart';
 import 'parking_management_screen.dart';
 import 'staff_vendor_management_screen.dart';
@@ -156,6 +157,20 @@ class QuickAccessPage extends StatelessWidget {
             context,
             MaterialPageRoute(
               builder: subscriptionBuilder ?? (_) => const SubscriptionScreen(),
+            ),
+          );
+        },
+      ),
+      ModernQuickAccessTile(
+        icon: Icons.sports_tennis_rounded,
+        label: 'Amenities',
+        color: const Color(0xFF059669),
+        bgColor: const Color(0xFFECFDF5),
+        onTap: (context) {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => const AmenitiesManagementScreen(),
             ),
           );
         },

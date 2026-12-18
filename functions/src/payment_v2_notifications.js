@@ -30,7 +30,7 @@ function presentation(eventType, event) {
     case 'expired_facility_refund_rejected':
       return {title:'Refund request rejected',message:'Open your expired booking to view the reason or contact Community Admin.'};
     case 'expired_facility_refund_completed':
-      return {title:'Facility refund completed',message:'Community Admin confirmed your refund. Open your expired booking for details.'};
+      return {title:'Amenity refund completed',message:'Community Admin confirmed your refund. Open your expired booking for details.'};
     case 'payment_proof_submitted':
       return {
         title: 'Payment proof submitted',

@@ -41,7 +41,7 @@ class _FacilityPaymentCardState extends State<FacilityPaymentCard> {
         builder: (context, update) => PopScope(
           canPop: !saving,
           child: AlertDialog(
-            title: Text(late ? 'Report previous payment' : 'Report completed facility payment'),
+            title: Text(late ? 'Report previous payment' : 'Report completed amenity payment'),
             content: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,

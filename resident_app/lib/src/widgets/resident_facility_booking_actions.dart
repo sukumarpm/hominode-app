@@ -75,7 +75,7 @@ class _ResidentFacilityBookingActionsState
             .doc(b['amenityId'] as String)
             .get();
         if (amenity.data()?['communityId'] != b['communityId']) {
-          throw StateError('Facility unavailable.');
+          throw StateError('Amenity unavailable.');
         }
         if (!mounted) return;
         final saved = await showModalBottomSheet<bool>(

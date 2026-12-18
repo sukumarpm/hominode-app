@@ -383,8 +383,8 @@ function callableHandler(
           ? message
           : /requires an index|index is not ready|index is currently building/i.test(message)
             ? "Firestore index missing or not ready"
-            : "Unexpected facility settlement error";
-        logger.error("Facility payment verification diagnostic", {
+            : "Unexpected amenity settlement error";
+        logger.error("Amenity payment verification diagnostic", {
           reason,
           errorName: error?.name || "UnknownError",
           errorCode: error?.code ?? "unknown",
@@ -403,7 +403,7 @@ function callableHandler(
             : code === 4 || code === "deadline-exceeded" || code === "DEADLINE_EXCEEDED"
               ? "Upstream deadline exceeded"
               : "Unexpected availability error";
-        logger.error("Facility availability diagnostic", {
+        logger.error("Amenity availability diagnostic", {
           reason,
           errorName: error?.name || "UnknownError",
           errorCode: code ?? "unknown",
@@ -821,34 +821,34 @@ exports.resolveResidentCommunity = appCheckedCallable(
   { allowUnauthenticated: true }
 );
 
-exports.recordFacilityRefund = appCheckedCallable(recordFacilityRefundCore, 'Exceptional facility refund could not be recorded.');
+exports.recordFacilityRefund = appCheckedCallable(recordFacilityRefundCore, 'Exceptional amenity refund could not be recorded.');
 const unreportedFacility = require('./facility_unreported_receipt');
-exports.recordUnreportedFacilityReceipt = appCheckedCallable(unreportedFacility.recordUnreportedFacilityReceiptCore, 'Unreported facility receipt could not be recorded.');
-exports.confirmUnreportedFacilityRefund = appCheckedCallable(unreportedFacility.confirmUnreportedFacilityRefundCore, 'Unreported facility refund could not be recorded.');
-exports.listUnreportedFacilityReceipts = appCheckedCallable(unreportedFacility.listUnreportedFacilityReceiptsCore, 'Facility reconciliation history could not be loaded.');
+exports.recordUnreportedFacilityReceipt = appCheckedCallable(unreportedFacility.recordUnreportedFacilityReceiptCore, 'Unreported amenity receipt could not be recorded.');
+exports.confirmUnreportedFacilityRefund = appCheckedCallable(unreportedFacility.confirmUnreportedFacilityRefundCore, 'Unreported amenity refund could not be recorded.');
+exports.listUnreportedFacilityReceipts = appCheckedCallable(unreportedFacility.listUnreportedFacilityReceiptsCore, 'Amenity reconciliation history could not be loaded.');
 exports.requestExpiredFacilityRefund = appCheckedCallable(unreportedFacility.requestExpiredFacilityRefundCore, 'Refund request could not be submitted.');
 exports.rejectExpiredFacilityRefund = appCheckedCallable(unreportedFacility.rejectExpiredFacilityRefundCore, 'Refund request could not be rejected.');
 exports.getExpiredFacilityRefund = appCheckedCallable(unreportedFacility.getExpiredFacilityRefundCore, 'Refund request could not be loaded.');
 exports.listExpiredFacilityRefunds = appCheckedCallable(unreportedFacility.listExpiredFacilityRefundsCore, 'Refund requests could not be loaded.');
-exports.verifyFacilityPayment = appCheckedCallable(verifyFacilityPaymentCore, 'Facility payment could not be verified.');
+exports.verifyFacilityPayment = appCheckedCallable(verifyFacilityPaymentCore, 'Amenity payment could not be verified.');
 exports.expireAmenityReservation = appCheckedCallable(expireAmenityReservationCore, 'Reservation expiry could not be updated.');
 exports.cancelAdminAmenityBooking = appCheckedCallable(cancelAdminAmenityBookingCore, 'Booking could not be cancelled.');
 
 exports.getAmenityAvailability = appCheckedCallable(
   getAmenityAvailabilityCore,
-  "Facility availability could not be loaded."
+  "Amenity availability could not be loaded."
 );
 
 exports.createAmenityBooking = appCheckedCallable(
   createAmenityBookingCore,
-  "The facility booking could not be created."
+  "The amenity booking could not be created."
 );
 
 exports.rescheduleAmenityBooking = appCheckedCallable(rescheduleAmenityBookingCore, 'The booking could not be rescheduled.');
 
 exports.cancelAmenityBooking = appCheckedCallable(
   cancelAmenityBookingCore,
-  "The facility booking could not be cancelled."
+  "The amenity booking could not be cancelled."
 );
 
 exports.refreshPublicPlatformStats = appCheckedCallable(
@@ -1060,7 +1060,7 @@ exports.validateBuildingDeletion = appCheckedCallable(validateBuildingDeletionCo
 exports.deleteBuilding = appCheckedCallable(deleteBuildingCore, "Unable to delete building.");
 exports.createBuilding = appCheckedCallable(createBuildingCore, "Unable to create building.");
 const {createFacilityCore} = require("./facility_creation");
-exports.createFacility = appCheckedCallable(createFacilityCore, "Unable to create facility.");
+exports.createFacility = appCheckedCallable(createFacilityCore, "Unable to create amenity.");
 const {createDirectoryRecordCore} = require("./staff_vendor_creation");
 exports.createDirectoryRecord = appCheckedCallable(createDirectoryRecordCore, "Unable to create staff or vendor record.");
 const {authorizeMobileInstallationCore,listMobileInstallationsCore,revokeMobileInstallationCore} = require("./subscription_mobile_devices");

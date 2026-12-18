@@ -24,7 +24,6 @@ import 'services/admin_tenant_context.dart';
 import 'services/billing_service.dart';
 import 'services/invoice_generator_service.dart';
 import 'widgets/create_monthly_bill_modal.dart';
-import 'widgets/facility_reconciliation_screen.dart';
 import 'widgets/create_additional_bill_modal.dart';
 import 'widgets/create_billing_schedule_v2_dialog.dart';
 import 'widgets/standard_bottom_nav.dart';
@@ -3453,7 +3452,7 @@ class _BillingScreenState extends State<BillingScreen> {
         .call({'communityId': communityId});
     final data = response.data as Map;
     if (data['success'] != true || data['receipts'] is! List) {
-      throw StateError('Facility reconciliation history unavailable.');
+      throw StateError('Amenity reconciliation history unavailable.');
     }
     final receipts = (data['receipts'] as List).cast<Map>();
     int received = 0, refunded = 0;
@@ -3461,14 +3460,14 @@ class _BillingScreenState extends State<BillingScreen> {
     for (final row in receipts) {
       if (row['communityId'] != communityId || row['amountMinor'] is! int ||
           (row['amountMinor'] as int) <= 0) {
-        throw StateError('Invalid facility reconciliation record.');
+        throw StateError('Invalid amenity reconciliation record.');
       }
       final amount = row['amountMinor'] as int;
       received += amount;
       if (row['refund'] != null) {
         final refund = row['refund'] as Map;
         if (refund['amountMinor'] != amount) {
-          throw StateError('Invalid facility refund amount.');
+          throw StateError('Invalid amenity refund amount.');
         }
         refunded += amount;
       }
@@ -3634,7 +3633,7 @@ class _BillingScreenState extends State<BillingScreen> {
               ],
             ),
             pw.SizedBox(height: 12),
-            pw.Text('Facility reconciliation (all community history as of generation; separate from filtered billing totals)', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 10)),
+            pw.Text('Amenity reconciliation (all community history as of generation; separate from filtered billing totals)', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 10)),
             for (final row in reconciliation) pw.Text('${row[0]}: ${row[1]}', style: const pw.TextStyle(fontSize: 9)),
             pw.SizedBox(height: 18),
             pw.Table.fromTextArray(
@@ -3935,7 +3934,7 @@ class _BillingScreenState extends State<BillingScreen> {
       sheet.setColumnWidth(5, 16); // Due Date
       sheet.setColumnWidth(6, 16); // Paid Date
 
-      final reconciliationSheet = excel['Facility Reconciliation'];
+      final reconciliationSheet = excel['Amenity Reconciliation'];
       reconciliationSheet.appendRow([xls.TextCellValue('All community history as of generation; separate from filtered billing totals')]);
       reconciliationSheet.appendRow([]);
       for (final row in reconciliation) {
@@ -3996,15 +3995,6 @@ class _BillingScreenState extends State<BillingScreen> {
   // BUILD METHOD
   // ============================================================================
 
-  void _openFacilityReconciliation() {
-    try {
-      final communityId = AdminTenantContext.instance.requireCommunityId();
-      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => FacilityReconciliationScreen(communityId: communityId)));
-    } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     if (AdminDesktopPresentationScope.isActive(context)) {
@@ -4019,11 +4009,6 @@ class _BillingScreenState extends State<BillingScreen> {
             label: 'Refresh',
             icon: Icons.refresh,
             onPressed: _refreshBills,
-          ),
-          AdminDesktopPrimaryAction(
-            label: 'Facility reconciliation',
-            icon: Icons.account_balance_wallet_outlined,
-            onPressed: _openFacilityReconciliation,
           ),
           AdminDesktopPrimaryAction(
             label: 'Recurring Billing',
@@ -4150,10 +4135,6 @@ class _BillingScreenState extends State<BillingScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     _buildSectionHeader(),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: OutlinedButton.icon(onPressed: _openFacilityReconciliation, icon: const Icon(Icons.account_balance_wallet_outlined), label: const Text('Facility reconciliation')),
-                    ),
                     SizedBox(height: 12.h),
                     _buildKPICards(kpiData),
                     SizedBox(height: 16.h),

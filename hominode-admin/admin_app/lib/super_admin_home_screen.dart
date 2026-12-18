@@ -62,7 +62,7 @@ class _SuperAdminHomeScreenState extends State<SuperAdminHomeScreen> {
                 value: stats['resolvedComplaints'],
               ),
               _StatRow(
-                label: 'Facility bookings',
+                label: 'Amenity bookings',
                 value: stats['facilityBookings'],
               ),
             ],

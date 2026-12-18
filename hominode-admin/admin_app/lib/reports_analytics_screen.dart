@@ -246,7 +246,7 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen> {
           ),
           for(final row in rows) ...[
             pw.Text(facilityReportText(row['facilityRefundActivity'])),
-            for(final refund in (row['facilityRefundActivity'] as Map?)?['refunds'] as List? ?? []) pw.Text('Facility refund ${refund['id']}: ${facilityMoney(refund['amountMinor'] as int)}; ${refund['payoutMethod']}; payout ${DateTime.fromMillisecondsSinceEpoch(refund['payoutAtMs'] as int).toUtc().toIso8601String()}'),
+            for(final refund in (row['facilityRefundActivity'] as Map?)?['refunds'] as List? ?? []) pw.Text('Amenity refund ${refund['id']}: ${facilityMoney(refund['amountMinor'] as int)}; ${refund['payoutMethod']}; payout ${DateTime.fromMillisecondsSinceEpoch(refund['payoutAtMs'] as int).toUtc().toIso8601String()}'),
           ],
           pw.SizedBox(height: 12),
           pw.TableHelper.fromTextArray(
@@ -399,9 +399,9 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen> {
       ].map(_excelValue).toList(),
     );
     final activitySheet = book['Collection Activity'];
-    activitySheet.appendRow(['Resident', 'Gross collections minor', 'Facility refunds minor', 'Net collections minor'].map(_excelValue).toList());
+    activitySheet.appendRow(['Resident', 'Gross collections minor', 'Amenity refunds minor', 'Net collections minor'].map(_excelValue).toList());
     for(final row in rows){final a=parseFacilityRefundActivity(row['facilityRefundActivity']); activitySheet.appendRow([(row['identity'] as Map?)?['name'], a?['grossReceivedMinor'],a?['facilityRefundsMinor'],a?['netCollectionsMinor']].map(_excelValue).toList());
-      for(final refund in a?['refunds'] as List? ?? []) {activitySheet.appendRow(['Facility refund',refund['id'],refund['amountMinor'],refund['payoutMethod'],refund['payoutAtMs'],refund['billId']].map(_excelValue).toList());}}
+      for(final refund in a?['refunds'] as List? ?? []) {activitySheet.appendRow(['Amenity refund',refund['id'],refund['amountMinor'],refund['payoutMethod'],refund['payoutAtMs'],refund['billId']].map(_excelValue).toList());}}
     final sheet = book['Financial Report'];
     sheet.appendRow(
       [
@@ -1156,7 +1156,7 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen> {
             'Gross collections',
             formatValue((s) => s.formattedCollectionsReceived),
           ),
-          row('Facility refunds', summary?.facilityRefundActivity == null ? 'Unavailable' : facilityMoney(summary!.facilityRefundActivity!['facilityRefundsMinor'] as int)),
+          row('Amenity refunds', summary?.facilityRefundActivity == null ? 'Unavailable' : facilityMoney(summary!.facilityRefundActivity!['facilityRefundsMinor'] as int)),
           row('Net collections', summary?.facilityRefundActivity == null ? 'Unavailable' : facilityMoney(summary!.facilityRefundActivity!['netCollectionsMinor'] as int)),
           row('Outstanding', formatValue((s) => s.formattedOutstanding)),
           row(
@@ -1358,7 +1358,7 @@ class _ReportsAnalyticsScreenState extends State<ReportsAnalyticsScreen> {
                 ),
               ],
             ),
-            for(final activityRow in _visibleDetailedRows) ...[Text(facilityReportText(activityRow['facilityRefundActivity'])), for(final refund in (activityRow['facilityRefundActivity'] as Map?)?['refunds'] as List? ?? []) Text('Facility refund ${facilityMoney(refund['amountMinor'] as int)} · ${refund['payoutMethod']} · Bill ${refund['billId']} · ${DateTime.fromMillisecondsSinceEpoch(refund['payoutAtMs'] as int).toUtc().toIso8601String()}')],
+            for(final activityRow in _visibleDetailedRows) ...[Text(facilityReportText(activityRow['facilityRefundActivity'])), for(final refund in (activityRow['facilityRefundActivity'] as Map?)?['refunds'] as List? ?? []) Text('Amenity refund ${facilityMoney(refund['amountMinor'] as int)} · ${refund['payoutMethod']} · Bill ${refund['billId']} · ${DateTime.fromMillisecondsSinceEpoch(refund['payoutAtMs'] as int).toUtc().toIso8601String()}')],
             if (_detailMode == 'all') ...[
               SizedBox(height: 12.h),
               Builder(

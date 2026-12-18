@@ -107,7 +107,7 @@ class _FacilityReconciliationScreenState
     ]..sort((a,b)=>(b['at'] as num).compareTo(a['at'] as num));
     final views={'requests':'New requests (${pending.length})','pending':'Refunds to process (${pendingReceipts.length})','history':'Refund history','manual':'Record unreported payment'};
     return Scaffold(
-      appBar: AppBar(title: const Text('Expired booking refunds'),
+      appBar: AppBar(title: const Text('Reconciliation & refunds'),
         actions: [IconButton(onPressed: _loading ? null : _load,
           icon: const Icon(Icons.refresh))]),
       body: _loading ? const Center(child: CircularProgressIndicator())
@@ -344,7 +344,7 @@ class _ExpiredBookingPickerState extends State<_ExpiredBookingPicker>{
       }).toList()..sort((a,b)=>_compareDates(b.data()['bookingDateKey'],a.data()['bookingDateKey']));
       return ListView(shrinkWrap:true,children:[
         if(rows.isEmpty)const Text('No matching expired bookings.'),
-        for(final row in rows.skip(page*5).take(5))ListTile(title:Text('${row.data()['amenityName']??'Facility'} · ${row.id.substring(0,row.id.length<8?row.id.length:8).toUpperCase()}'),subtitle:Text('${row.data()['residentName']??row.data()['userName']??'Resident'} · ${row.data()['flatLabel']??''}\n${row.data()['bookingDateKey']??''} · ${row.data()['timeSlot']??''}'),onTap:()=>Navigator.pop(context,row.id)),
+        for(final row in rows.skip(page*5).take(5))ListTile(title:Text('${row.data()['amenityName']??'Amenity'} · ${row.id.substring(0,row.id.length<8?row.id.length:8).toUpperCase()}'),subtitle:Text('${row.data()['residentName']??row.data()['userName']??'Resident'} · ${row.data()['flatLabel']??''}\n${row.data()['bookingDateKey']??''} · ${row.data()['timeSlot']??''}'),onTap:()=>Navigator.pop(context,row.id)),
         Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[TextButton(onPressed:page==0?null:()=>setState(()=>page--),child:const Text('Previous')),TextButton(onPressed:(page+1)*5>=rows.length?null:()=>setState(()=>page++),child:const Text('Next'))]),
       ]);
     })),
@@ -409,7 +409,7 @@ class _RefundRequestReviewState extends State<_RefundRequestReview>{
         final d=snapshot.data?.data();
         if(d==null||d['communityId']!=widget.communityId)return Text('Booking: ${c['bookingId']}');
         return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          Text(d['amenityName']?.toString()??'Facility',style:const TextStyle(fontWeight:FontWeight.bold)),
+          Text(d['amenityName']?.toString()??'Amenity',style:const TextStyle(fontWeight:FontWeight.bold)),
           Text('${d['residentName']??d['userName']??'Resident'} · ${d['flatLabel']??d['unitLabel']??d['flatNumber']??''}'),
           Text('${d['bookingDateKey']??''} · ${d['timeSlot']??''}'),
           Text('Booking: ${c['bookingId']}'),

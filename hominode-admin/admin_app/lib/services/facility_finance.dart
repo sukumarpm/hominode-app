@@ -43,7 +43,7 @@ String facilityReportText(dynamic raw) {
   final v = parseFacilityRefundActivity(raw);
   return v == null
       ? 'Refund reporting unavailable'
-      : 'Gross collections: ${facilityMoney(v['grossReceivedMinor'] as int)} · Facility refunds: ${facilityMoney(v['facilityRefundsMinor'] as int)} · Net collections: ${facilityMoney(v['netCollectionsMinor'] as int)}';
+      : 'Gross collections: ${facilityMoney(v['grossReceivedMinor'] as int)} · Amenity refunds: ${facilityMoney(v['facilityRefundsMinor'] as int)} · Net collections: ${facilityMoney(v['netCollectionsMinor'] as int)}';
 }
 
 /// Payment evidence and reservation expiry are independent display states.

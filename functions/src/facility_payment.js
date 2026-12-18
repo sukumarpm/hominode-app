@@ -15,7 +15,7 @@ function id(value) {
 }
 function fields(data, allowed) {
   if (!data || typeof data !== 'object' || Array.isArray(data) || Object.keys(data).some(key => !allowed.includes(key))) {
-    fail('Unexpected facility operation fields.', 'invalid-argument');
+    fail('Unexpected amenity operation fields.', 'invalid-argument');
   }
 }
 const reconciliation = () => fail('manual_reconciliation_required: reservation is cancelled or expired. If money was received, Community Admin must reconcile it personally; no financial entry was created.');
@@ -39,7 +39,7 @@ async function verifyFacilityPaymentCore({db, auth, data, now = Date.now}) {
     const communityId = id(booking.communityId);
     const actor = await requireOperationalAdmin(db, auth, communityId, tx);
     if (!reservation.managed(booking) || !Number.isSafeInteger(booking.amountMinor) || booking.amountMinor <= 0) {
-      fail('Only new paid facility reservations can be settled by this operation.');
+      fail('Only new paid amenity reservations can be settled by this operation.');
     }
     const residentId = id(booking.userId);
     const billId = additionalBillId(communityId, `facility_${bookingId}`);
@@ -47,11 +47,11 @@ async function verifyFacilityPaymentCore({db, auth, data, now = Date.now}) {
     const request = {bookingId, communityId, residentId, amountMinor: data.amountMinor,
       paymentMethod: data.paymentMethod, paymentReference: reference, receivedAtMs: data.receivedAtMs,
       paymentReceived: true};
-    if (data.amountMinor !== booking.amountMinor) fail('Payment amount must equal the server-calculated facility amount.', 'invalid-argument');
+    if (data.amountMinor !== booking.amountMinor) fail('Payment amount must equal the server-calculated amenity amount.', 'invalid-argument');
     const existing = (await tx.get(recordRef)).data();
     if (existing) {
       if (booking.facilitySettlementId !== recordRef.id || booking.facilityBillId !== billId ||
-          booking.facilityTransactionId !== existing.transaction?.id || booking.paymentStatus !== 'paid') fail('Facility financial linkage requires reconciliation.');
+          booking.facilityTransactionId !== existing.transaction?.id || booking.paymentStatus !== 'paid') fail('Amenity financial linkage requires reconciliation.');
       return retrySettlement(db, tx, existing, request);
     }
     const terminal = ['cancelled','canceled','expired','rejected'].includes(booking.status);
@@ -77,7 +77,7 @@ async function verifyFacilityPaymentCore({db, auth, data, now = Date.now}) {
       const slotRef=db.collection('amenityBookingSlots').doc(slotKey);await tx.get(slotRef);
       const amenity=helpers.requireAmenityData(await tx.get(db.collection('amenities').doc(id(booking.amenityId))),resident);
       const others=(await helpers.scopedBookingQuery(db,resident,booking.amenityId,[day],booking.bookingTimeZone,tx,nowMs)).filter(b=>b.id!==bookingId);
-      if(!helpers.availabilityForSlot(amenity,others,booking.timeSlot,booking.numberOfPeople||1).available)fail('The facility slot is unavailable. No settlement was recorded.');
+      if(!helpers.availabilityForSlot(amenity,others,booking.timeSlot,booking.numberOfPeople||1).available)fail('The amenity slot is unavailable. No settlement was recorded.');
       // Sharing the capacity guard serializes settlement with slot mutations.
       var capacityGuard=slotRef;
     }
@@ -91,15 +91,15 @@ async function verifyFacilityPaymentCore({db, auth, data, now = Date.now}) {
       await verifyProjection(db, tx, await liability(db, tx, doc, scope), scope, history, nowMs);
     }
     const billRef = db.collection('bills').doc(billId);
-    if ((await tx.get(billRef)).exists || booking.facilityBillId || booking.facilityTransactionId || booking.facilitySettlementId) fail('Orphan facility charge requires reconciliation.');
+    if ((await tx.get(billRef)).exists || booking.facilityBillId || booking.facilityTransactionId || booking.facilitySettlementId) fail('Orphan amenity charge requires reconciliation.');
     const zone = booking.bookingTimeZone;
     const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit'})
       .formatToParts(new Date(nowMs)).map(part => [part.type, part.value]));
     const day = `${parts.year}-${parts.month}-${parts.day}`, period = day.slice(0, 7);
-    const chargeLines = [{lineId: 'facility', code: 'custom', label: `Facility booking: ${booking.amenityName}`.replace(/\s+/g, ' ').slice(0, 80), amountMinor: booking.amountMinor}];
+    const chargeLines = [{lineId: 'facility', code: 'custom', label: `Amenity booking: ${booking.amenityName}`.replace(/\s+/g, ' ').slice(0, 80), amountMinor: booking.amountMinor}];
     const terms = buildAdditionalBillTerms({amountMinor: booking.amountMinor, billingPeriod: period,
       timeZone: zone, dueDateKey: day, chargeLines});
-    const reason = `Verified facility booking ${bookingId}`;
+    const reason = `Verified amenity booking ${bookingId}`;
     const requestHash = hash([communityId, bookingId, residentId, booking.amountMinor, chargeLines]);
     const dueDate = Timestamp.fromDate(new Date(`${day}T00:00:00Z`));
     const invoice = await reserveRegisteredInvoiceNumber({db, transaction: tx, communityId,

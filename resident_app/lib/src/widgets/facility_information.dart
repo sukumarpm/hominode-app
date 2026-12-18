@@ -134,7 +134,7 @@ class _FacilityImageState extends State<FacilityImage> {
               facilityIcon(widget.amenity.iconName),
               size: 28.w,
               color: const Color(0xFF24364B),
-              semanticLabel: 'Facility image unavailable',
+              semanticLabel: 'Amenity image unavailable',
             ),
           ),
         ),
@@ -214,7 +214,7 @@ class _FacilityImageState extends State<FacilityImage> {
                     child: Center(
                       child: _FacilityPhotoArrow(
                         key: const ValueKey('facility-photo-previous'),
-                        tooltip: 'Previous facility photo',
+                        tooltip: 'Previous amenity photo',
                         icon: Icons.chevron_left,
                         onPressed: () => _goTo(_page - 1),
                       ),
@@ -227,7 +227,7 @@ class _FacilityImageState extends State<FacilityImage> {
                     child: Center(
                       child: _FacilityPhotoArrow(
                         key: const ValueKey('facility-photo-next'),
-                        tooltip: 'Next facility photo',
+                        tooltip: 'Next amenity photo',
                         icon: Icons.chevron_right,
                         onPressed: () => _goTo(_page + 1),
                       ),

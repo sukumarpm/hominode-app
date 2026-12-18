@@ -312,7 +312,7 @@ class _ViewAllBookingsModalState extends State<ViewAllBookingsModal> {
                   children: [
                     Text(
                       booking.amenityName.isEmpty
-                          ? 'Facility Booking'
+                          ? 'Amenity Booking'
                           : booking.amenityName,
                       style: TextStyle(
                         fontSize: 18.sp,

@@ -88,7 +88,7 @@ class AmenityModel {
     String? residentType,
   }) {
     final data = doc.data() as Map<String, dynamic>?;
-    if (data == null) throw StateError('Facility no longer exists.');
+    if (data == null) throw StateError('Amenity no longer exists.');
     return AmenityModel.fromMap(doc.id, data, residentType: residentType);
   }
 
@@ -730,7 +730,7 @@ class BookingFirestoreService {
 
     final data = _stringMap(result.data);
     if (data['dates'] is! Map) {
-      throw StateError('Facility availability response is invalid.');
+      throw StateError('Amenity availability response is invalid.');
     }
     return data;
   }
@@ -859,7 +859,7 @@ class BookingFirestoreService {
       }
       return blocked;
     } catch (e) {
-      print('❌ Unable to load blocked facility dates: $e');
+      print('❌ Unable to load blocked amenity dates: $e');
       // Fail closed: if server-side capacity cannot be verified, do not make
       // dates appear bookable.
       final blocked = <DateTime>{};

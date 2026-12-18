@@ -126,7 +126,7 @@ class _BookingService extends Fake implements BookingFirestoreService {
 void main() {
   setUpAll(initializeTestLocalization);
   testWidgets(
-    'facility UPI preparation and reporting use booking identity and trusted amount',
+    'amenity UPI preparation and reporting use booking identity and trusted amount',
     (tester) async {
       final calls = <String>[];
       await tester.pumpWidget(
@@ -167,7 +167,7 @@ void main() {
       await tester.tap(find.widgetWithText(FilledButton, 'Report payment'));
       await tester.pumpAndSettle();
       expect(calls, ['prepareFacilityPayment', 'reportFacilityPayment']);
-      expect(find.text('Report completed facility payment'), findsNothing);
+      expect(find.text('Report completed amenity payment'), findsNothing);
       expect(
         find.textContaining('Community Admin verification is required'),
         findsOneWidget,

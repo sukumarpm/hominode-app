@@ -450,7 +450,7 @@ class _BookingModalState extends State<BookingModal> {
       final payable = _bookingType == 'daily'
           ? amenity?.effectivePricePerDay
           : amenity?.subscriptionPackages?[_getPackageType()];
-      if (payable == null) throw StateError('Facility price unavailable.');
+      if (payable == null) throw StateError('Amenity price unavailable.');
       if (payable > 0) {
         final payableAmountLabel = _selectedPriceLabel.split('/').first.trim();
         String instructions =

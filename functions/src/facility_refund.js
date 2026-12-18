@@ -22,7 +22,7 @@ function validateRefund(value,id,communityId) {
     !Number.isSafeInteger(value.amountMinor)||value.amountMinor<=0||!Number.isSafeInteger(value.payoutAtMs)||value.payoutAtMs<0||
     !['cash','bank_transfer','upi'].includes(value.payoutMethod)||typeof value.payoutReference!=='string'||!value.payoutReference||
     typeof value.reason!=='string'||!value.reason.trim()||value.reason.length>500||
-    !Number.isSafeInteger(value.recordedAtMs)||value.recordedAtMs<value.payoutAtMs) fail('Invalid facility refund history.');
+    !Number.isSafeInteger(value.recordedAtMs)||value.recordedAtMs<value.payoutAtMs) fail('Invalid amenity refund history.');
   for(const field of ['bookingId','billId','transactionId','settlementId','residentId','recordedBy'])identifier(value[field]);
   return value;
 }
@@ -31,7 +31,7 @@ async function readFacilityRefunds(db,communityId,residentId) {
   if(residentId)query=query.where('residentId','==',residentId);
   const snapshot=await query.limit(20001).get();
   const rows=snapshot.docs.filter(doc=>doc.ref.path===`facilityRefundTransactions/${doc.id}`);
-  if(rows.length>20000)fail('Facility refund history limit exceeded.');
+  if(rows.length>20000)fail('Amenity refund history limit exceeded.');
   return rows.map(doc=>{const value=validateRefund(doc.data(),doc.id,communityId);
     if(residentId&&value.residentId!==residentId)fail('Refund resident scope mismatch.');return value;});
 }
@@ -63,7 +63,7 @@ async function recordFacilityRefundCore({db,auth,data,now=Date.now}, cancellatio
     if(!booking)fail('Booking not found.','not-found');
     const communityId=identifier(booking.communityId);
     const actor=await requireOperationalAdmin(db,auth,communityId,tx);
-    if(booking.facilityFinancialVersion!==1||booking.paymentStatus!=='paid'||booking.facilityTransactionId!==transactionId)fail('Only verified facility receipts can be refunded.');
+    if(booking.facilityFinancialVersion!==1||booking.paymentStatus!=='paid'||booking.facilityTransactionId!==transactionId)fail('Only verified amenity receipts can be refunded.');
     if(cancellation && !['pending','confirmed','approved','cancelled','expired'].includes(booking.status))fail('Booking cannot be cancelled.');
     if(data.proofAssetId){const asset=(await tx.get(db.collection('storageImageUploads').doc(identifier(data.proofAssetId)))).data();if(asset?.state!=='ready'||asset.feature!=='facility_refund'||asset.resourceId!==bookingId||asset.ownerId!==actor.uid||asset.communityId!==communityId)fail('Invalid private refund proof.','permission-denied');}
     const cancel=()=>{if(cancellation)tx.update(db.collection('bookings').doc(bookingId),{status:booking.status==='expired'?'expired':'cancelled',cancellationStatus:'confirmed',cancellationReason:booking.cancellationReason||data.reason,cancelledBy:actor.uid,cancelledAtMs:nowMs});};
@@ -75,7 +75,7 @@ async function recordFacilityRefundCore({db,auth,data,now=Date.now}, cancellatio
       transaction.communityId!==communityId||transaction.residentId!==scope.residentId||
       settlement.facilityVerification?.bookingId!==bookingId||settlement.facilityVerification?.billId!==billId||
       settlement.facilityVerification?.paymentReceived!==true||settlement.facilityVerification?.verifiedBy!==settlement.createdBy||
-      transaction.amountMinor!==booking.amountMinor||data.payoutAtMs<transaction.receivedAt)fail('Original facility settlement requires reconciliation.');
+      transaction.amountMinor!==booking.amountMinor||data.payoutAtMs<transaction.receivedAt)fail('Original amenity settlement requires reconciliation.');
     ledger.assertImmutableRetry(transaction,settlement.transaction);
     if(settlement.allocationEvents?.length!==1||settlement.allocationEvents[0].billId!==billId||
       settlement.allocationEvents[0].amountMinor!==transaction.amountMinor||settlement.creditEntries?.length!==0)fail('Original allocation requires reconciliation.');
@@ -83,7 +83,7 @@ async function recordFacilityRefundCore({db,auth,data,now=Date.now}, cancellatio
     const billSnap=await tx.get(db.collection('bills').doc(billId));
     const checked=await verifyProjection(db,tx,await liability(db,tx,billSnap,scope),scope,history,nowMs);
     if(checked.bill.status!=='paid'||checked.bill.paidAmountMinor!==transaction.amountMinor||checked.bill.creditAppliedMinor!==0||checked.outstandingAmountMinor!==0||
-      history.payments.remainingAllocations.filter(a=>a.transactionId===transactionId&&a.billId===billId).reduce((sum,a)=>sum+a.remainingAmountMinor,0)!==transaction.amountMinor)fail('Original receipt is not fully allocated to this facility.');
+      history.payments.remainingAllocations.filter(a=>a.transactionId===transactionId&&a.billId===billId).reduce((sum,a)=>sum+a.remainingAmountMinor,0)!==transaction.amountMinor)fail('Original receipt is not fully allocated to this amenity.');
     const savedAllocation=history.paymentAllocations.find(a=>a.id===settlement.allocationEvents[0].id);
     if(!savedAllocation)fail('Original allocation is missing.');ledger.assertImmutableRetry(savedAllocation,settlement.allocationEvents[0]);
     const request={bookingId,transactionId,communityId,residentId:scope.residentId,billId,settlementId,amountMinor:data.amountMinor,
@@ -112,7 +112,7 @@ async function recordFacilityRefundCore({db,auth,data,now=Date.now}, cancellatio
     if(total>transaction.amountMinor)fail('Cumulative refunds cannot exceed the original collected amount.','invalid-argument');
     const value={schemaVersion:1,id:refundId,...request,currency:'INR',requestHash,receiptId:`HOMINODE-V2-${transactionId}`,recordedBy:actor.uid,recordedAtMs:nowMs};
     const audit=buildAuditLog({actorUid:actor.uid,actorRole:'admin',communityId,action:'facility.refund.record',targetType:'facilityRefundTransaction',targetId:refundId,
-      summary:'Exceptional facility refund recorded after external community-funded payout',metadata:{cancellationConfirmed:cancellation,bookingId,billId,transactionId,amountMinor:data.amountMinor,payoutMethod:data.payoutMethod,payoutAtMs:data.payoutAtMs,fundingSource:'community'}});
+      summary:'Exceptional amenity refund recorded after external community-funded payout',metadata:{cancellationConfirmed:cancellation,bookingId,billId,transactionId,amountMinor:data.amountMinor,payoutMethod:data.payoutMethod,payoutAtMs:data.payoutAtMs,fundingSource:'community'}});
     cancel();tx.create(ref,value);tx.create(guardRef,{communityId,refundId,requestHash});
     tx.set(accountRef,{communityId,residentId:scope.residentId,transactionId,refundedMinor:total,version:(account?.version||0)+1});
     tx.create(db.collection('auditLogs').doc(refundId),audit);

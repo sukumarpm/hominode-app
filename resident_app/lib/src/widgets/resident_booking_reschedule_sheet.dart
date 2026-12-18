@@ -190,7 +190,7 @@ class _ResidentBookingRescheduleSheetState
                     Text(
                       widget.amenity['name'] as String? ??
                           b['amenityName'] as String? ??
-                          'Facility',
+                          'Amenity',
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
                     Text('Current: ${facilityDayLabel(originalDay)} · ${b['timeSlot'] ?? ''}'),

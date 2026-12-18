@@ -217,7 +217,7 @@ void main() {
     expect(data['tenantPricePerDay'], 150);
   });
 
-  test('updates a facility to resident-type pricing', () async {
+  test('updates an amenity to resident-type pricing', () async {
     await service.updateAmenity('web-facility', {
       'pricingMode': 'resident_type',
       'isFree': false,
@@ -527,7 +527,7 @@ void main() {
   );
 
   testWidgets(
-    'Edit custom facility type opens Other and preserves it on unrelated edit',
+    'Edit custom amenity type opens Other and preserves it on unrelated edit',
     (tester) async {
       final customFacility = {...webFacility, 'type': 'Yoga Studio'};
       await db.collection('amenities').doc('web-facility').set(customFacility);
@@ -560,7 +560,7 @@ void main() {
     },
   );
 
-  testWidgets('Add Other stores the specified custom facility type', (
+  testWidgets('Add Other stores the specified custom amenity type', (
     tester,
   ) async {
     await showForm(

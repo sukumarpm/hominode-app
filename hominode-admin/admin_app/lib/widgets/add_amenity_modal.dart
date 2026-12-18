@@ -160,7 +160,7 @@ class _AddAmenityModalState extends State<AddAmenityModal> {
     final remaining =
         ImagePickerService.maxFacilityImages - _facilityImages.length;
     if (remaining <= 0) {
-      _showImageMessage('You can add up to 6 facility photos.');
+      _showImageMessage('You can add up to 6 amenity photos.');
       return;
     }
 
@@ -172,7 +172,7 @@ class _AddAmenityModalState extends State<AddAmenityModal> {
 
   Future<void> _pickFacilityImageFromCamera() async {
     if (_facilityImages.length >= ImagePickerService.maxFacilityImages) {
-      _showImageMessage('You can add up to 6 facility photos.');
+      _showImageMessage('You can add up to 6 amenity photos.');
       return;
     }
 
@@ -253,7 +253,7 @@ class _AddAmenityModalState extends State<AddAmenityModal> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Facility photos',
+                      'Amenity photos',
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
@@ -430,7 +430,7 @@ class _AddAmenityModalState extends State<AddAmenityModal> {
                   ),
                 if (_buildingError == null && _buildings.isEmpty)
                   const Text(
-                    'A building is required before adding a facility.',
+                    'A building is required before adding an amenity.',
                   ),
 
                 // Name
@@ -457,7 +457,7 @@ class _AddAmenityModalState extends State<AddAmenityModal> {
                   key: const ValueKey('facility-type'),
                   initialValue: _selectedFacilityType,
                   decoration: InputDecoration(
-                    labelText: 'Facility type *',
+                    labelText: 'Amenity type *',
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(8.r),
                     ),
@@ -480,7 +480,7 @@ class _AddAmenityModalState extends State<AddAmenityModal> {
                     });
                   },
                   validator: (value) => value == null || value.trim().isEmpty
-                      ? 'Please select facility type'
+                      ? 'Please select amenity type'
                       : null,
                 ),
                 if (_selectedFacilityType == 'Other') ...[
@@ -489,8 +489,8 @@ class _AddAmenityModalState extends State<AddAmenityModal> {
                     key: const ValueKey('facility-type-custom'),
                     controller: _customTypeController,
                     decoration: InputDecoration(
-                      labelText: 'Specify facility type *',
-                      hintText: 'Enter facility type',
+                      labelText: 'Specify amenity type *',
+                      hintText: 'Enter amenity type',
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(8.r),
                       ),
@@ -499,7 +499,7 @@ class _AddAmenityModalState extends State<AddAmenityModal> {
                       _typeController.text = value.trim();
                     },
                     validator: (value) => value == null || value.trim().isEmpty
-                        ? 'Please specify facility type'
+                        ? 'Please specify amenity type'
                         : null,
                   ),
                 ],

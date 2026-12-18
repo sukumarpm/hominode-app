@@ -741,7 +741,7 @@ class _SuperAdminSubscriptionCardState
   static const _capacities = {
       'maxBuildings': 'Buildings',
       'maxUnits': 'Residential units',
-      'maxFacilities': 'Facilities',
+      'maxFacilities': 'Amenities',
       'maxParkingSlots': 'Parking slots',
       'maxStaffVendors': 'Staff / vendors / security',
       'maxAdminMobileDevices': 'Admin Mobile installations',
@@ -883,7 +883,7 @@ class _SuperAdminSubscriptionCardState
                   value: entitlement.isUsable() ? 'Allowed' : 'Blocked',
                 ),
                 _Row(
-                  label: 'Facilities',
+                  label: 'Amenities',
                   value: entitlement.canUseFeature('facilityBooking')
                       ? 'Enabled'
                       : 'Disabled',

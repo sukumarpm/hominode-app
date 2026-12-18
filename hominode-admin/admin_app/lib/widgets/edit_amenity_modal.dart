@@ -209,7 +209,7 @@ class _EditAmenityModalState extends State<EditAmenityModal> {
     final remaining =
         ImagePickerService.maxFacilityImages - _facilityImages.length;
     if (remaining <= 0) {
-      _showImageMessage('You can add up to 6 facility photos.');
+      _showImageMessage('You can add up to 6 amenity photos.');
       return;
     }
 
@@ -221,7 +221,7 @@ class _EditAmenityModalState extends State<EditAmenityModal> {
 
   Future<void> _pickFacilityImageFromCamera() async {
     if (_facilityImages.length >= ImagePickerService.maxFacilityImages) {
-      _showImageMessage('You can add up to 6 facility photos.');
+      _showImageMessage('You can add up to 6 amenity photos.');
       return;
     }
 
@@ -302,7 +302,7 @@ class _EditAmenityModalState extends State<EditAmenityModal> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Facility photos',
+                      'Amenity photos',
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
@@ -338,7 +338,7 @@ class _EditAmenityModalState extends State<EditAmenityModal> {
                 border: Border.all(color: const Color(0xFFFDE68A)),
               ),
               child: const Text(
-                'This facility uses an image link. It will keep working until gallery photos are added.',
+                'This amenity uses an image link. It will keep working until gallery photos are added.',
                 style: TextStyle(fontSize: 11, color: Color(0xFF92400E)),
               ),
             ),
@@ -479,7 +479,7 @@ class _EditAmenityModalState extends State<EditAmenityModal> {
                   key: const ValueKey('facility-type'),
                   initialValue: _selectedFacilityType,
                   decoration: InputDecoration(
-                    labelText: 'Facility type *',
+                    labelText: 'Amenity type *',
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(8.r),
                     ),
@@ -502,7 +502,7 @@ class _EditAmenityModalState extends State<EditAmenityModal> {
                     });
                   },
                   validator: (value) => value == null || value.trim().isEmpty
-                      ? 'Please select facility type'
+                      ? 'Please select amenity type'
                       : null,
                 ),
                 if (_selectedFacilityType == 'Other') ...[
@@ -511,8 +511,8 @@ class _EditAmenityModalState extends State<EditAmenityModal> {
                     key: const ValueKey('facility-type-custom'),
                     controller: _customTypeController,
                     decoration: InputDecoration(
-                      labelText: 'Specify facility type *',
-                      hintText: 'Enter facility type',
+                      labelText: 'Specify amenity type *',
+                      hintText: 'Enter amenity type',
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(8.r),
                       ),
@@ -521,7 +521,7 @@ class _EditAmenityModalState extends State<EditAmenityModal> {
                       _typeController.text = value.trim();
                     },
                     validator: (value) => value == null || value.trim().isEmpty
-                        ? 'Please specify facility type'
+                        ? 'Please specify amenity type'
                         : null,
                   ),
                 ],
@@ -599,7 +599,7 @@ class _EditAmenityModalState extends State<EditAmenityModal> {
                 SizedBox(height: 16.h),
                 // Facility fee
                 Text(
-                  'Facility fee *',
+                  'Amenity fee *',
                   style: TextStyle(
                     fontSize: 16.sp,
                     fontWeight: FontWeight.w600,

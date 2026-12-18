@@ -133,12 +133,12 @@ class AmenityService {
       throw ArgumentError('images must be a list.');
     }
     if (value.length > 6) {
-      throw ArgumentError('A facility can have at most 6 images.');
+      throw ArgumentError('An amenity can have at most 6 images.');
     }
 
     return value.map<Map<String, dynamic>>((item) {
       if (item is! Map) {
-        throw ArgumentError('Each facility image must be a map.');
+        throw ArgumentError('Each amenity image must be a map.');
       }
 
       final raw = Map<String, dynamic>.from(item);
@@ -147,13 +147,13 @@ class AmenityService {
       final name = raw['name'];
 
       if (url is! String || imageUrlValidationError(url) != null) {
-        throw ArgumentError('Each facility image must contain a valid URL.');
+        throw ArgumentError('Each amenity image must contain a valid URL.');
       }
       if (storagePath is! String || storagePath.trim().isEmpty) {
-        throw ArgumentError('Each managed facility image needs a storagePath.');
+        throw ArgumentError('Each managed amenity image needs a storagePath.');
       }
       if (name != null && name is! String) {
-        throw ArgumentError('Facility image name must be a string.');
+        throw ArgumentError('Amenity image name must be a string.');
       }
 
       return {
@@ -170,7 +170,7 @@ class AmenityService {
       final key = entry.key;
       final value = entry.value;
       if (!_editableFields.contains(key)) {
-        throw ArgumentError('Facility field is not editable: $key');
+        throw ArgumentError('Amenity field is not editable: $key');
       }
       switch (key) {
         case 'name':
@@ -236,7 +236,7 @@ class AmenityService {
   void _checkCurrentCommunity(String communityId) {
     if (_adminService.getCurrentAdminId() == null ||
         _adminService.requireCurrentCommunityId() != communityId) {
-      throw StateError('Your selected community changed. Reopen the facility.');
+      throw StateError('Your selected community changed. Reopen the amenity.');
     }
   }
 
@@ -272,7 +272,7 @@ class AmenityService {
 
     if ((mode == 'free') != isFree) {
       throw ArgumentError(
-        'Facility pricing mode does not match its free/chargeable setting.',
+        'Amenity pricing mode does not match its free/chargeable setting.',
       );
     }
 
@@ -342,9 +342,9 @@ class AmenityService {
     _checkCurrentCommunity(communityId);
     final record = _firestore.collection(_amenitiesCollection).doc(amenityId);
     final existing = (await record.get()).data();
-    if (existing == null) throw StateError('Facility no longer exists.');
+    if (existing == null) throw StateError('Amenity no longer exists.');
     if (existing['communityId'] != communityId) {
-      throw StateError('Facility is outside your selected community.');
+      throw StateError('Amenity is outside your selected community.');
     }
     final fields = _facilityFields(updates);
     final pricingEdited = {
@@ -397,7 +397,7 @@ class AmenityService {
 
         if (requestedIsFree != expectedIsFree) {
           throw ArgumentError(
-            'Facility pricing mode does not match its free/chargeable setting.',
+            'Amenity pricing mode does not match its free/chargeable setting.',
           );
         }
       }
@@ -439,7 +439,7 @@ class AmenityService {
     required List<AmenityImageDraft> images,
   }) async {
     if (images.length > 6) {
-      throw ArgumentError('A facility can have at most 6 images.');
+      throw ArgumentError('An amenity can have at most 6 images.');
     }
 
     final communityId = _adminService.requireCurrentCommunityId();
@@ -448,10 +448,10 @@ class AmenityService {
     final record = _firestore.collection(_amenitiesCollection).doc(amenityId);
     final existing = (await record.get()).data();
     if (existing == null) {
-      throw StateError('Facility no longer exists.');
+      throw StateError('Amenity no longer exists.');
     }
     if (existing['communityId'] != communityId) {
-      throw StateError('Facility is outside your selected community.');
+      throw StateError('Amenity is outside your selected community.');
     }
 
     final previousImages = AmenityImageModel.fromFirestoreList(
@@ -469,7 +469,7 @@ class AmenityService {
         if (draft.existingImage != null) {
           final image = draft.existingImage!;
           if (imageUrlValidationError(image.url) != null) {
-            throw ArgumentError('Facility image URL is invalid.');
+            throw ArgumentError('Amenity image URL is invalid.');
           }
           finalImages.add(image);
           continue;
@@ -477,7 +477,7 @@ class AmenityService {
 
         final file = draft.newFile;
         if (file == null) {
-          throw ArgumentError('Facility image selection is invalid.');
+          throw ArgumentError('Amenity image selection is invalid.');
         }
 
         final uploaded = await _uploadAmenityImage(
@@ -542,17 +542,17 @@ class AmenityService {
 
     final extension = _supportedImageExtension(originalName);
     if (extension == null) {
-      throw ArgumentError('Facility photos must be JPG, PNG, or WebP.');
+      throw ArgumentError('Amenity photos must be JPG, PNG, or WebP.');
     }
 
     final length = await file.length();
     if (length > 5 * 1024 * 1024) {
-      throw ArgumentError('Each facility photo must be 5 MB or smaller.');
+      throw ArgumentError('Each amenity photo must be 5 MB or smaller.');
     }
 
     final bytes = await file.readAsBytes();
     if (bytes.length > 5 * 1024 * 1024) {
-      throw ArgumentError('Each facility photo must be 5 MB or smaller.');
+      throw ArgumentError('Each amenity photo must be 5 MB or smaller.');
     }
 
     final stamp = DateTime.now().microsecondsSinceEpoch;
@@ -610,12 +610,12 @@ class AmenityService {
     } on FirebaseException catch (error) {
       if (error.code != 'object-not-found') {
         debugPrint(
-          'AmenityService: unable to delete facility image $storagePath: $error',
+          'AmenityService: unable to delete amenity image $storagePath: $error',
         );
       }
     } catch (error) {
       debugPrint(
-        'AmenityService: unable to delete facility image $storagePath: $error',
+        'AmenityService: unable to delete amenity image $storagePath: $error',
       );
     }
   }
@@ -629,10 +629,10 @@ class AmenityService {
       final record = _firestore.collection(_amenitiesCollection).doc(amenityId);
       final existing = (await record.get()).data();
       if (existing == null) {
-        throw StateError('Facility no longer exists.');
+        throw StateError('Amenity no longer exists.');
       }
       if (existing['communityId'] != communityId) {
-        throw StateError('Facility is outside your selected community.');
+        throw StateError('Amenity is outside your selected community.');
       }
 
       final images = AmenityImageModel.fromFirestoreList(
@@ -933,7 +933,7 @@ class AmenityService {
       final amenityData = amenityDoc.data()!;
 
       if (amenityData['communityId'] != communityId) {
-        throw StateError('Facility is outside your selected community.');
+        throw StateError('Amenity is outside your selected community.');
       }
 
       final maxCapacity = amenityData['maxCapacity'] is num

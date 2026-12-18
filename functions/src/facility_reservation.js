@@ -18,11 +18,11 @@ function expired(booking, nowMs) {
 }
 function bookingStart(dayKey, slot, timeZone) {
   const match = /^(\d{1,2})(?::(\d{2}))?\s*(AM|PM)?\s*[-–—]/i.exec(slot);
-  if (!match) throw new RegistrationError('failed-precondition', 'Paid facility time slots must specify a clock start time and range.');
+  if (!match) throw new RegistrationError('failed-precondition', 'Paid amenity time slots must specify a clock start time and range.');
   let hour = Number(match[1]);
   const minute = Number(match[2] || 0), period = match[3]?.toUpperCase();
   if (minute > 59 || hour > 23 || (period && (hour < 1 || hour > 12))) {
-    throw new RegistrationError('failed-precondition', 'Invalid facility slot start.');
+    throw new RegistrationError('failed-precondition', 'Invalid amenity slot start.');
   }
   if (period) hour = hour % 12 + (period === 'PM' ? 12 : 0);
   const wall = `${dayKey}T${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:00`;
@@ -39,7 +39,7 @@ function bookingStart(dayKey, slot, timeZone) {
     offsets.add(Date.parse(`${local(probe)}Z`) - probe);
   }
   const matches = [...offsets].map(offset => nominal - offset).filter(value => local(value) === wall);
-  if (matches.length !== 1) throw new RegistrationError('failed-precondition', 'Facility start time is ambiguous or skipped by daylight saving.');
+  if (matches.length !== 1) throw new RegistrationError('failed-precondition', 'Amenity start time is ambiguous or skipped by daylight saving.');
   return matches[0];
 }
 function startOfBooking(booking, timeZone) {
