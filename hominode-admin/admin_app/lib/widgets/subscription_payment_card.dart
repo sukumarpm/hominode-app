@@ -422,11 +422,12 @@ class _SubscriptionPaymentCardState extends State<SubscriptionPaymentCard> {
             if (upi['enabled'] != true && bank['enabled'] != true)
               const Text('No subscription payment method is enabled. Contact Hominode support.'),
             if (!pending) ...[
+              const Text('Provide a transaction reference, payment proof, or both.'),
               TextField(controller: _reference, enabled: !busy,
-              decoration: const InputDecoration(labelText: 'Transaction reference (optional)'),
+              decoration: const InputDecoration(labelText: 'Transaction reference'),
               onChanged: (_) => setState(() {})),
               const SizedBox(height: 8),
-              OutlinedButton.icon(onPressed: busy ? null : _pickProof, icon: const Icon(Icons.upload_file), label: Text(_proof == null ? 'Upload payment proof (optional)' : _proof!.name)),
+              OutlinedButton.icon(onPressed: busy ? null : _pickProof, icon: const Icon(Icons.upload_file), label: Text(_proof == null ? 'Upload payment proof' : _proof!.name)),
               const SizedBox(height: 12),
               FilledButton(onPressed: busy || amountMinor <= 0 || (upi['enabled'] != true && bank['enabled'] != true) || (_reference.text.trim().isEmpty && _proof == null) ? null : _submit, child: Text(_submitting ? 'Submitting…' : 'I have paid')),
             ],
