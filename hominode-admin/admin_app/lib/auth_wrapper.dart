@@ -164,9 +164,11 @@ class _AdminTenantFlow extends StatefulWidget {
 class _AdminTenantFlowState extends State<_AdminTenantFlow> with WidgetsBindingObserver {
   late final AdminTenantSession _session =
       widget.session ?? AdminTenantSession();
-  late Future<AdminTenantResolution> _resolution = _session.resolve(
+  late final Future<AdminTenantResolution> _resolution = _session.resolve(
     widget.profile,
   );
+  bool _revalidating = false;
+  Object? _resumeError;
 
   @override
   void initState() {
@@ -184,11 +186,38 @@ class _AdminTenantFlowState extends State<_AdminTenantFlow> with WidgetsBindingO
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed || kIsWeb ||
         ![TargetPlatform.android, TargetPlatform.iOS].contains(defaultTargetPlatform) ||
-        !mounted || !AdminTenantContext.instance.hasSelectedCommunity) {
+        !mounted || _revalidating || _resumeError != null ||
+        !AdminTenantContext.instance.hasSelectedCommunity) {
       return;
     }
-    setState(() => _resolution = _session.resolve(widget.profile));
+    _revalidateOnResume();
   }
+
+  Future<void> _revalidateOnResume() async {
+    final tenantContext = AdminTenantContext.instance;
+    final communityId = tenantContext.selectedCommunityId;
+    setState(() { _revalidating = true; });
+    try {
+      await _session.revalidateSelectedTenant(widget.profile);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() { _resumeError = error; });
+      // Fail closed, but never clear a different session that has since begun.
+      if (tenantContext.adminUid == widget.profile.uid &&
+          tenantContext.selectedCommunityId == communityId) {
+        tenantContext.clearTenant();
+      }
+    } finally {
+      if (mounted) setState(() { _revalidating = false; });
+    }
+  }
+
+  Widget _installationDenied(Object? error) => _AccessDenied(
+    message: error is FirebaseFunctionsException &&
+        ['resource-exhausted', 'permission-denied'].contains(error.code)
+        ? (error.message ?? 'Mobile installation is not authorized.')
+        : 'Could not verify this installation. Please sign in again.',
+  );
 
   @override
   Widget build(BuildContext context) => FutureBuilder<AdminTenantResolution>(
@@ -197,13 +226,8 @@ class _AdminTenantFlowState extends State<_AdminTenantFlow> with WidgetsBindingO
       if (snapshot.connectionState != ConnectionState.done) {
         return const SplashScreen();
       }
-      if (snapshot.hasError) {
-        final error = snapshot.error;
-        return _AccessDenied(message: error is FirebaseFunctionsException &&
-            ['resource-exhausted', 'permission-denied'].contains(error.code)
-            ? (error.message ?? 'Mobile installation is not authorized.')
-            : 'Could not verify this installation. Please sign in again.');
-      }
+      if (_resumeError != null) return _installationDenied(_resumeError);
+      if (snapshot.hasError) return _installationDenied(snapshot.error);
       switch (snapshot.data) {
         case AdminTenantResolution.selected:
           final destinationBuilder =
@@ -213,11 +237,29 @@ class _AdminTenantFlowState extends State<_AdminTenantFlow> with WidgetsBindingO
                     width,
                     requestedModule: requestedModule,
                   );
-          return LayoutBuilder(
-            builder: (context, constraints) => destinationBuilder(
-              constraints.maxWidth,
-              widget.requestedModule,
-            ),
+          // Preserve the page and its state underneath an opaque verification
+          // layer; returning from a picker or UPI app must not reset the form.
+          return Stack(
+            fit: StackFit.passthrough,
+            children: [
+              AbsorbPointer(
+                absorbing: _revalidating,
+                child: LayoutBuilder(
+                  builder: (context, constraints) => destinationBuilder(
+                    constraints.maxWidth,
+                    widget.requestedModule,
+                  ),
+                ),
+              ),
+              if (_revalidating)
+                Positioned.fill(
+                  child: ColoredBox(
+                    key: const ValueKey('admin-installation-revalidation'),
+                    color: Theme.of(context).scaffoldBackgroundColor,
+                    child: const Center(child: CircularProgressIndicator()),
+                  ),
+                ),
+            ],
           );
         case AdminTenantResolution.selectionRequired:
           return _CommunitySelectionRequired(session: _session);

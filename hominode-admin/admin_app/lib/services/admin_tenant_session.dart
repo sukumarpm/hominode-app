@@ -100,6 +100,22 @@ class AdminTenantSession {
     return AdminTenantResolution.selectionRequired;
   }
 
+  // The server checks the live profile, tenant and mobile installation again.
+  // Do not clear/reselect the tenant on resume: that would discard active forms.
+  Future<void> revalidateSelectedTenant(AdminProfile profile) async {
+    final communityId = _context.requireTenant().communityId;
+    if (_context.adminUid != profile.uid ||
+        !profile.isActive || profile.role != 'admin' ||
+        !profile.authorizedCommunityIds.contains(communityId)) {
+      throw StateError('Admin tenant session has changed.');
+    }
+    await _authorize(communityId);
+    if (_context.adminUid != profile.uid ||
+        _context.selectedCommunityId != communityId) {
+      throw StateError('Admin tenant session has changed.');
+    }
+  }
+
   Future<void> selectTenant(TenantConfig tenant) async {
     final uid = _context.adminUid;
     if (uid == null) {
