@@ -190,9 +190,9 @@ flutter_launcher_icons:
   android: true
   ios: true
 
-  image_path: "lib/assets/branding/resident.png"
-  image_path_android: "lib/assets/branding/launcher-android.png"
-  image_path_ios: "lib/assets/branding/resident.png"
+  image_path: "lib/assets/branding/hominode-app-icon.png"
+  image_path_android: "lib/assets/branding/hominode-app-icon.png"
+  image_path_ios: "lib/assets/branding/hominode-app-icon.png"
 
   adaptive_icon_background: "lib/assets/branding/launcher-adaptive-background.png"
   adaptive_icon_foreground: "lib/assets/branding/launcher-adaptive-foreground.png"
