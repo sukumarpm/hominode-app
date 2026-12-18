@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'resident_home_sizing.dart';
 
 class ResidentNotificationButton extends StatefulWidget {
   const ResidentNotificationButton({
@@ -45,11 +45,11 @@ class _ResidentNotificationButtonState
       clipBehavior: Clip.none,
       children: [
         Container(
-          width: 48.w,
-          height: 48.w,
+          width: 48.homeW,
+          height: 48.homeW,
           decoration: BoxDecoration(
             color: Colors.white.withValues(alpha: .90),
-            borderRadius: BorderRadius.circular(18.r),
+            borderRadius: BorderRadius.circular(18.homeR),
             boxShadow: [
               BoxShadow(
                 color: Colors.black.withValues(alpha: .10),
@@ -61,7 +61,7 @@ class _ResidentNotificationButtonState
           child: Icon(
             Icons.notifications_none_rounded,
             color: const Color(0xFF1558D6),
-            size: 23.w,
+            size: 23.homeW,
           ),
         ),
         StreamBuilder<int>(

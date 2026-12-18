@@ -8,7 +8,6 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:provider/provider.dart';
 
 import 'community_wall_screen.dart';
@@ -27,6 +26,8 @@ import 'src/services/subscription_entitlement_service.dart';
 import 'src/services/tenant_resolution_service.dart';
 import 'src/services/visitor_firestore_service.dart';
 import 'src/widgets/resident_home_quick_actions.dart';
+import 'src/widgets/resident_home_sizing.dart';
+import 'src/widgets/resident_home_banner_content.dart';
 import 'src/widgets/resident_home_identity_actions.dart';
 import 'src/widgets/community_image_slideshow.dart';
 import 'src/widgets/resident_notification_button.dart';
@@ -286,15 +287,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     _buildHeroAndBanner(),
-                    SizedBox(height: 12.h),
+                    SizedBox(height: 12.homeH),
                     _buildQuickAccessSection(),
-                    SizedBox(height: 18.h),
+                    SizedBox(height: 18.homeH),
                     _buildSummaryCards(),
-                    SizedBox(height: 16.h),
+                    SizedBox(height: 16.homeH),
                     _buildFacilityBanner(),
-                    SizedBox(height: 18.h),
+                    SizedBox(height: 18.homeH),
                     _buildRecentActivitySection(),
-                    SizedBox(height: 110.h),
+                    SizedBox(height: 110.homeH),
                   ],
                 ),
               ),
@@ -308,7 +309,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Widget _buildHeroAndBanner() {
     final topInset = MediaQuery.of(context).padding.top;
     return Padding(
-      padding: EdgeInsets.fromLTRB(18.w, topInset + 10.h, 18.w, 8.h),
+      padding: EdgeInsets.fromLTRB(18.homeW, topInset + 10.homeH, 18.homeW, 8.homeH),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -317,7 +318,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               const ResidentHomeLogo(),
               const Spacer(),
               _notificationButton(),
-              SizedBox(width: 10.w),
+              SizedBox(width: 10.homeW),
               InkWell(
                 onTap: () {
                   _prepareForDashboardNavigation();
@@ -328,24 +329,24 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     ),
                   );
                 },
-                borderRadius: BorderRadius.circular(24.r),
+                borderRadius: BorderRadius.circular(24.homeR),
                 child: CircleAvatar(
-                  radius: 21.r,
+                  radius: 21.homeR,
                   backgroundColor: Colors.white,
                   backgroundImage: _profileImageUrl?.isNotEmpty == true
                       ? residentImageProvider(_profileImageUrl!)
                       : null,
                   child: _profileImageUrl?.isNotEmpty == true
                       ? null
-                      : Icon(Icons.person_outline, color: _navy, size: 24.w),
+                      : Icon(Icons.person_outline, color: _navy, size: 24.homeW),
                 ),
               ),
             ],
           ),
-          SizedBox(height: 17.h),
+          SizedBox(height: 17.homeH),
           Text(
             'good_morning'.tr(),
-            style: TextStyle(color: _muted, fontSize: 13.sp),
+            style: TextStyle(color: _muted, fontSize: 13.homeSp),
           ),
           Text(
             'home_greeting_name'.tr(
@@ -356,16 +357,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
             softWrap: true,
             style: TextStyle(
               color: _ink,
-              fontSize: 25.sp,
+              fontSize: 25.homeSp,
               height: 1.18,
               fontWeight: FontWeight.w800,
             ),
           ),
-          SizedBox(height: 7.h),
+          SizedBox(height: 7.homeH),
           Row(
             children: [
-              Icon(Icons.location_on_outlined, color: _navy, size: 19.w),
-              SizedBox(width: 5.w),
+              Icon(Icons.location_on_outlined, color: _navy, size: 19.homeW),
+              SizedBox(width: 5.homeW),
               Expanded(
                 child: Text(
                   _organizationName.isEmpty
@@ -374,7 +375,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   softWrap: true,
                   style: TextStyle(
                     color: _muted,
-                    fontSize: 13.sp,
+                    fontSize: 13.homeSp,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -383,15 +384,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 _userFlat.isEmpty ? 'not_set'.tr() : _userFlat,
                 style: TextStyle(
                   color: _navy,
-                  fontSize: 12.sp,
+                  fontSize: 12.homeSp,
                   fontWeight: FontWeight.w700,
                 ),
               ),
             ],
           ),
-          SizedBox(height: 12.h),
+          SizedBox(height: 12.homeH),
           const ResidentHomeEmergencySosButton(),
-          SizedBox(height: 15.h),
+          SizedBox(height: 15.homeH),
           _communityHeroCard(),
           TextButton.icon(
             icon: const Icon(Icons.photo_library_outlined),
@@ -419,12 +420,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Widget _communityHeroCard() {
-    final textScale = MediaQuery.textScalerOf(context).scale(1).toDouble();
     return Container(
-      height: 204.h * textScale,
+      height: ResidentHomeBannerContent.heightFor(context),
       width: double.infinity,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(26.r),
+        borderRadius: BorderRadius.circular(26.homeR),
         color: const Color(0xFFDCE7F0),
         boxShadow: [
           BoxShadow(
@@ -435,7 +435,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         ],
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(26.r),
+        borderRadius: BorderRadius.circular(26.homeR),
         child: CommunityImageSlideshow(
           key: ValueKey(_imageScope),
           images: _bannerImages,
@@ -458,60 +458,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   ),
                 ),
               ),
-              Padding(
-                padding: EdgeInsets.all(20.w),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(
-                      'your_community'.tr(),
-                      style: TextStyle(
-                        color: _navy,
-                        fontSize: 10.sp,
-                        letterSpacing: 3,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    SizedBox(height: 7.h),
-                    Text(
-                      'a_better_tomorrow'.tr(),
-                      style: TextStyle(
-                        color: _ink,
-                        fontSize: 29.sp,
-                        height: 1.02,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    SizedBox(height: 8.h),
-                    Text(
-                      'modern_living_subtitle'.tr(),
-                      maxLines: 2,
-                      style: TextStyle(
-                        color: const Color(0xFF40536B),
-                        fontSize: 12.5.sp,
-                      ),
-                    ),
-                    const Spacer(),
-                    if (count > 1)
-                      Row(
-                        children: List.generate(
-                          count,
-                          (i) => Container(
-                            margin: EdgeInsets.only(right: 6.w),
-                            width: i == index ? 16.w : 7.w,
-                            height: 7.w,
-                            decoration: BoxDecoration(
-                              color: i == index
-                                  ? _navy
-                                  : _navy.withValues(alpha: .3),
-                              borderRadius: BorderRadius.circular(8.r),
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
+              ResidentHomeBannerContent(
+                eyebrow: 'your_community'.tr(),
+                headline: 'a_better_tomorrow'.tr(),
+                subtitle: 'modern_living_subtitle'.tr(),
+                index: index,
+                count: count,
               ),
             ],
           ),
@@ -574,12 +526,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
 
     return Padding(
-      padding: EdgeInsets.symmetric(horizontal: 16.w),
+      padding: EdgeInsets.symmetric(horizontal: 16.homeW),
       child: width < 376 || textScale > 1.2
           ? Column(
               children: [
                 visitorCard,
-                SizedBox(height: 12.h),
+                SizedBox(height: 12.homeH),
                 billCard,
               ],
             )
@@ -588,7 +540,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Expanded(child: visitorCard),
-                  SizedBox(width: 12.w),
+                  SizedBox(width: 12.homeW),
                   Expanded(child: billCard),
                 ],
               ),
@@ -615,11 +567,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return Row(
       children: [
         CircleAvatar(
-          radius: 22.r,
+          radius: 22.homeR,
           backgroundColor: const Color(0xFFE6EFF7),
-          child: Icon(Icons.person_outline, color: _navy, size: 23.w),
+          child: Icon(Icons.person_outline, color: _navy, size: 23.homeW),
         ),
-        SizedBox(width: 10.w),
+        SizedBox(width: 10.homeW),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -629,17 +581,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 softWrap: true,
                 style: TextStyle(
                   color: _ink,
-                  fontSize: 13.sp,
+                  fontSize: 13.homeSp,
                   fontWeight: FontWeight.w700,
                 ),
               ),
-              SizedBox(height: 4.h),
+              SizedBox(height: 4.homeH),
               Text(
                 date == null
                     ? 'expected_arrival_unavailable'.tr()
                     : _formatArrival(date),
                 softWrap: true,
-                style: TextStyle(color: _muted, fontSize: 11.5.sp),
+                style: TextStyle(color: _muted, fontSize: 11.5.homeSp),
               ),
             ],
           ),
@@ -662,27 +614,27 @@ class _DashboardScreenState extends State<DashboardScreen> {
     child: Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        Icon(icon, color: _muted.withValues(alpha: .6), size: 27.w),
-        SizedBox(height: 5.h),
+        Icon(icon, color: _muted.withValues(alpha: .6), size: 27.homeW),
+        SizedBox(height: 5.homeH),
         Text(
           label,
           textAlign: TextAlign.center,
-          style: TextStyle(color: _muted, fontSize: 11.5.sp),
+          style: TextStyle(color: _muted, fontSize: 11.5.homeSp),
         ),
       ],
     ),
   );
 
   Widget _buildFacilityBanner() => Padding(
-    padding: EdgeInsets.symmetric(horizontal: 16.w),
+    padding: EdgeInsets.symmetric(horizontal: 16.homeW),
     child: InkWell(
       onTap: () => _navigateToTab(1),
-      borderRadius: BorderRadius.circular(22.r),
+      borderRadius: BorderRadius.circular(22.homeR),
       child: Container(
-        height: 106.h * MediaQuery.textScalerOf(context).scale(1),
-        padding: EdgeInsets.symmetric(horizontal: 18.w),
+        height: 106.homeH * MediaQuery.textScalerOf(context).scale(1),
+        padding: EdgeInsets.symmetric(horizontal: 18.homeW),
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(22.r),
+          borderRadius: BorderRadius.circular(22.homeR),
           color: const Color(0xFFDCE8F0),
           image: DecorationImage(
             image: _bannerImages.isEmpty
@@ -702,10 +654,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
           children: [
             Expanded(
               child: Container(
-                padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 9.h),
+                padding: EdgeInsets.symmetric(horizontal: 12.homeW, vertical: 9.homeH),
                 decoration: BoxDecoration(
                   color: Colors.white.withValues(alpha: .78),
-                  borderRadius: BorderRadius.circular(16.r),
+                  borderRadius: BorderRadius.circular(16.homeR),
                 ),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
@@ -715,23 +667,23 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       'book_a_facility'.tr(),
                       style: TextStyle(
                         color: _ink,
-                        fontSize: 17.sp,
+                        fontSize: 17.homeSp,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
                     Text(
                       'explore_community_amenities'.tr(),
                       softWrap: true,
-                      style: TextStyle(color: _muted, fontSize: 11.5.sp),
+                      style: TextStyle(color: _muted, fontSize: 11.5.homeSp),
                     ),
                   ],
                 ),
               ),
             ),
-            SizedBox(width: 8.w),
+            SizedBox(width: 8.homeW),
             Container(
-              width: 42.w,
-              height: 42.w,
+              width: 42.homeW,
+              height: 42.homeW,
               decoration: BoxDecoration(
                 color: Colors.white.withValues(alpha: .86),
                 shape: BoxShape.circle,
@@ -739,7 +691,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               child: Icon(
                 Icons.arrow_forward_rounded,
                 color: _navy,
-                size: 22.w,
+                size: 22.homeW,
               ),
             ),
           ],
@@ -934,20 +886,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
     ];
 
     return Padding(
-      padding: EdgeInsets.symmetric(horizontal: 16.w),
+      padding: EdgeInsets.symmetric(horizontal: 16.homeW),
       child: ResidentHomeQuickActions(items: items, title: 'quick_access'.tr()),
     );
   }
 
   Widget _buildRecentActivitySection() {
     return Padding(
-      padding: EdgeInsets.symmetric(horizontal: 16.w),
+      padding: EdgeInsets.symmetric(horizontal: 16.homeW),
       child: Container(
         width: double.infinity,
-        padding: EdgeInsets.fromLTRB(15.w, 14.h, 15.w, 14.h),
+        padding: EdgeInsets.fromLTRB(15.homeW, 14.homeH, 15.homeW, 14.homeH),
         decoration: BoxDecoration(
           color: Colors.white,
-          borderRadius: BorderRadius.circular(20.r),
+          borderRadius: BorderRadius.circular(20.homeR),
           boxShadow: [
             BoxShadow(
               color: const Color(0xFF193A65).withValues(alpha: 0.06),
@@ -964,7 +916,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   'recent_activity'.tr(),
                   style: TextStyle(
                     color: _ink,
-                    fontSize: 16.sp,
+                    fontSize: 16.homeSp,
                     fontWeight: FontWeight.w800,
                   ),
                 ),
@@ -973,14 +925,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 //   onPressed: () {},
                 //   style: TextButton.styleFrom(
                 //     padding: EdgeInsets.zero,
-                //     minimumSize: Size(52.w, 30.h),
+                //     minimumSize: Size(52.homeW, 30.homeH),
                 //     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 //   ),
                 //   child: Text(
                 //     'View All',
                 //     style: TextStyle(
                 //       color: _blue,
-                //       fontSize: 13.sp,
+                //       fontSize: 13.homeSp,
                 //       fontWeight: FontWeight.w700,
                 //     ),
                 //   ),
@@ -992,10 +944,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
               builder: (context, snapshot) {
                 if (snapshot.connectionState == ConnectionState.waiting) {
                   return Padding(
-                    padding: EdgeInsets.symmetric(vertical: 24.h),
+                    padding: EdgeInsets.symmetric(vertical: 24.homeH),
                     child: SizedBox(
-                      width: 24.w,
-                      height: 24.w,
+                      width: 24.homeW,
+                      height: 24.homeW,
                       child: const CircularProgressIndicator(strokeWidth: 2),
                     ),
                   );
@@ -1008,7 +960,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   children: List.generate(
                     activities.length,
                     (index) => Padding(
-                      padding: EdgeInsets.only(top: index == 0 ? 6.h : 10.h),
+                      padding: EdgeInsets.only(top: index == 0 ? 6.homeH : 10.homeH),
                       child: _activityItemFromData(activities[index]),
                     ),
                   ),
@@ -1023,23 +975,23 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   Widget _emptyRecentActivity() {
     return Padding(
-      padding: EdgeInsets.fromLTRB(4.w, 4.h, 4.w, 2.h),
+      padding: EdgeInsets.fromLTRB(4.homeW, 4.homeH, 4.homeW, 2.homeH),
       child: Row(
         children: [
           Container(
-            width: 72.w,
-            height: 58.h,
+            width: 72.homeW,
+            height: 58.homeH,
             decoration: BoxDecoration(
               color: const Color(0xFFF0F5FF),
-              borderRadius: BorderRadius.circular(16.r),
+              borderRadius: BorderRadius.circular(16.homeR),
             ),
             child: Icon(
               Icons.assignment_outlined,
               color: const Color(0xFF75A2F4),
-              size: 34.w,
+              size: 34.homeW,
             ),
           ),
-          SizedBox(width: 14.w),
+          SizedBox(width: 14.homeW),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1048,14 +1000,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   'no_recent_activities'.tr(),
                   style: TextStyle(
                     color: _ink,
-                    fontSize: 14.sp,
+                    fontSize: 14.homeSp,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
-                SizedBox(height: 4.h),
+                SizedBox(height: 4.homeH),
                 Text(
                   'you_are_all_caught_up'.tr(),
-                  style: TextStyle(color: _muted, fontSize: 12.sp),
+                  style: TextStyle(color: _muted, fontSize: 12.homeSp),
                 ),
               ],
             ),
@@ -1196,15 +1148,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Container(
-          width: 42.w,
-          height: 42.w,
+          width: 42.homeW,
+          height: 42.homeW,
           decoration: BoxDecoration(
             color: iconBg,
-            borderRadius: BorderRadius.circular(13.r),
+            borderRadius: BorderRadius.circular(13.homeR),
           ),
-          child: Icon(icon, color: iconColor, size: 22.w),
+          child: Icon(icon, color: iconColor, size: 22.homeW),
         ),
-        SizedBox(width: 10.w),
+        SizedBox(width: 10.homeW),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1214,35 +1166,35 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 softWrap: true,
                 style: TextStyle(
                   color: _ink,
-                  fontSize: 13.sp,
+                  fontSize: 13.homeSp,
                   fontWeight: FontWeight.w700,
                 ),
               ),
-              SizedBox(height: 2.h),
+              SizedBox(height: 2.homeH),
               Text(
                 _localizedActivitySubtitle(activity),
                 softWrap: true,
                 style: TextStyle(
                   color: _muted,
-                  fontSize: 11.5.sp,
+                  fontSize: 11.5.homeSp,
                   height: 1.25,
                 ),
               ),
             ],
           ),
         ),
-        SizedBox(width: 8.w),
+        SizedBox(width: 8.homeW),
         Container(
-          padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 5.h),
+          padding: EdgeInsets.symmetric(horizontal: 8.homeW, vertical: 5.homeH),
           decoration: BoxDecoration(
             color: statusBg,
-            borderRadius: BorderRadius.circular(9.r),
+            borderRadius: BorderRadius.circular(9.homeR),
           ),
           child: Text(
             _localizedActivityStatus(activity.statusText),
             style: TextStyle(
               color: statusColor,
-              fontSize: 10.5.sp,
+              fontSize: 10.5.homeSp,
               fontWeight: FontWeight.w700,
             ),
           ),

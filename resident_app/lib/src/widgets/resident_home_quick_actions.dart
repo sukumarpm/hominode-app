@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'resident_home_sizing.dart';
 
 class ResidentHomeAction {
   const ResidentHomeAction({
@@ -36,17 +36,17 @@ class ResidentHomeQuickActions extends StatelessWidget {
           title,
           style: TextStyle(
             color: const Color(0xFF0E2247),
-            fontSize: 17.sp,
+            fontSize: 17.homeSp,
             fontWeight: FontWeight.w800,
           ),
         ),
       ),
-      SizedBox(height: 12.h),
+      SizedBox(height: 12.homeH),
       LayoutBuilder(
         builder: (context, constraints) {
           final textScaler = MediaQuery.textScalerOf(context);
           final labelStyle = TextStyle(
-            fontSize: 11.sp,
+            fontSize: 11.homeSp,
             height: 1.08,
             fontWeight: FontWeight.w600,
           );
@@ -65,19 +65,19 @@ class ResidentHomeQuickActions extends StatelessWidget {
             }
           }
 
-          final spacing = 8.w;
+          final spacing = 8.homeW;
           var columns = 4;
           while (columns > 1) {
             final tileWidth =
                 (constraints.maxWidth - spacing * (columns - 1)) / columns;
-            if (tileWidth - 6.w - 2.4 >= longestWordWidth) break;
+            if (tileWidth - 6.homeW - 2.4 >= longestWordWidth) break;
             columns--;
           }
           final tileWidth =
               (constraints.maxWidth - spacing * (columns - 1)) / columns;
           return Wrap(
             spacing: spacing,
-            runSpacing: 10.h,
+            runSpacing: 10.homeH,
             children: [
               for (final item in items)
                 SizedBox(
@@ -102,13 +102,13 @@ class _ActionTile extends StatelessWidget {
     color: Colors.transparent,
     child: InkWell(
       onTap: item.onTap,
-      borderRadius: BorderRadius.circular(18.r),
+      borderRadius: BorderRadius.circular(18.homeR),
       child: Container(
         constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
-        padding: EdgeInsets.symmetric(horizontal: 3.w, vertical: 5.h),
+        padding: EdgeInsets.symmetric(horizontal: 3.homeW, vertical: 5.homeH),
         decoration: BoxDecoration(
           color: Colors.white.withValues(alpha: .82),
-          borderRadius: BorderRadius.circular(18.r),
+          borderRadius: BorderRadius.circular(18.homeR),
           border: Border.all(color: Colors.white, width: 1.2),
           boxShadow: [
             BoxShadow(
@@ -122,22 +122,22 @@ class _ActionTile extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Container(
-              width: 40.w,
-              height: 40.w,
+              width: 40.homeW,
+              height: 40.homeW,
               decoration: BoxDecoration(
                 color: item.backgroundColor,
                 shape: BoxShape.circle,
               ),
-              child: Icon(item.icon, color: item.iconColor, size: 23.w),
+              child: Icon(item.icon, color: item.iconColor, size: 23.homeW),
             ),
-            SizedBox(height: 4.h),
+            SizedBox(height: 4.homeH),
             Text(
               item.label,
               softWrap: true,
               textAlign: TextAlign.center,
               style: TextStyle(
                 color: const Color(0xFF0E2247),
-                fontSize: 11.sp,
+                fontSize: 11.homeSp,
                 height: 1.08,
                 fontWeight: FontWeight.w600,
               ),
