@@ -92,16 +92,23 @@ void main() {
     expect(find.text('Due date'), findsOneWidget);
   });
 
-  testWidgets('Pay now selects installed iOS app and preserves exact QR payment values', (tester) async {
+  testWidgets('Pay now selects installed iOS app and preserves exact payment values', (tester) async {
     final launched = <Uri>[];
     await _pump(tester, launch: (uri) async {
       launched.add(uri);
       return true;
     });
-    final qr = tester.widget<QrImageView>(find.byType(QrImageView));
-    final generic = Uri.parse(qr.data!);
-    expect(generic.queryParameters['am'], '9788.00');
-    expect(generic.queryParameters['pa'], 'hominode@bank');
+    // QrImageView in qr_flutter 4.1.0 does not expose the encoded data.
+    // Verify the QR fallback is rendered and the launched URI against the
+    // independently expected, authoritative payment values.
+    expect(find.byType(QrImageView), findsOneWidget);
+    const expectedPaymentParameters = {
+      'pa': 'hominode@bank',
+      'pn': 'Hominode',
+      'am': '9788.00',
+      'cu': 'INR',
+      'tn': 'Hominode subscription GREEN-WAVE',
+    };
     await tester.tap(find.text('Pay now'));
     await tester.pumpAndSettle();
     expect(find.text('Choose UPI app'), findsOneWidget);
@@ -111,7 +118,8 @@ void main() {
     await tester.tap(find.text('PhonePe'));
     await tester.pumpAndSettle();
     expect(launched.single.scheme, 'phonepe');
-    expect(launched.single.query, generic.query);
+    expect(launched.single.host, 'pay');
+    expect(launched.single.queryParameters, expectedPaymentParameters);
     final submitButton = tester.widget<FilledButton>(
       find.widgetWithText(FilledButton, 'I have paid'),
     );
