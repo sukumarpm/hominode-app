@@ -23,8 +23,15 @@ class ResidentHomeBannerContent extends StatelessWidget {
   static const _ink = Color(0xFF0E2247);
 
   /// Match the bounded vertical and horizontal scaling of the banner content.
-  static double heightFor(BuildContext context) =>
-      204.homeH * MediaQuery.textScalerOf(context).scale(1);
+  /// Larger text can also wrap onto additional lines on narrow screens, so
+  /// reserve extra vertical space without changing the default-text layout.
+  static double heightFor(BuildContext context) {
+    final textScale = MediaQuery.textScalerOf(context).scale(1);
+    final wrapAllowance = textScale > 1
+        ? 40.homeH * (textScale - 1)
+        : 0.0;
+    return 204.homeH * textScale + wrapAllowance;
+  }
 
   @override
   Widget build(BuildContext context) {
