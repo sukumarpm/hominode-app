@@ -171,86 +171,99 @@ class _AmenitiesManagementScreenState extends State<AmenitiesManagementScreen> {
       );
     }
 
+    final scrollBookings = selectedTab == 1;
+    final body = Column(
+      children: [
+        // Section Header
+        Padding(
+          padding: EdgeInsets.fromLTRB(20.w, 20.h, 20.w, 0),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              'Manage property amenities',
+              style: TextStyle(
+                fontSize: 18.sp,
+                fontWeight: FontWeight.bold,
+                color: Color(0xFF111827),
+              ),
+            ),
+          ),
+        ),
+
+        SizedBox(height: 20.h),
+
+        // Tab Switcher
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: 20.0.w),
+          child: SegmentedControlExamples.amenitiesSegmentedControl(
+            selectedIndex: selectedTab,
+            onChanged: (index) {
+              _selectTab(index);
+            },
+          ),
+        ),
+
+        SizedBox(height: 20.h),
+
+        // Create Button (Dynamic based on selected tab)
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: 20.0.w),
+          child: PrimaryButton(
+            text: selectedTab == 0 ? 'Add Amenity' : 'View All Bookings',
+            onPressed: () async {
+              if (selectedTab == 0) {
+                _showAddAmenityModal();
+              } else {
+                await _openAllBookingsIfAllowed();
+              }
+            },
+          ),
+        ),
+
+        SizedBox(height: 20.h),
+
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: 20.w),
+          child: SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: _openFacilityReconciliation,
+              icon: const Icon(Icons.account_balance_wallet_outlined),
+              label: const Text('Reconciliation & refunds'),
+            ),
+          ),
+        ),
+        SizedBox(height: 12.h),
+
+        if (scrollBookings)
+          _buildContent(scrollWithPage: true)
+        else
+          Expanded(child: _buildContent()),
+      ],
+    );
+
     return Scaffold(
       backgroundColor: const Color(0xFFF7F8FA),
       appBar: const StandardAppBar(
         title: 'Amenities Management',
         showBackButton: true,
       ),
-      body: Column(
-        children: [
-          // Section Header
-          Padding(
-            padding: EdgeInsets.fromLTRB(20.w, 20.h, 20.w, 0),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                'Manage property amenities',
-                style: TextStyle(
-                  fontSize: 18.sp,
-                  fontWeight: FontWeight.bold,
-                  color: Color(0xFF111827),
-                ),
-              ),
-            ),
-          ),
-
-          SizedBox(height: 20.h),
-
-          // Tab Switcher
-          Padding(
-            padding: EdgeInsets.symmetric(horizontal: 20.0.w),
-            child: SegmentedControlExamples.amenitiesSegmentedControl(
-              selectedIndex: selectedTab,
-              onChanged: (index) {
-                _selectTab(index);
-              },
-            ),
-          ),
-
-          SizedBox(height: 20.h),
-
-          // Create Button (Dynamic based on selected tab)
-          Padding(
-            padding: EdgeInsets.symmetric(horizontal: 20.0.w),
-            child: PrimaryButton(
-              text: selectedTab == 0 ? 'Add Amenity' : 'View All Bookings',
-              onPressed: () async {
-                if (selectedTab == 0) {
-                  _showAddAmenityModal();
-                } else {
-                  await _openAllBookingsIfAllowed();
-                }
-              },
-            ),
-          ),
-
-          SizedBox(height: 20.h),
-
-          Padding(
-            padding: EdgeInsets.symmetric(horizontal: 20.w),
-            child: SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                onPressed: _openFacilityReconciliation,
-                icon: const Icon(Icons.account_balance_wallet_outlined),
-                label: const Text('Reconciliation & refunds'),
-              ),
-            ),
-          ),
-          SizedBox(height: 12.h),
-
-          // Content (Expanded to fill remaining space)
-          Expanded(child: _buildContent()),
-        ],
-      ),
+      body: scrollBookings
+          ? SingleChildScrollView(
+              key: const ValueKey('amenity-bookings-page-scroll'),
+              child: body,
+            )
+          : body,
     );
   }
 
-  Widget _buildContent() {
+  Widget _buildContent({bool scrollWithPage = false}) {
     if (_isEntitlementLoading) {
       return const AdminContentStatus(message: 'Loading amenities…');
     }
+    final content = selectedTab == 0
+        ? _buildAmenitiesTab()
+        : _buildBookingsTab(scrollWithPage: scrollWithPage);
     return Column(
       children: [
         if (_entitlementFailed)
@@ -259,9 +272,7 @@ class _AmenitiesManagementScreenState extends State<AmenitiesManagementScreen> {
                 'Unable to verify amenity booking access. You can still view amenities.',
             onRetry: _loadEntitlement,
           ),
-        Expanded(
-          child: selectedTab == 0 ? _buildAmenitiesTab() : _buildBookingsTab(),
-        ),
+        if (scrollWithPage) content else Expanded(child: content),
       ],
     );
   }
@@ -643,8 +654,11 @@ class _AmenitiesManagementScreenState extends State<AmenitiesManagementScreen> {
   }
 
   // Bookings Tab
-  Widget _buildBookingsTab() {
-    return _BookingsCalendarView(amenityService: _amenityService);
+  Widget _buildBookingsTab({required bool scrollWithPage}) {
+    return _BookingsCalendarView(
+      amenityService: _amenityService,
+      scrollWithPage: scrollWithPage,
+    );
   }
 
   Widget _buildBookingCard(AmenityBookingModel booking) {
@@ -1459,8 +1473,12 @@ class _AmenitiesManagementScreenState extends State<AmenitiesManagementScreen> {
 // Bookings Calendar View Widget
 class _BookingsCalendarView extends StatefulWidget {
   final AmenityService amenityService;
+  final bool scrollWithPage;
 
-  const _BookingsCalendarView({required this.amenityService});
+  const _BookingsCalendarView({
+    required this.amenityService,
+    required this.scrollWithPage,
+  });
 
   @override
   State<_BookingsCalendarView> createState() => _BookingsCalendarViewState();
@@ -1525,6 +1543,14 @@ class _BookingsCalendarViewState extends State<_BookingsCalendarView> {
 
   @override
   Widget build(BuildContext context) {
+    final bookingList = _isLoading
+        ? const Center(child: CircularProgressIndicator())
+        : _loadFailed
+        ? AdminContentStatus(
+            message: 'Unable to load bookings.',
+            onRetry: _loadBookings,
+          )
+        : _buildBookingsList();
     return Column(
       children: [
         // Calendar
@@ -1549,6 +1575,10 @@ class _BookingsCalendarViewState extends State<_BookingsCalendarView> {
             selectedDayPredicate: (day) => isSameDay(_selectedDay, day),
             eventLoader: _getBookingsForDay,
             calendarFormat: CalendarFormat.month,
+            // On mobile, vertical drags over the calendar scroll the page.
+            availableGestures: widget.scrollWithPage
+                ? AvailableGestures.horizontalSwipe
+                : AvailableGestures.all,
             startingDayOfWeek: StartingDayOfWeek.monday,
             onDaySelected: (selectedDay, focusedDay) {
               setState(() {
@@ -1642,17 +1672,11 @@ class _BookingsCalendarViewState extends State<_BookingsCalendarView> {
           SizedBox(height: 16.h),
         ],
 
-        // Bookings List for Selected Date
-        Expanded(
-          child: _isLoading
-              ? const Center(child: CircularProgressIndicator())
-              : _loadFailed
-              ? AdminContentStatus(
-                  message: 'Unable to load bookings.',
-                  onRetry: _loadBookings,
-                )
-              : _buildBookingsList(),
-        ),
+        // In mobile layout the calendar and selected-day list share one scroll.
+        if (widget.scrollWithPage)
+          bookingList
+        else
+          Expanded(child: bookingList),
       ],
     );
   }
@@ -1703,6 +1727,11 @@ class _BookingsCalendarViewState extends State<_BookingsCalendarView> {
     }
 
     return ListView.builder(
+      shrinkWrap: widget.scrollWithPage,
+      primary: widget.scrollWithPage ? false : null,
+      physics: widget.scrollWithPage
+          ? const NeverScrollableScrollPhysics()
+          : null,
       padding: EdgeInsets.fromLTRB(20.w, 0, 20.w, 80.h),
       itemCount: bookingsBySlot.length,
       itemBuilder: (context, index) {
