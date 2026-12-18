@@ -4,7 +4,9 @@ import 'dart:typed_data';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:qr_flutter/qr_flutter.dart';
@@ -14,14 +16,25 @@ import 'package:url_launcher/url_launcher.dart';
 import '../services/admin_tenant_context.dart';
 
 class SubscriptionPaymentCard extends StatefulWidget {
-  const SubscriptionPaymentCard({super.key});
+  const SubscriptionPaymentCard({
+    super.key,
+    this.loadContext,
+    this.canLaunchPaymentApp,
+    this.launchPayment,
+    this.isIosOverride,
+  });
+
+  // Optional seams for focused widget tests without Firebase or a native UPI app.
+  final Future<Map<String, dynamic>> Function()? loadContext;
+  final Future<bool> Function(Uri)? canLaunchPaymentApp;
+  final Future<bool> Function(Uri)? launchPayment;
+  final bool? isIosOverride;
   @override
   State<SubscriptionPaymentCard> createState() => _SubscriptionPaymentCardState();
 }
 
 class _SubscriptionPaymentCardState extends State<SubscriptionPaymentCard> {
-  final _functions = FirebaseFunctions.instanceFor(region: 'asia-southeast1');
-  final _amount = TextEditingController();
+  FirebaseFunctions get _functions => FirebaseFunctions.instanceFor(region: 'asia-southeast1');
   final _reference = TextEditingController();
   final _picker = ImagePicker();
   Map<String, dynamic>? _context;
@@ -30,21 +43,29 @@ class _SubscriptionPaymentCardState extends State<SubscriptionPaymentCard> {
   XFile? _proof;
   bool _loading = true;
   bool _submitting = false;
+  bool _openingUpi = false;
+  bool _attemptedUpi = false;
   String? _error;
   String? _message;
 
   @override
   void initState() { super.initState(); _load(); }
   @override
-  void dispose() { _amount.dispose(); _reference.dispose(); super.dispose(); }
+  void dispose() { _reference.dispose(); super.dispose(); }
 
   Future<void> _load() async {
     setState(() { _loading = true; _error = null; });
     try {
-      final result = await _functions.httpsCallable('getAdminCommercialSubscriptionPaymentContext')
-          .call(<String, dynamic>{'communityId': _communityId});
+      final Map<String, dynamic> loaded;
+      if (widget.loadContext != null) {
+        loaded = await widget.loadContext!();
+      } else {
+        final result = await _functions.httpsCallable('getAdminCommercialSubscriptionPaymentContext')
+            .call(<String, dynamic>{'communityId': _communityId});
+        loaded = Map<String, dynamic>.from(result.data as Map);
+      }
       if (!mounted) return;
-      _context = Map<String, dynamic>.from(result.data as Map);
+      _context = loaded;
       final upiEnabled = (_context!['upi'] as Map)['enabled'] == true;
       final bankEnabled = (_context!['bank'] as Map)['enabled'] == true;
       _method = upiEnabled ? 'upi' : (bankEnabled ? 'bank_transfer' : 'upi');
@@ -52,7 +73,6 @@ class _SubscriptionPaymentCardState extends State<SubscriptionPaymentCard> {
       final selected = obligations.where((e) => (e['outstandingMinor'] as num? ?? 0) > 0).toList();
       if (selected.isNotEmpty) {
         _installment = (selected.first['installment'] as num).toInt();
-        _amount.text = _rupees((selected.first['outstandingMinor'] as num).toInt());
       }
     } catch (e) {
       if (mounted) _error = e.toString();
@@ -70,8 +90,8 @@ class _SubscriptionPaymentCardState extends State<SubscriptionPaymentCard> {
   }
 
   Future<void> _submit() async {
-    final amountMinor = _parseMinor(_amount.text);
-    if (amountMinor == null) { setState(() => _error = 'Enter a valid payment amount.'); return; }
+    final amountMinor = _outstandingMinor;
+    if (amountMinor <= 0 || _openingUpi || _submitting || _pendingSelectedPayment) return;
     setState(() { _submitting = true; _error = null; _message = null; });
     try {
       String? proofPath;
@@ -106,14 +126,117 @@ class _SubscriptionPaymentCardState extends State<SubscriptionPaymentCard> {
     } finally { if (mounted) setState(() => _submitting = false); }
   }
 
-  Future<void> _payUpi(Map<String, dynamic> upi, int amountMinor) async {
-    final uri = Uri(scheme: 'upi', host: 'pay', queryParameters: {
-      'pa': upi['vpa'].toString(), 'pn': upi['payeeName'].toString(),
-      'am': (amountMinor / 100).toStringAsFixed(2), 'cu': 'INR',
-      'tn': 'Hominode subscription $_communityId',
-    });
-    if (!await launchUrl(uri, mode: LaunchMode.externalApplication) && mounted) {
-      setState(() => _error = 'No supported UPI app was found. You can scan the QR code instead.');
+  // Build the QR and all payment app links from the same selected server
+  // obligation. A UPI app launch or callback is never proof of payment.
+  Uri _upiUri(Map<String, dynamic> upi, int amountMinor) => Uri(
+    scheme: 'upi', host: 'pay', queryParameters: {
+      'pa': upi['vpa'].toString(),
+      'pn': upi['payeeName'].toString(),
+      'am': _rupees(amountMinor),
+      'cu': 'INR',
+      'tn': 'Hominode subscription ${_context!['communityId']}',
+    },
+  );
+
+  Future<Uri?> _chooseIosUpiApp(Uri genericUri) async {
+    final isInstalled = widget.canLaunchPaymentApp ?? canLaunchUrl;
+    final available = <(String, Uri)>[];
+    // Same provider URL schemes and generic fallback as Resident bill payment.
+    final candidates = [
+      ('Google Pay', genericUri.replace(scheme: 'gpay', host: 'upi', path: '/pay')),
+      ('PhonePe', genericUri.replace(scheme: 'phonepe')),
+      ('Paytm', genericUri.replace(scheme: 'paytmmp')),
+    ];
+    for (final candidate in candidates) {
+      try {
+        if (await isInstalled(candidate.$2)) available.add(candidate);
+      } catch (_) {
+        // A failed availability query must not hide the other apps.
+      }
+      if (!mounted) return null;
+    }
+    if (!mounted) return null;
+    return showDialog<Uri>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Choose UPI app'),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            for (final choice in available)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(choice.$1),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.pop(dialogContext, choice.$2),
+              ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Other UPI app (iPhone default)'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.pop(dialogContext, genericUri),
+            ),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancel')),
+        ],
+      ),
+    );
+  }
+
+  Future<bool> _launchUpi(Uri uri) async {
+    if (widget.launchPayment != null) return widget.launchPayment!(uri);
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        // Reuse the Resident host's native UPI intent and system app resolver.
+        await const MethodChannel('hominode/upi').invokeMethod<dynamic>(
+          'launchPayment', {'uri': uri.toString()},
+        );
+        return true;
+      } on MissingPluginException {
+        // Standalone legacy Admin app: use the generic Android intent.
+      }
+    }
+    return launchUrl(uri, mode: LaunchMode.externalApplication);
+  }
+
+  Future<void> _payUpi(Map<String, dynamic> upi) async {
+    if (_openingUpi || _submitting || _outstandingMinor <= 0 || _pendingSelectedPayment) return;
+    setState(() { _openingUpi = true; _error = null; });
+    try {
+      if (_attemptedUpi) {
+        final retry = await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Check previous payment'),
+            content: const Text('Check your UPI app first. If you already paid, submit the payment reference or proof instead of paying again.'),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
+              TextButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Pay again')),
+            ],
+          ),
+        );
+        if (!mounted || retry != true) return;
+      }
+      final genericUri = _upiUri(upi, _outstandingMinor);
+      final uri = (widget.isIosOverride ?? (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS))
+          ? await _chooseIosUpiApp(genericUri)
+          : genericUri;
+      if (!mounted || uri == null) return;
+      _attemptedUpi = true;
+      final opened = await _launchUpi(uri);
+      if (!mounted) return;
+      setState(() {
+        if (opened) {
+          _message = 'If your payment succeeded, enter its transaction reference or upload proof, then tap I have paid. Super Admin must verify the payment.';
+        } else {
+          _error = 'No supported UPI app was found. You can scan the QR code instead.';
+        }
+      });
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Could not open a UPI app. You can scan the QR code instead.');
+    } finally {
+      if (mounted) setState(() => _openingUpi = false);
     }
   }
 
@@ -126,16 +249,89 @@ class _SubscriptionPaymentCardState extends State<SubscriptionPaymentCard> {
     } catch (e) { if (mounted) setState(() => _error = e.toString()); }
   }
 
-  int? _parseMinor(String raw) {
-    final value = raw.trim();
-    if (!RegExp(r'^\d+(?:\.\d{1,2})?$').hasMatch(value)) return null;
-    final parts = value.split('.');
-    final whole = int.tryParse(parts.first);
-    final cents = int.tryParse((parts.length > 1 ? parts[1] : '').padRight(2, '0')) ?? 0;
-    if (whole == null) return null;
-    final minor = whole * 100 + cents;
-    return minor > 0 ? minor : null;
+  List<Map<String, dynamic>> get _obligations =>
+      ((_context?['obligations'] as List?) ?? const [])
+          .map((e) => Map<String, dynamic>.from(e as Map)).toList();
+
+  int get _outstandingMinor {
+    for (final item in _obligations) {
+      if (item['installment'] == _installment) {
+        return (item['outstandingMinor'] as num? ?? 0).toInt();
+      }
+    }
+    return 0;
   }
+
+  bool get _pendingSelectedPayment =>
+      ((_context?['submissions'] as List?) ?? const []).any((item) =>
+          item['status'] == 'pending' &&
+          item['contractStartsAtMs'] == _context?['contractStartsAtMs'] &&
+          item['installment'] == _installment);
+
+  String _date(dynamic value) {
+    if (value is! num) return '—';
+    // Commercial contract dates use India local time.
+    final date = DateTime.fromMillisecondsSinceEpoch(value.toInt(), isUtc: true)
+        .add(const Duration(hours: 5, minutes: 30));
+    return DateFormat('dd MMM yyyy').format(date);
+  }
+
+  String _label(dynamic value) {
+    final words = (value ?? '').toString().replaceAll('_', ' ').split(' ');
+    return words.where((word) => word.isNotEmpty)
+        .map((word) => word[0].toUpperCase() + word.substring(1)).join(' ');
+  }
+
+  Widget _detail(String label, String value) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 4),
+    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Expanded(child: Text(label)),
+      const SizedBox(width: 12),
+      Expanded(child: Text(value, textAlign: TextAlign.end,
+        style: const TextStyle(fontWeight: FontWeight.w600))),
+    ]),
+  );
+
+  Widget _subscriptionDetails() {
+    final data = _context!;
+    final price = data['price'] is Map ? Map<String, dynamic>.from(data['price'] as Map) : <String, dynamic>{};
+    final verified = _obligations.fold<int>(0, (sum, item) => sum + (item['verifiedPaidMinor'] as num? ?? 0).toInt());
+    final outstanding = _obligations.fold<int>(0, (sum, item) => sum + (item['outstandingMinor'] as num? ?? 0).toInt());
+    final total = (data['totalAmountMinor'] as num).toInt();
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      _detail('Plan', 'Hominode ${_label(data['planId'])}'),
+      _detail('Contract total', _money(total)),
+      _detail('Verified paid', _money(verified)),
+      _detail('Total outstanding', _money(outstanding)),
+      ExpansionTile(
+        tilePadding: EdgeInsets.zero,
+        childrenPadding: const EdgeInsets.only(bottom: 8),
+        title: const Text('Subscription details', style: TextStyle(fontWeight: FontWeight.w600)),
+        children: [
+          if (data['status'] != null) _detail('Status', _label(data['status'])),
+          _detail('Contract start', _date(data['contractStartsAtMs'])),
+          _detail('Contract end', _date(data['contractEndsAtMs'])),
+          _detail('Payment schedule', _label(data['paymentSchedule'])),
+          if (price['annualPriceMinor'] is num)
+            _detail('Annual plan price', _money((price['annualPriceMinor'] as num).toInt())),
+          if (price['discountMinor'] is num && price['discountBps'] is num)
+            _detail('Discount (${(price['discountBps'] as num) / 100}%)', _money((price['discountMinor'] as num).toInt())),
+          if (price['surchargeMinor'] is num && price['surchargeBps'] is num)
+            _detail('Payment schedule surcharge (${(price['surchargeBps'] as num) / 100}%)', _money((price['surchargeMinor'] as num).toInt())),
+          const Divider(),
+          for (final item in _obligations) ...[
+            _detail('Installment ${item['installment']}', _money((item['amountMinor'] as num).toInt())),
+            _detail('Due date', _date(item['dueAtMs'])),
+            _detail('Status', _label(item['paymentStatus'])),
+            _detail('Verified paid', _money((item['verifiedPaidMinor'] as num? ?? 0).toInt())),
+            _detail('Outstanding', _money((item['outstandingMinor'] as num? ?? 0).toInt())),
+            const Divider(),
+          ],
+        ],
+      ),
+    ]);
+  }
+
   String _rupees(int minor) => (minor / 100).toStringAsFixed(2);
   String _money(int minor) => NumberFormat.currency(locale: 'en_IN', symbol: '₹').format(minor / 100);
 
@@ -143,16 +339,15 @@ class _SubscriptionPaymentCardState extends State<SubscriptionPaymentCard> {
   Widget build(BuildContext context) {
     if (_loading) return const Card(child: Padding(padding: EdgeInsets.all(20), child: Center(child: CircularProgressIndicator())));
     if (_context == null) return const SizedBox.shrink();
-    final obligations = List<Map<String, dynamic>>.from((_context!['obligations'] as List).map((e) => Map<String, dynamic>.from(e as Map)));
+    final obligations = _obligations;
     final payable = obligations.where((e) => (e['outstandingMinor'] as num? ?? 0) > 0).toList();
     final upi = Map<String, dynamic>.from(_context!['upi'] as Map);
     final bank = Map<String, dynamic>.from(_context!['bank'] as Map);
-    final amountMinor = _parseMinor(_amount.text) ?? 0;
-    final qrUri = upi['enabled'] == true && amountMinor > 0 ? Uri(scheme: 'upi', host: 'pay', queryParameters: {
-      'pa': upi['vpa'].toString(), 'pn': upi['payeeName'].toString(),
-      'am': (amountMinor / 100).toStringAsFixed(2), 'cu': 'INR',
-      'tn': 'Hominode subscription $_communityId',
-    }).toString() : null;
+    final amountMinor = _outstandingMinor;
+    final busy = _submitting || _openingUpi;
+    final pending = _pendingSelectedPayment;
+    final qrUri = upi['enabled'] == true && amountMinor > 0
+        ? _upiUri(upi, amountMinor).toString() : null;
     return Card(
       margin: const EdgeInsets.fromLTRB(16, 12, 16, 20),
       child: Padding(
@@ -160,44 +355,72 @@ class _SubscriptionPaymentCardState extends State<SubscriptionPaymentCard> {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           const Text('Hominode subscription payment', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
           const SizedBox(height: 6),
-          Text('${_context!['communityName']} · ${_context!['planId']}'),
+          Text('${_context!['communityName']}'),
+          const SizedBox(height: 8),
+          _subscriptionDetails(),
+          const Divider(),
           if (payable.isEmpty) const Padding(padding: EdgeInsets.symmetric(vertical: 12), child: Text('No outstanding subscription installment.')),
           if (payable.isNotEmpty) ...[
             DropdownButtonFormField<int>(
               value: _installment,
               decoration: const InputDecoration(labelText: 'Installment'),
               items: payable.map((e) => DropdownMenuItem(value: (e['installment'] as num).toInt(), child: Text('Installment ${e['installment']} · Due ${_money((e['outstandingMinor'] as num).toInt())}'))).toList(),
-              onChanged: _submitting ? null : (value) => setState(() {
+              onChanged: busy ? null : (value) => setState(() {
                 _installment = value!;
-                final item = payable.firstWhere((e) => e['installment'] == value);
-                _amount.text = _rupees((item['outstandingMinor'] as num).toInt());
+                _reference.clear();
+                _proof = null;
+                _message = null;
               }),
             ),
-            TextField(controller: _amount, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Amount paid (INR)'), onChanged: (_) => setState(() {})),
+            const SizedBox(height: 12),
+            Text('Amount due', style: Theme.of(context).textTheme.labelLarge),
+            Text(_money(amountMinor), key: const ValueKey('subscription-amount-due'),
+              style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.bold)),
+            const Text('The full outstanding installment amount is required.'),
             const SizedBox(height: 12),
             if (upi['enabled'] == true || bank['enabled'] == true) DropdownButtonFormField<String>(
               value: _method,
               decoration: const InputDecoration(labelText: 'Payment method'),
               items: [if (upi['enabled'] == true) const DropdownMenuItem(value: 'upi', child: Text('UPI')), if (bank['enabled'] == true) const DropdownMenuItem(value: 'bank_transfer', child: Text('Bank transfer'))],
-              onChanged: _submitting ? null : (value) => setState(() => _method = value ?? _method),
+              onChanged: busy ? null : (value) => setState(() {
+                _method = value ?? _method;
+                _reference.clear();
+                _proof = null;
+                _message = null;
+              }),
             ),
-            if (_method == 'upi' && upi['enabled'] == true) ...[
+            if (pending) const Padding(padding: EdgeInsets.symmetric(vertical: 12),
+              child: Text('Payment submitted. Awaiting Super Admin verification. Do not pay this installment again.')),
+            if (!pending && _method == 'upi' && upi['enabled'] == true) ...[
               Text('Pay to ${upi['payeeName']} · ${upi['vpa']}'),
-              if (qrUri != null) Center(child: QrImageView(data: qrUri, size: 180)),
-              OutlinedButton.icon(onPressed: amountMinor > 0 ? () => _payUpi(upi, amountMinor) : null, icon: const Icon(Icons.open_in_new), label: const Text('Open UPI app')),
+              SizedBox(width: double.infinity, child: FilledButton.icon(
+                onPressed: busy || amountMinor <= 0 ? null : () => _payUpi(upi),
+                icon: const Icon(Icons.payment),
+                label: Text(_openingUpi ? 'Opening UPI…' : 'Pay now'),
+              )),
+              if (qrUri != null) ...[
+                const Center(child: Text('Or scan the UPI QR code')),
+                Center(child: QrImageView(data: qrUri, size: 180)),
+              ],
             ],
-            if (_method == 'bank_transfer' && bank['enabled'] == true) ...[
+            if (!pending && _method == 'bank_transfer' && bank['enabled'] == true) ...[
               Text('Account holder: ${bank['accountHolderName']}'),
               Text('Bank: ${bank['bankName']}'),
               SelectableText('Account number: ${bank['accountNumber']}'),
               Text('IFSC: ${bank['ifsc']}'),
               if ((bank['branchName'] as String? ?? '').isNotEmpty) Text('Branch: ${bank['branchName']}'),
             ],
-            TextField(controller: _reference, decoration: const InputDecoration(labelText: 'Transaction reference (optional)')),
-            const SizedBox(height: 8),
-            OutlinedButton.icon(onPressed: _submitting ? null : _pickProof, icon: const Icon(Icons.upload_file), label: Text(_proof == null ? 'Upload payment proof (optional)' : _proof!.name)),
-            const SizedBox(height: 12),
-            FilledButton(onPressed: _submitting || (upi['enabled'] != true && bank['enabled'] != true) || (_reference.text.trim().isEmpty && _proof == null) ? null : _submit, child: Text(_submitting ? 'Submitting…' : 'I have paid')),
+            if (upi['enabled'] != true && bank['enabled'] != true)
+              const Text('No subscription payment method is enabled. Contact Hominode support.'),
+            if (!pending) ...[
+              TextField(controller: _reference, enabled: !busy,
+              decoration: const InputDecoration(labelText: 'Transaction reference (optional)'),
+              onChanged: (_) => setState(() {})),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(onPressed: busy ? null : _pickProof, icon: const Icon(Icons.upload_file), label: Text(_proof == null ? 'Upload payment proof (optional)' : _proof!.name)),
+              const SizedBox(height: 12),
+              FilledButton(onPressed: busy || amountMinor <= 0 || (upi['enabled'] != true && bank['enabled'] != true) || (_reference.text.trim().isEmpty && _proof == null) ? null : _submit, child: Text(_submitting ? 'Submitting…' : 'I have paid')),
+            ],
           ],
           if (_error != null) Text(_error!, style: const TextStyle(color: Colors.red)),
           if (_message != null) Text(_message!, style: const TextStyle(color: Colors.green)),

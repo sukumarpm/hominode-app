@@ -83,6 +83,31 @@ test("only Super Admin configures payment methods; scoped Admin reads enabled de
   await assert.rejects(submit(f),{code:"failed-precondition"});
 });
 
+test("Community Admin context shows frozen contract pricing and exact outstanding balance",async()=>{
+  const f=fixture();
+  const record={...buildCommercialRecord({planId:"premium",startsAtMs:start,discountBps:1000,
+    paymentSchedule:"half-yearly"},{annualPricesMinor:{premium:1078800},halfYearlySurchargeBps:1000}),
+    communityId,status:"active"};
+  record.obligations[0].verifiedPaidMinor=100000;
+  f.docs.set("subscriptions/"+communityId,record);
+  await configure(f);
+  const view=await context(f);
+  assert.equal(view.status,"active");
+  assert.equal(view.planId,"premium");
+  assert.equal(view.contractStartsAtMs,start);
+  assert.equal(view.contractEndsAtMs,record.endsAtMs);
+  assert.equal(view.paymentSchedule,"half-yearly");
+  assert.deepEqual(view.price,{
+    annualPriceMinor:1078800,discountBps:1000,discountMinor:107880,
+    surchargeBps:1000,surchargeMinor:97092,
+  });
+  assert.equal(view.totalAmountMinor,1068012);
+  assert.equal(view.obligations[0].verifiedPaidMinor,100000);
+  assert.equal(view.obligations[0].outstandingMinor,434006);
+  assert.equal(view.obligations[1].outstandingMinor,534006);
+  await assert.rejects(context(f,"other"),{code:"permission-denied"});
+});
+
 test("submission is scoped, validates method and proof ownership, and leaves balance unchanged",async()=>{
   const f=fixture();
   await configure(f);
@@ -103,6 +128,7 @@ test("submission is scoped, validates method and proof ownership, and leaves bal
   await assert.rejects(submit(f,"admin",{paymentSchedule:"half-yearly"}),{code:"invalid-argument"});
   await assert.rejects(submit(f,"admin",{installment:2}),{code:"failed-precondition"});
   assert.equal(view.submissions[0].submissionId,first.submissionId);
+  assert.equal(view.submissions[0].contractStartsAtMs,start);
   assert.equal(view.obligations[0].outstandingMinor,1078800);
   await assert.rejects(context(f,"other"),{code:"permission-denied"});
 });

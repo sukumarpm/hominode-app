@@ -37,6 +37,12 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>gpay</string>
+		<string>phonepe</string>
+		<string>paytmmp</string>
+	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>Hominode uses the camera to add photos to marketplace listings.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>

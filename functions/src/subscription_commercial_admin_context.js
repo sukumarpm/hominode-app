@@ -45,7 +45,15 @@ async function getAdminCommercialSubscriptionPaymentContextCore({db, auth, data}
   return {
     communityId, communityName: community.name || community.communityName || communityId,
     planId: record.planId, contractStartsAtMs: record.startsAtMs, contractEndsAtMs: record.endsAtMs,
+    status: record.status ?? null,
     paymentSchedule, totalAmountMinor: record.price.totalMinor, obligations,
+    price: {
+      annualPriceMinor: record.price.annualPriceMinor ?? null,
+      discountBps: record.price.discountBps ?? null,
+      discountMinor: record.price.discountMinor ?? null,
+      surchargeBps: record.price.surchargeBps ?? null,
+      surchargeMinor: record.price.surchargeMinor ?? null,
+    },
     upi: config.upi?.enabled ? {enabled: true, vpa: config.upi.vpa, payeeName: config.upi.payeeName} : {enabled: false},
     bank: config.bank?.enabled ? {
       enabled: true, accountHolderName: config.bank.accountHolderName, bankName: config.bank.bankName,
@@ -53,7 +61,8 @@ async function getAdminCommercialSubscriptionPaymentContextCore({db, auth, data}
     } : {enabled: false},
     submissions: submissionsSnap.docs.map(doc => {
       const item = doc.data();
-      return {submissionId: doc.id, installment: item.installment, amountMinor: item.amountMinor,
+      return {submissionId: doc.id, contractStartsAtMs: item.contractStartsAtMs ?? null,
+        installment: item.installment, amountMinor: item.amountMinor,
         paidAtMs: item.paidAtMs, method: item.method, reference: item.reference || null,
         status: item.status, proofStoragePath: item.proofStoragePath || null,
         receiptNumber: item.receipt?.receiptNumber || null};
