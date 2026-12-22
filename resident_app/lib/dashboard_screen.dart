@@ -42,8 +42,14 @@ import 'src/services/community_wall_startup_gate.dart';
 class DashboardScreen extends StatefulWidget {
   final Function(int)? onTabChange;
   final bool isActive;
+  final bool tabletLayout;
 
-  const DashboardScreen({super.key, this.onTabChange, this.isActive = true});
+  const DashboardScreen({
+    super.key,
+    this.onTabChange,
+    this.isActive = true,
+    this.tabletLayout = false,
+  });
 
   @override
   State<DashboardScreen> createState() => _DashboardScreenState();
@@ -261,11 +267,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
         statusBarBrightness: Brightness.light,
       ),
       child: Scaffold(
-        backgroundColor: _pageBg,
+        backgroundColor: widget.tabletLayout ? const Color(0xFFEDF3FA) : _pageBg,
         body: Stack(
           fit: StackFit.expand,
           children: [
-            ImageFiltered(
+            if (!widget.tabletLayout) ImageFiltered(
               imageFilter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
               child: Image.asset(
                 'assets/hominode_residential_hero.jpg',
@@ -273,7 +279,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 errorBuilder: (_, __, ___) => const SizedBox.expand(),
               ),
             ),
-            const ColoredBox(color: Color(0xB8F7FAFD)),
+            if (!widget.tabletLayout) const ColoredBox(color: Color(0xB8F7FAFD)),
             RefreshIndicator(
               onRefresh: () async {
                 await _loadDashboardData();
@@ -288,9 +294,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   children: [
                     _buildHeroAndBanner(),
                     SizedBox(height: 12.homeH),
-                    _buildQuickAccessSection(),
-                    SizedBox(height: 18.homeH),
-                    _buildSummaryCards(),
+                    if (widget.tabletLayout) ...[
+                      _buildSummaryCards(),
+                      SizedBox(height: 18.homeH),
+                      _buildQuickAccessSection(),
+                    ] else ...[
+                      _buildQuickAccessSection(),
+                      SizedBox(height: 18.homeH),
+                      _buildSummaryCards(),
+                    ],
                     SizedBox(height: 16.homeH),
                     _buildFacilityBanner(),
                     SizedBox(height: 18.homeH),

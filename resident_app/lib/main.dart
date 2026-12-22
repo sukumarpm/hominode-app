@@ -190,6 +190,7 @@ import 'package:security_app/services/security_notification_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'src/services/single_app_role.dart';
+import 'src/widgets/resident_ipad_shell.dart';
 
 import 'package:easy_localization/easy_localization.dart';
 import 'package:firebase_app_check/firebase_app_check.dart';
@@ -571,135 +572,139 @@ class MyApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ScreenUtilInit(
-      // Base design size used by .w, .h, .r and .sp.
-      //
-      // ScreenUtil will automatically adapt this to different
-      // Android/iPhone screen sizes.
-      designSize: const Size(390, 844),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        return ScreenUtilInit(
+          // Base design size used by .w, .h, .r and .sp.
+          //
+          // ScreenUtil will automatically adapt this to different
+          // Android/iPhone screen sizes.
+          designSize: residentDesignSizeFor(constraints.biggest),
 
-      minTextAdapt: true,
-      splitScreenMode: true,
+          minTextAdapt: true,
+          splitScreenMode: true,
 
-      builder: (context, child) {
-        return MaterialApp(
-          navigatorKey: residentNotificationNavigatorKey,
-          title: 'app_title'.tr(),
-          debugShowCheckedModeBanner: false,
+          builder: (context, child) {
+            return MaterialApp(
+              navigatorKey: residentNotificationNavigatorKey,
+              title: 'app_title'.tr(),
+              debugShowCheckedModeBanner: false,
 
-          // ------------------------------------------------------
-          // Localization
-          // ------------------------------------------------------
-          localizationsDelegates: [
-            GlobalMaterialLocalizations.delegate,
-            GlobalWidgetsLocalizations.delegate,
-            GlobalCupertinoLocalizations.delegate,
-            EasyLocalization.of(context)!.delegate,
-          ],
-          supportedLocales: EasyLocalization.of(context)!.supportedLocales,
-          locale: context.locale,
+              // ------------------------------------------------------
+              // Localization
+              // ------------------------------------------------------
+              localizationsDelegates: [
+                GlobalMaterialLocalizations.delegate,
+                GlobalWidgetsLocalizations.delegate,
+                GlobalCupertinoLocalizations.delegate,
+                EasyLocalization.of(context)!.delegate,
+              ],
+              supportedLocales: EasyLocalization.of(context)!.supportedLocales,
+              locale: context.locale,
 
-          // ------------------------------------------------------
-          // Theme
-          // ------------------------------------------------------
-          theme: AppTheme.lightTheme,
-          themeMode: ThemeMode.light,
+              // ------------------------------------------------------
+              // Theme
+              // ------------------------------------------------------
+              theme: AppTheme.lightTheme,
+              themeMode: ThemeMode.light,
 
-          // ------------------------------------------------------
-          // Initial screen
-          // ------------------------------------------------------
-          home: child,
+              // ------------------------------------------------------
+              // Initial screen
+              // ------------------------------------------------------
+              home: child,
 
-          // ------------------------------------------------------
-          // Routes
-          // ------------------------------------------------------
-          onGenerateRoute: (settings) {
-            switch (settings.name) {
-              case '/splash':
-                return MaterialPageRoute(
-                  builder: (context) => CleanSplashScreen(
-                    logoAssetPath:
-                        'lib/assets/branding/resident_transparent.png',
-                    appName: 'Hominode',
-                    tagline: 'Your Community, Connected',
-                    duration: const Duration(milliseconds: 3000),
-                    onFinish: () async {
-                      final result = await FirebaseAuthService()
-                          .restoreResidentSession(
-                            context.read<TenantResolutionService>(),
+              // ------------------------------------------------------
+              // Routes
+              // ------------------------------------------------------
+              onGenerateRoute: (settings) {
+                switch (settings.name) {
+                  case '/splash':
+                    return MaterialPageRoute(
+                      builder: (context) => CleanSplashScreen(
+                        logoAssetPath:
+                            'lib/assets/branding/resident_transparent.png',
+                        appName: 'Hominode',
+                        tagline: 'Your Community, Connected',
+                        duration: const Duration(milliseconds: 3000),
+                        onFinish: () async {
+                          final result = await FirebaseAuthService()
+                              .restoreResidentSession(
+                                context.read<TenantResolutionService>(),
+                              );
+
+                          if (!context.mounted) {
+                            return;
+                          }
+
+                          Navigator.of(context).pushReplacementNamed(
+                            ResidentAuthRouting.routeFor(result),
+                            arguments: result.message,
                           );
-
-                      if (!context.mounted) {
-                        return;
-                      }
-
-                      Navigator.of(context).pushReplacementNamed(
-                        ResidentAuthRouting.routeFor(result),
-                        arguments: result.message,
-                      );
-                    },
-                  ),
-                );
-
-              case '/login':
-                return MaterialPageRoute(
-                  builder: (context) => SimpleLoginScreen(staffOtpVerifier: staffOtpVerifier),
-                );
-
-              case '/account-deletion-request':
-                return MaterialPageRoute(
-                  builder: (context) => const AccountDeletionRequestScreen(),
-                );
-
-              case '/home':
-                return PageRouteBuilder(
-                  transitionDuration: Duration.zero,
-                  reverseTransitionDuration: Duration.zero,
-                  pageBuilder: (context, animation, secondaryAnimation) =>
-                      const ResidentLegalSessionGate(
-                        child: HominodeLegalAcceptanceGate(
-                          profileCollection: 'users',
-                          loadingWidget: _ResidentLegalLoadingScreen(),
-                          child: MainNavigation(),
-                        ),
+                        },
                       ),
-                );
+                    );
 
-              case '/resident-registration':
-                return MaterialPageRoute(
-                  builder: (context) => const ResidentRegistrationScreen(),
-                );
+                  case '/login':
+                    return MaterialPageRoute(
+                      builder: (context) => SimpleLoginScreen(staffOtpVerifier: staffOtpVerifier),
+                    );
 
-              case '/awaiting-approval':
-                return MaterialPageRoute(
-                  builder: (context) => const AwaitingApprovalScreen(),
-                );
+                  case '/account-deletion-request':
+                    return MaterialPageRoute(
+                      builder: (context) => const AccountDeletionRequestScreen(),
+                    );
 
-              case '/resident-access-blocked':
-                return MaterialPageRoute(
-                  builder: (context) => AccessBlockedScreen(
-                    message:
-                        settings.arguments as String? ??
-                        'Resident access is unavailable. Contact your community administrator.',
-                  ),
-                );
+                  case '/home':
+                    return PageRouteBuilder(
+                      transitionDuration: Duration.zero,
+                      reverseTransitionDuration: Duration.zero,
+                      pageBuilder: (context, animation, secondaryAnimation) =>
+                          const ResidentLegalSessionGate(
+                            child: HominodeLegalAcceptanceGate(
+                              profileCollection: 'users',
+                              loadingWidget: _ResidentLegalLoadingScreen(),
+                              child: MainNavigation(),
+                            ),
+                          ),
+                    );
 
-              case '/resident-identity-verification':
-                return MaterialPageRoute(
-                  builder: (context) =>
-                      const ResidentIdentityVerificationScreen(),
-                );
+                  case '/resident-registration':
+                    return MaterialPageRoute(
+                      builder: (context) => const ResidentRegistrationScreen(),
+                    );
 
-              default:
-                return MaterialPageRoute(
-                  builder: (context) => SimpleLoginScreen(staffOtpVerifier: staffOtpVerifier),
-                );
-            }
+                  case '/awaiting-approval':
+                    return MaterialPageRoute(
+                      builder: (context) => const AwaitingApprovalScreen(),
+                    );
+
+                  case '/resident-access-blocked':
+                    return MaterialPageRoute(
+                      builder: (context) => AccessBlockedScreen(
+                        message:
+                            settings.arguments as String? ??
+                            'Resident access is unavailable. Contact your community administrator.',
+                      ),
+                    );
+
+                  case '/resident-identity-verification':
+                    return MaterialPageRoute(
+                      builder: (context) =>
+                          const ResidentIdentityVerificationScreen(),
+                    );
+
+                  default:
+                    return MaterialPageRoute(
+                      builder: (context) => SimpleLoginScreen(staffOtpVerifier: staffOtpVerifier),
+                    );
+                }
+              },
+            );
           },
+
+          child: const AuthCheckScreen(),
         );
       },
-
-      child: const AuthCheckScreen(),
     );
   }
 }

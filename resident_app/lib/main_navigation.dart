@@ -20,6 +20,7 @@ import 'src/widgets/flat_access_wrapper.dart';
 import 'src/widgets/community_verification_feedback.dart';
 import 'src/widgets/resident_floating_bottom_navigation.dart';
 import 'src/widgets/resident_more_menu.dart';
+import 'src/widgets/resident_ipad_shell.dart';
 import 'src/widgets/resident_navigation_loading_overlay.dart';
 import 'src/services/subscription_entitlement_service.dart';
 import 'src/services/tenant_resolution_service.dart';
@@ -38,12 +39,18 @@ class _MainNavigationState extends State<MainNavigation>
     with SingleTickerProviderStateMixin {
   int _currentIndex = 0;
   bool _isNavigationLoading = false;
+  ResidentIpadPage? _ipadExtraPage;
+  int _ipadSelectionGeneration = 0;
   final _communityAccessFeedback = CommunityVerificationFeedback();
   late AnimationController _animationController;
 
   // All screens - state is preserved with IndexedStack
-  List<Widget> get _screens => [
-    DashboardScreen(onTabChange: _onTabTapped, isActive: _currentIndex == 0),
+  List<Widget> _screens({required bool tablet}) => [
+    DashboardScreen(
+      onTabChange: _onTabTapped,
+      isActive: _currentIndex == 0 && (!tablet || _ipadExtraPage == null),
+      tabletLayout: tablet,
+    ),
     const AmenitiesBookingScreen(),
     const EventsAnnouncementsScreen(announcementsOnly: true),
     const MaintenanceBillingScreen(),
@@ -69,6 +76,7 @@ class _MainNavigationState extends State<MainNavigation>
   }
 
   void _onTabTapped(int index) {
+    _ipadSelectionGeneration++;
     if (index != 2) _communityAccessFeedback.cancel();
     if (index == 4) {
       _openMoreMenu();
@@ -93,11 +101,12 @@ class _MainNavigationState extends State<MainNavigation>
   }
 
   void _switchTab(int index) {
-    if (_currentIndex == index) return;
+    if (_currentIndex == index && _ipadExtraPage == null) return;
     _communityAccessFeedback.cancel();
 
     setState(() {
       _currentIndex = index;
+      _ipadExtraPage = null;
     });
 
     _animationController.reset();
@@ -236,11 +245,21 @@ class _MainNavigationState extends State<MainNavigation>
 
   Future<void> _openEventsFromMore(BuildContext sheetContext) async {
     Navigator.pop(sheetContext);
+    if (!await _confirmEventsAccess() || !mounted) return;
+    await Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => const EventsAnnouncementsScreen(eventsOnly: true),
+      ),
+    );
+  }
+
+  Future<bool> _confirmEventsAccess() async {
     bool? hasAccess;
     await _withNavigationLoading(() async {
       hasAccess = await _checkEventsEntitlement();
     });
-    if (!mounted || hasAccess == null) return;
+    if (!mounted || hasAccess == null) return false;
     if (!hasAccess!) {
       await showDialog<void>(
         context: context,
@@ -255,14 +274,9 @@ class _MainNavigationState extends State<MainNavigation>
           ],
         ),
       );
-      return;
+      return false;
     }
-    await Navigator.push(
-      context,
-      MaterialPageRoute<void>(
-        builder: (_) => const EventsAnnouncementsScreen(eventsOnly: true),
-      ),
-    );
+    return true;
   }
 
   Future<bool?> _checkEventsEntitlement() async {
@@ -282,14 +296,109 @@ class _MainNavigationState extends State<MainNavigation>
     }
   }
 
+  ResidentIpadPage get _ipadSelectedPage =>
+      _ipadExtraPage ??
+      [
+        ResidentIpadPage.home,
+        ResidentIpadPage.amenities,
+        ResidentIpadPage.community,
+        ResidentIpadPage.payments,
+      ][_currentIndex];
+
+  Future<void> _selectIpadPage(ResidentIpadPage page) async {
+    switch (page) {
+      case ResidentIpadPage.home:
+        _onTabTapped(0);
+        return;
+      case ResidentIpadPage.amenities:
+        _onTabTapped(1);
+        return;
+      case ResidentIpadPage.community:
+        _onTabTapped(2);
+        return;
+      case ResidentIpadPage.payments:
+        _onTabTapped(3);
+        return;
+      default:
+        break;
+    }
+    if (page == _ipadExtraPage) return;
+    final generation = ++_ipadSelectionGeneration;
+    _communityAccessFeedback.cancel();
+    if (page == ResidentIpadPage.events && !await _confirmEventsAccess()) {
+      return;
+    }
+    if (!mounted || generation != _ipadSelectionGeneration) return;
+    setState(() => _ipadExtraPage = page);
+  }
+
+  Widget _ipadExtraDestination() {
+    // Only mount the selected additional page. The existing four tab pages
+    // stay mounted just as in the phone shell.
+    switch (_ipadExtraPage) {
+      case ResidentIpadPage.visitors:
+        return const VisitorManagementScreenNew();
+      case ResidentIpadPage.events:
+        return const EventsAnnouncementsScreen(eventsOnly: true);
+      case ResidentIpadPage.messages:
+        return const MessagesScreenEnhanced();
+      case ResidentIpadPage.complaints:
+        return const ComplaintsScreen();
+      case ResidentIpadPage.security:
+        return const EmergencySosScreen();
+      case ResidentIpadPage.marketplace:
+        return const MarketplaceScreen();
+      case ResidentIpadPage.profile:
+        return const ProfileScreen();
+      case ResidentIpadPage.notifications:
+        return const NotificationsScreen();
+      default:
+        return const SizedBox.shrink();
+    }
+  }
+
+  Widget _buildIpadNavigation(Widget primary) => ResidentIpadShell(
+    selectedPage: _ipadSelectedPage,
+    onSelected: (page) => unawaited(_selectIpadPage(page)),
+    destinations: [
+      ResidentIpadDestination(ResidentIpadPage.home, Icons.home_outlined, 'nav_home'.tr()),
+      ResidentIpadDestination(ResidentIpadPage.visitors, Icons.groups_outlined, 'visitors'.tr()),
+      ResidentIpadDestination(ResidentIpadPage.amenities, Icons.event_available_outlined, 'nav_facilities'.tr()),
+      ResidentIpadDestination(ResidentIpadPage.payments, Icons.credit_card_outlined, 'nav_payments'.tr()),
+      ResidentIpadDestination(ResidentIpadPage.community, Icons.campaign_outlined, 'announcements'.tr()),
+      ResidentIpadDestination(ResidentIpadPage.events, Icons.calendar_month_outlined, 'events'.tr()),
+      ResidentIpadDestination(ResidentIpadPage.messages, Icons.chat_bubble_outline, 'messages'.tr()),
+      ResidentIpadDestination(ResidentIpadPage.complaints, Icons.support_agent_outlined, 'complaints'.tr()),
+      ResidentIpadDestination(ResidentIpadPage.security, Icons.shield_outlined, 'security'.tr()),
+      ResidentIpadDestination(ResidentIpadPage.marketplace, Icons.shopping_bag_outlined, 'marketplace'.tr()),
+      ResidentIpadDestination(ResidentIpadPage.profile, Icons.person_outline, 'profile'.tr()),
+      ResidentIpadDestination(ResidentIpadPage.notifications, Icons.notifications_outlined, 'notifications'.tr()),
+    ],
+    child: IndexedStack(
+      index: _ipadExtraPage == null ? 0 : 1,
+      children: [
+        primary,
+        KeyedSubtree(
+          key: ValueKey(_ipadExtraPage),
+          child: _ipadExtraDestination(),
+        ),
+      ],
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
+    final tablet = usesResidentIpadLayout(MediaQuery.sizeOf(context));
+    final primary = IndexedStack(
+      index: _currentIndex,
+      children: _screens(tablet: tablet),
+    );
     return FlatAccessWrapper(
       child: ResidentNavigationLoadingOverlay(
         loading: _isNavigationLoading,
         child: Scaffold(
-          body: IndexedStack(index: _currentIndex, children: _screens),
-          bottomNavigationBar: _buildAnimatedBottomNavBar(),
+          body: tablet ? _buildIpadNavigation(primary) : primary,
+          bottomNavigationBar: tablet ? null : _buildAnimatedBottomNavBar(),
         ),
       ),
     );
