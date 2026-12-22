@@ -1,8 +1,6 @@
 import 'dart:async';
-import 'dart:ui';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:hominode_notifications/hominode_notifications.dart';
 import 'package:provider/provider.dart';
@@ -21,6 +19,7 @@ import 'src/screens/marketplace_screen.dart';
 import 'src/widgets/flat_access_wrapper.dart';
 import 'src/widgets/community_verification_feedback.dart';
 import 'src/widgets/resident_floating_bottom_navigation.dart';
+import 'src/widgets/resident_more_menu.dart';
 import 'src/widgets/resident_navigation_loading_overlay.dart';
 import 'src/services/subscription_entitlement_service.dart';
 import 'src/services/tenant_resolution_service.dart';
@@ -148,106 +147,67 @@ class _MainNavigationState extends State<MainNavigation>
       context: context,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
-      builder: (sheetContext) => SafeArea(
-        child: ClipRRect(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(28.r)),
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-            child: Container(
-              padding: EdgeInsets.fromLTRB(20.w, 12.h, 20.w, 24.h),
-              color: Colors.white.withValues(alpha: .94),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 38.w,
-                    height: 4.h,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFCBD5E1),
-                      borderRadius: BorderRadius.circular(4.r),
-                    ),
-                  ),
-                  SizedBox(height: 16.h),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      'more'.tr(),
-                      style: TextStyle(
-                        fontSize: 20.sp,
-                        fontWeight: FontWeight.w800,
-                        color: const Color(0xFF0E2247),
-                      ),
-                    ),
-                  ),
-                  SizedBox(height: 12.h),
-                  Wrap(
-                    spacing: 10.w,
-                    runSpacing: 10.h,
-                    children: [
-                      _moreAction(
-                        sheetContext,
-                        Icons.groups_outlined,
-                        'visitors'.tr(),
-                        const VisitorManagementScreenNew(),
-                      ),
-                      _moreAction(
-                        sheetContext,
-                        Icons.campaign_outlined,
-                        'announcements'.tr(),
-                        const EventsAnnouncementsScreen(
-                          announcementsOnly: true,
-                        ),
-                      ),
-                      _moreAction(
-                        sheetContext,
-                        Icons.calendar_month_outlined,
-                        'events'.tr(),
-                        null,
-                        onTap: () => _openEventsFromMore(sheetContext),
-                      ),
-                      _moreAction(
-                        sheetContext,
-                        Icons.chat_bubble_outline,
-                        'messages'.tr(),
-                        const MessagesScreenEnhanced(),
-                      ),
-                      _moreAction(
-                        sheetContext,
-                        Icons.support_agent_outlined,
-                        'complaints'.tr(),
-                        const ComplaintsScreen(),
-                      ),
-                      _moreAction(
-                        sheetContext,
-                        Icons.shield_outlined,
-                        'security'.tr(),
-                        const EmergencySosScreen(),
-                      ),
-                      _moreAction(
-                        sheetContext,
-                        Icons.shopping_bag_outlined,
-                        'marketplace'.tr(),
-                        const MarketplaceScreen(),
-                      ),
-                      _moreAction(
-                        sheetContext,
-                        Icons.person_outline,
-                        'profile'.tr(),
-                        const ProfileScreen(),
-                      ),
-                      _moreAction(
-                        sheetContext,
-                        Icons.notifications_outlined,
-                        'notifications'.tr(),
-                        const NotificationsScreen(),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
+      builder: (sheetContext) => ResidentMoreMenu(
+        title: 'more'.tr(),
+        actions: [
+          _moreAction(
+            sheetContext,
+            Icons.groups_outlined,
+            'visitors'.tr(),
+            const VisitorManagementScreenNew(),
+          ),
+          _moreAction(
+            sheetContext,
+            Icons.campaign_outlined,
+            'announcements'.tr(),
+            const EventsAnnouncementsScreen(
+              announcementsOnly: true,
             ),
           ),
-        ),
+          _moreAction(
+            sheetContext,
+            Icons.calendar_month_outlined,
+            'events'.tr(),
+            null,
+            onTap: () => _openEventsFromMore(sheetContext),
+          ),
+          _moreAction(
+            sheetContext,
+            Icons.chat_bubble_outline,
+            'messages'.tr(),
+            const MessagesScreenEnhanced(),
+          ),
+          _moreAction(
+            sheetContext,
+            Icons.support_agent_outlined,
+            'complaints'.tr(),
+            const ComplaintsScreen(),
+          ),
+          _moreAction(
+            sheetContext,
+            Icons.shield_outlined,
+            'security'.tr(),
+            const EmergencySosScreen(),
+          ),
+          _moreAction(
+            sheetContext,
+            Icons.shopping_bag_outlined,
+            'marketplace'.tr(),
+            const MarketplaceScreen(),
+          ),
+          _moreAction(
+            sheetContext,
+            Icons.person_outline,
+            'profile'.tr(),
+            const ProfileScreen(),
+          ),
+          _moreAction(
+            sheetContext,
+            Icons.notifications_outlined,
+            'notifications'.tr(),
+            const NotificationsScreen(),
+          ),
+        ],
       ),
     );
   }
@@ -258,50 +218,20 @@ class _MainNavigationState extends State<MainNavigation>
     String label,
     Widget? screen, {
     VoidCallback? onTap,
-  }) => SizedBox(
-    width: (MediaQuery.sizeOf(sheetContext).width - 60.w) / 3,
-    child: InkWell(
-      onTap:
-          onTap ??
-          () {
-            Navigator.pop(sheetContext);
-            if (screen != null) {
-              Navigator.push(
-                context,
-                MaterialPageRoute<void>(builder: (_) => screen),
-              );
-            }
-          },
-      borderRadius: BorderRadius.circular(16.r),
-      child: Padding(
-        padding: EdgeInsets.symmetric(vertical: 12.h, horizontal: 4.w),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 48.w,
-              height: 48.w,
-              decoration: BoxDecoration(
-                color: const Color(0xFFEAF1F7),
-                borderRadius: BorderRadius.circular(16.r),
-              ),
-              child: Icon(icon, color: const Color(0xFF173B60), size: 23.w),
-            ),
-            SizedBox(height: 6.h),
-            Text(
-              label,
-              softWrap: true,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: const Color(0xFF23364D),
-                fontSize: 11.sp,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
-        ),
-      ),
-    ),
+  }) => ResidentMoreMenuAction(
+    icon: icon,
+    label: label,
+    onTap:
+        onTap ??
+        () {
+          Navigator.pop(sheetContext);
+          if (screen != null) {
+            Navigator.push(
+              context,
+              MaterialPageRoute<void>(builder: (_) => screen),
+            );
+          }
+        },
   );
 
   Future<void> _openEventsFromMore(BuildContext sheetContext) async {
