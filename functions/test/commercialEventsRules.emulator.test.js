@@ -6,7 +6,11 @@ const {
   assertSucceeds,
   initializeTestEnvironment,
 } = require("@firebase/rules-unit-testing");
-const {Timestamp, getCountFromServer} = require("firebase/firestore");
+const assert = require("node:assert/strict");
+const {
+  Timestamp, collection, query: firestoreQuery, where,
+  getDocsFromServer, getCountFromServer,
+} = require("firebase/firestore");
 
 const enabled = Boolean(process.env.FIRESTORE_EMULATOR_HOST);
 
@@ -34,8 +38,11 @@ test("commercial Events access follows canonical plans and tenant scope", {skip:
     }
     await batch.commit();
   });
-  const query = (uid, communityId) => db(uid).collection("events_announcements")
-    .where("communityId", "==", communityId).where("type", "==", "event");
+  const query = (uid, communityId) => firestoreQuery(
+    collection(db(uid), "events_announcements"),
+    where("communityId", "==", communityId),
+    where("type", "==", "event"),
+  );
   const event = (uid, id) => db(uid).collection("events_announcements").doc(id);
   const legacy = (uid, id) => db(uid).collection("events").doc(id);
 
@@ -70,14 +77,15 @@ test("commercial Events access follows canonical plans and tenant scope", {skip:
       fixtures[`events/event-${c}`] = {communityId: c, title: "Legacy event"};
     }
     await seed(fixtures);
-    await assertSucceeds(query("r-a", "a").get());
-    await assertSucceeds(getCountFromServer(query("r-a", "a")));
+    await assertSucceeds(getDocsFromServer(query("r-a", "a")));
+    const count = await assertSucceeds(getCountFromServer(query("r-a", "a")));
+    assert.equal(count.data().count, 1);
     await assertSucceeds(event("r-a", "event-a").get());
     await assertSucceeds(legacy("r-a", "event-a").get());
     await assertSucceeds(event("admin-a", "new-event").set({communityId: "a", type: "event"}));
-    await assertFails(query("r-b", "a").get());
+    await assertFails(getDocsFromServer(query("r-b", "a")));
     await assertFails(event("r-b", "event-a").get());
-    await assertFails(query("r-b", "b").get());
+    await assertFails(getDocsFromServer(query("r-b", "b")));
     await assertFails(event("admin-b", "new-event-b").set({communityId: "b", type: "event"}));
     await assertSucceeds(event("r-b", "announcement-b").get());
 
@@ -92,7 +100,7 @@ test("commercial Events access follows canonical plans and tenant scope", {skip:
       {...premium, endsAt: "invalid"},
     ]) {
       await seed({"subscriptions/a": subscription});
-      await assertFails(query("r-a", "a").get());
+      await assertFails(getDocsFromServer(query("r-a", "a")));
       await assertFails(event("r-a", "event-a").get());
       await assertFails(legacy("r-a", "event-a").get());
       await assertSucceeds(event("r-a", "announcement-a").get());
@@ -100,12 +108,12 @@ test("commercial Events access follows canonical plans and tenant scope", {skip:
 
     // Active v2 contracts keep existing feature access after contract end.
     await seed({"subscriptions/a": {...premium, startsAt: Timestamp.fromMillis(past.toMillis() - 86400000), endsAt: past}});
-    await assertSucceeds(query("r-a", "a").get());
+    await assertSucceeds(getDocsFromServer(query("r-a", "a")));
     // Legacy Plus retains its previous document-based entitlement/expiry.
     await seed({"subscriptions/a": {planId: "plus", status: "active", startsAt: past, endsAt: future}});
-    await assertSucceeds(query("r-a", "a").get());
+    await assertSucceeds(getDocsFromServer(query("r-a", "a")));
     await seed({"subscriptions/a": {planId: "plus", status: "active", endsAt: past}});
-    await assertFails(query("r-a", "a").get());
+    await assertFails(getDocsFromServer(query("r-a", "a")));
   } finally {
     await env.cleanup();
   }
