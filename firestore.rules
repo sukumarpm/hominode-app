@@ -2156,6 +2156,22 @@ function securityCanAccessCommunity(communityId) {
       let subscription = get(
         /databases/$(database)/documents/subscriptions/$(communityId)
       ).data;
+      // Commercial v2 plans are canonical in subscription_commercial_plans.js,
+      // not in the legacy subscriptionPlans collection. Only Premium has Events.
+      // Match subscriptionCanUseFeature: v2 contract expiry is not an access
+      // expiry; suspended/expired/cancelled and future-start plans still fail.
+      return subscription.get('schemaVersion', 1) == 2
+        ? subscription.get('planId', '') == 'premium'
+          && subscription.get('status', '') == 'active'
+          && (subscription.get('startsAt', null) == null
+            || (subscription.get('startsAt', null) is timestamp
+              && subscription.get('startsAt', null) <= request.time))
+          && (subscription.get('endsAt', null) == null
+            || subscription.get('endsAt', null) is timestamp)
+        : legacyCommunityHasEventsEntitlement(subscription);
+    }
+
+    function legacyCommunityHasEventsEntitlement(subscription) {
       let planId = subscription.get('planId', '');
       let plan = get(
         /databases/$(database)/documents/subscriptionPlans/$(planId)
